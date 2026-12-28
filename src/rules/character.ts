@@ -1,0 +1,116 @@
+import { classDef, disciplineDef } from '../data/progression';
+import { itemTemplate } from '../data/items';
+import { maxHpFor, maxMpFor, isCaster, castStatValue } from './resources';
+import type { Attributes, Character, HumanClassId, ItemInstance, RaceId } from './types';
+
+export function emptyAura() {
+  return { auraId: null, unlocked: false };
+}
+
+export function startingGear(race: RaceId, baseClass?: HumanClassId): string[] {
+  if (race === 'elf') return ['wpn_wand', 'arm_robes'];
+  if (baseClass === 'fighter') return ['wpn_short_sword', 'arm_leather', 'off_buckler'];
+  if (baseClass === 'cleric') return ['wpn_mace', 'arm_leather'];
+  if (baseClass === 'mage') return ['wpn_staff', 'arm_robes'];
+  if (baseClass === 'rogue') return ['wpn_dagger', 'arm_leather', 'wpn_shortbow'];
+  return ['wpn_dagger', 'arm_robes'];
+}
+
+export function knownSpellsFor(character: Pick<Character, 'race' | 'baseClass' | 'disciplines' | 'level'>): string[] {
+  const spells: string[] = [];
+  if (character.race === 'human' && character.baseClass) {
+    const def = classDef(character.baseClass);
+    spells.push(...def.startingSpells);
+    for (const later of def.laterSpells) {
+      if (character.level >= later.level) spells.push(later.spellId);
+    }
+  }
+  if (character.race === 'elf' && character.disciplines[0]) {
+    const def = disciplineDef(character.disciplines[0]);
+    spells.push(...def.startingSpells);
+    for (const later of def.laterSpells) {
+      if (character.level >= later.level) spells.push(later.spellId);
+    }
+  }
+  return [...new Set(spells)];
+}
+
+export function refreshDerived(character: Character): Character {
+  const hpInfo =
+    character.race === 'elf' && character.disciplines[0]
+      ? disciplineDef(character.disciplines[0])
+      : classDef(character.baseClass ?? 'fighter');
+  const maxHp = maxHpFor(character.level, character.attributes.con, hpInfo.hpPerLevel, hpInfo.baseHp);
+  const maxMp = isCaster(character) ? maxMpFor(character.level, castStatValue(character)) : 0;
+  const hpRatio = character.maxHp > 0 ? character.hp / character.maxHp : 1;
+  const mpRatio = character.maxMp > 0 ? character.mp / character.maxMp : 1;
+  return {
+    ...character,
+    maxHp,
+    maxMp,
+    hp: character.dead ? 0 : Math.min(maxHp, Math.max(1, Math.round(hpRatio * maxHp) || maxHp)),
+    mp: Math.min(maxMp, Math.round(mpRatio * maxMp)),
+    knownSpellIds: knownSpellsFor(character),
+  };
+}
+
+export function createCharacter(opts: {
+  id: string;
+  name: string;
+  race: RaceId;
+  baseClass?: HumanClassId;
+  attributes: Attributes;
+  instanceIds: string[];
+}): Character {
+  const gear = startingGear(opts.race, opts.baseClass);
+  const inventory: ItemInstance[] = gear.map((templateId, i) => ({
+    instanceId: opts.instanceIds[i] ?? `${opts.id}_itm_${i}`,
+    templateId,
+    isIdentified: true,
+    quantity: 1,
+  }));
+  const equipment: Character['equipment'] = {};
+  for (const item of inventory) {
+    const tmpl = itemTemplate(item.templateId);
+    if (tmpl.category === 'weapon' && !equipment.mainHand) equipment.mainHand = item.instanceId;
+    if (tmpl.category === 'armor' && !equipment.armor) equipment.armor = item.instanceId;
+    if (tmpl.category === 'offhand' && !equipment.offHand) equipment.offHand = item.instanceId;
+  }
+  // Rogue starts with dagger equipped; bow stays in pack for back row.
+  const draft: Character = {
+    id: opts.id,
+    name: opts.name,
+    race: opts.race,
+    baseClass: opts.race === 'human' ? opts.baseClass : undefined,
+    promotedClass: null,
+    disciplines: opts.race === 'elf' ? ['aether'] : [],
+    secondaryDiscipline: null,
+    level: 1,
+    xp: 0,
+    attributes: opts.attributes,
+    hp: 1,
+    maxHp: 1,
+    mp: 0,
+    maxMp: 0,
+    aura: emptyAura(),
+    activeMealBuff: null,
+    equipment,
+    inventory,
+    knownSpellIds: [],
+    statuses: [],
+    utilityReadyAtStep: {},
+    dead: false,
+  };
+  const ready = refreshDerived(draft);
+  return { ...ready, hp: ready.maxHp, mp: ready.maxMp };
+}
+
+export function findItem(character: Character, instanceId: string | undefined): ItemInstance | undefined {
+  if (!instanceId) return undefined;
+  return character.inventory.find((i) => i.instanceId === instanceId);
+}
+
+export function equippedTemplate(character: Character, slot: 'mainHand' | 'offHand' | 'armor') {
+  const inst = findItem(character, character.equipment[slot]);
+  return inst ? itemTemplate(inst.templateId) : null;
+}

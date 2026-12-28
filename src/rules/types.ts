@@ -1,0 +1,286 @@
+export type RaceId = 'human' | 'elf' | 'dwarf' | 'halfling';
+export type HumanClassId = 'fighter' | 'cleric' | 'mage' | 'rogue' | 'ranger';
+export type DisciplineId =
+  | 'aether'
+  | 'verdant'
+  | 'umbral'
+  | 'ironwork'
+  | 'runecarving'
+  | 'deepwatch'
+  | 'skirmish'
+  | 'legerdemain'
+  | 'hearthcraft';
+export type PromotionPathId = string;
+export type Facing = 0 | 1 | 2 | 3; // N E S W
+export type Screen =
+  | 'title'
+  | 'create'
+  | 'town'
+  | 'dungeon'
+  | 'combat'
+  | 'camp'
+  | 'defeat'
+  | 'victory';
+export type TownBuilding = 'square' | 'inn' | 'temple' | 'store' | 'training' | 'tavern';
+export type CapMode = 'soft' | 'hard' | 'uncapped';
+export type WeaponReach = 'frontOnly' | 'frontOrPolearm' | 'ranged';
+export type ItemCategory = 'weapon' | 'armor' | 'offhand' | 'consumable' | 'camp' | 'key';
+export type MagicSchool = 'arcane' | 'divine' | 'aether' | 'verdant' | 'umbral' | 'runic';
+export type SpellTarget =
+  | 'self'
+  | 'singleAlly'
+  | 'party'
+  | 'singleEnemy'
+  | 'enemyGroup'
+  | 'dungeon';
+export type TrapKind = 'spikes' | 'poisonDart';
+export type StatusId = 'poison' | 'bless' | 'ward' | 'slow' | 'defend';
+export type CombatSide = 'party' | 'enemy';
+export type CastStat = 'int' | 'faith';
+
+export interface Attributes {
+  str: number;
+  dex: number;
+  con: number;
+  int: number;
+  /** Faith. Cleric casting stat. */
+  faith: number;
+  luk: number;
+}
+
+export interface MealBuff {
+  buffId: string;
+  name: string;
+  remainingExpeditions: number;
+  accuracyBonus?: number;
+  trapBonus?: number;
+  mpRegenBonus?: number;
+  defenseBonus?: number;
+}
+
+export interface AuraSlot {
+  auraId: string | null;
+  unlocked: boolean;
+}
+
+export interface ItemInstance {
+  instanceId: string;
+  templateId: string;
+  isIdentified: boolean;
+  quantity: number;
+}
+
+export interface StatusEffect {
+  id: StatusId;
+  remaining: number;
+  potency: number;
+}
+
+export type PartySlot = Character | null;
+export type PartySlots = [PartySlot, PartySlot, PartySlot, PartySlot, PartySlot, PartySlot];
+
+export interface Character {
+  id: string;
+  name: string;
+  race: RaceId;
+  baseClass?: HumanClassId;
+  /** First promotion path, chosen around Lv 10–12. Null until then. */
+  promotedClass: PromotionPathId | null;
+  disciplines: DisciplineId[];
+  /** Elf/Dwarf/Halfling second discipline, woven at promotion. */
+  secondaryDiscipline: DisciplineId | null;
+  level: number;
+  xp: number;
+  attributes: Attributes;
+  hp: number;
+  maxHp: number;
+  mp: number;
+  maxMp: number;
+  /** Linear 1–6 adjacency aura. Unlocks around Lv 16. */
+  aura: AuraSlot;
+  activeMealBuff: MealBuff | null;
+  equipment: {
+    mainHand?: string;
+    offHand?: string;
+    armor?: string;
+  };
+  inventory: ItemInstance[];
+  knownSpellIds: string[];
+  statuses: StatusEffect[];
+  utilityReadyAtStep: Record<string, number>;
+  dead: boolean;
+}
+
+export interface EnemyInstance {
+  id: string;
+  templateId: string;
+  name: string;
+  hp: number;
+  maxHp: number;
+  defense: number;
+  accuracy: number;
+  damageMin: number;
+  damageMax: number;
+  agility: number;
+  xp: number;
+  gold: number;
+  undead: boolean;
+  statuses: StatusEffect[];
+}
+
+export interface CombatantRef {
+  side: CombatSide;
+  id: string;
+  initiative: number;
+}
+
+export interface CombatState {
+  encounterId: string;
+  source: 'wander' | 'fixed' | 'ambush' | 'boss';
+  isBoss: boolean;
+  canFlee: boolean;
+  enemies: EnemyInstance[];
+  queue: CombatantRef[];
+  turnIndex: number;
+  round: number;
+  log: string[];
+  fled: boolean;
+}
+
+export interface CampState {
+  ticksTotal: number;
+  ticksDone: number;
+  ambushRolled: boolean;
+  interrupted: boolean;
+}
+
+export interface RevealedMap {
+  [floor: number]: boolean[][];
+}
+
+export interface DungeonRun {
+  dungeonId: string;
+  floorIndex: number;
+  x: number;
+  y: number;
+  facing: Facing;
+  revealed: RevealedMap;
+  openedSecrets: string[];
+  disarmedTraps: string[];
+  triggeredTraps: string[];
+  lootedChests: string[];
+  defeatedFixed: string[];
+  steps: number;
+  lastStepAtMs: number;
+  rapidStepChain: number;
+  lightUntilStep: number;
+  detectUntilStep: number;
+  consecutiveRestsOnFloor: number;
+  stepsSinceEncounter: number;
+  mealBuffId: string | null;
+}
+
+export interface GameLogEntry {
+  t: number;
+  text: string;
+}
+
+export interface GameState {
+  version: 1;
+  screen: Screen;
+  rngSeed: number;
+  rngCursor: number;
+  gold: number;
+  stash: ItemInstance[];
+  /** Fixed marching order. Index 0 is slot 1. Empty slots stay null. */
+  party: PartySlots;
+  townBuilding: TownBuilding;
+  selectedCharacterId: string | null;
+  /** The single character currently inside The Gilded Flagon. Others wait outside. */
+  tavernGuestId: string | null;
+  dungeon: DungeonRun | null;
+  combat: CombatState | null;
+  camp: CampState | null;
+  log: GameLogEntry[];
+  lastSaveAt: number | null;
+  bossDefeated: boolean;
+  createdAt: number;
+  /** Leader peer for later co-op. Solo uses 'local'. */
+  leaderPeerId: string;
+}
+
+export interface GameEvent {
+  type: string;
+  message?: string;
+  payload?: Record<string, unknown>;
+}
+
+export interface ActionResult {
+  state: GameState;
+  events: GameEvent[];
+}
+
+export type MoveDir = 'forward' | 'back' | 'strafeLeft' | 'strafeRight';
+export type TurnDir = 'left' | 'right';
+
+export type GameAction =
+  | { type: 'NEW_GAME'; seed: number; now: number }
+  | { type: 'LOAD_STATE'; state: GameState }
+  | { type: 'ADD_CHARACTER'; character: Character; slotIndex?: number }
+  | { type: 'REMOVE_CHARACTER'; characterId: string }
+  | { type: 'REORDER_PARTY'; fromIndex: number; toIndex: number }
+  | { type: 'TAVERN_ENTER'; characterId: string }
+  | { type: 'TAVERN_LEAVE' }
+  | { type: 'FINISH_CREATION'; now: number }
+  | { type: 'ENTER_BUILDING'; building: TownBuilding }
+  | { type: 'INN_REST'; now: number }
+  | { type: 'INN_SAVE'; now: number }
+  | { type: 'TEMPLE_HEAL' }
+  | { type: 'TEMPLE_REVIVE'; characterId: string }
+  | { type: 'TEMPLE_CURE' }
+  | { type: 'STORE_BUY'; templateId: string; characterId: string }
+  | { type: 'STORE_SELL'; instanceId: string; characterId: string }
+  | { type: 'EQUIP'; characterId: string; instanceId: string }
+  | { type: 'UNEQUIP'; characterId: string; slot: 'mainHand' | 'offHand' | 'armor' }
+  | { type: 'TRAIN_LEVEL_UP'; characterId: string }
+  | { type: 'TAVERN_MEAL'; mealId: string }
+  | { type: 'ENTER_DUNGEON'; now: number }
+  | { type: 'MOVE'; dir: MoveDir; now: number }
+  | { type: 'TURN'; dir: TurnDir }
+  | { type: 'SEARCH' }
+  | { type: 'DISARM' }
+  | { type: 'OPEN_CHEST' }
+  | { type: 'CAST_EXPLORE'; casterId: string; spellId: string; targetId?: string; slotA?: number; slotB?: number }
+  | { type: 'USE_ITEM'; characterId: string; instanceId: string; targetId?: string }
+  | { type: 'START_CAMP' }
+  | { type: 'CAMP_TICK' }
+  | { type: 'BREAK_CAMP' }
+  | { type: 'COMBAT_ATTACK'; targetId: string }
+  | { type: 'COMBAT_CAST'; spellId: string; targetId?: string; slotA?: number; slotB?: number }
+  | { type: 'COMBAT_ITEM'; instanceId: string; targetId?: string }
+  | { type: 'COMBAT_DEFEND' }
+  | { type: 'COMBAT_FLEE' }
+  | { type: 'COMBAT_ADVANCE_ENEMY' }
+  | { type: 'RETURN_TO_TOWN'; now: number }
+  | { type: 'SELECT_CHARACTER'; characterId: string }
+  | { type: 'DISMISS_END' };
+
+export const FACING_DELTA: Record<Facing, { dx: number; dy: number }> = {
+  0: { dx: 0, dy: -1 },
+  1: { dx: 1, dy: 0 },
+  2: { dx: 0, dy: 1 },
+  3: { dx: -1, dy: 0 },
+};
+
+export const SAVE_KEY = 'bastion-of-six-save-v1';
+export const MAP_SIZE = 16;
+export const FRONT_SLOTS = [0, 1, 2];
+export const BACK_SLOTS = [3, 4, 5];
+
+/** Linear 1–6 adjacency: slot 0 touches 1; slot 5 touches 4; middle slots touch two neighbors. */
+export function adjacentSlots(slotIndex: number): number[] {
+  const out: number[] = [];
+  if (slotIndex > 0) out.push(slotIndex - 1);
+  if (slotIndex < 5) out.push(slotIndex + 1);
+  return out;
+}

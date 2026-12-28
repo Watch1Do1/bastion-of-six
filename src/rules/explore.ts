@@ -1,0 +1,589 @@
+import {
+  BOSS_TILE,
+  CHESTS,
+  FIXED_ENCOUNTERS,
+  SECRET_DOORS,
+  TRAPS,
+  findStairsDown,
+  findStart,
+  tileAt,
+} from '../data/dungeon';
+import { FLOOR_WANDER, AMBUSH_TABLES } from '../data/monsters';
+import { itemTemplate } from '../data/items';
+import { spellDef } from '../data/spells';
+import { beginCombat } from './combat';
+import { makeId } from './ids';
+import { campAmbushChance, campHpRegen, campMpRegen, walkMpRegen } from './resources';
+import { chance, pickOne, rollDie } from './rng';
+import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
+import type {
+  ActionResult,
+  DungeonRun,
+  Facing,
+  GameEvent,
+  GameState,
+  MoveDir,
+  RevealedMap,
+  TurnDir,
+} from './types';
+import { FACING_DELTA, MAP_SIZE } from './types';
+import { livingParty, partyWiped } from './derived';
+import { findMember, mapParty, partyMembers, swapSlots } from './party';
+
+function emptyReveal(): boolean[][] {
+  return Array.from({ length: MAP_SIZE }, () => Array.from({ length: MAP_SIZE }, () => false));
+}
+
+export function createDungeonRun(): DungeonRun {
+  const revealed: RevealedMap = { 0: emptyReveal(), 1: emptyReveal(), 2: emptyReveal() };
+  const start = findStart(0);
+  const run: DungeonRun = {
+    dungeonId: 'dng_sunken_ossuary',
+    floorIndex: 0,
+    x: start.x,
+    y: start.y,
+    facing: 1,
+    revealed,
+    openedSecrets: [],
+    disarmedTraps: [],
+    triggeredTraps: [],
+    lootedChests: [],
+    defeatedFixed: [],
+    steps: 0,
+    lastStepAtMs: 0,
+    rapidStepChain: 0,
+    lightUntilStep: -1,
+    detectUntilStep: -1,
+    consecutiveRestsOnFloor: 0,
+    stepsSinceEncounter: 99,
+    mealBuffId: null,
+  };
+  revealAround(run);
+  return run;
+}
+
+export function secretKey(floor: number, x: number, y: number): string {
+  return `${floor}:${x}:${y}`;
+}
+
+export function isSecretClosed(run: DungeonRun, floor: number, x: number, y: number): boolean {
+  const door = SECRET_DOORS.find((d) => d.floor === floor && d.x === x && d.y === y);
+  if (!door) return false;
+  return !run.openedSecrets.includes(door.id);
+}
+
+export function isWalkable(run: DungeonRun, floor: number, x: number, y: number): boolean {
+  const tile = tileAt(floor, x, y);
+  if (tile === '#') return false;
+  if (tile === 'D' && isSecretClosed(run, floor, x, y)) return false;
+  return true;
+}
+
+export function revealAround(run: DungeonRun): void {
+  const floor = run.floorIndex;
+  if (!run.revealed[floor]) run.revealed[floor] = emptyReveal();
+  for (let dy = -1; dy <= 1; dy++) {
+    for (let dx = -1; dx <= 1; dx++) {
+      const x = run.x + dx;
+      const y = run.y + dy;
+      if (x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE) {
+        run.revealed[floor][y][x] = true;
+      }
+    }
+  }
+  const delta = FACING_DELTA[run.facing];
+  for (let i = 1; i <= 4; i++) {
+    const x = run.x + delta.dx * i;
+    const y = run.y + delta.dy * i;
+    if (x < 0 || y < 0 || x >= MAP_SIZE || y >= MAP_SIZE) break;
+    run.revealed[floor][y][x] = true;
+    if (!isWalkable(run, floor, x, y)) break;
+  }
+}
+
+function applyWalkRegen(state: GameState, rapid: boolean): void {
+  if (rapid) return;
+  state.party = mapParty(state.party, (c) => {
+    if (c.dead || c.maxMp <= 0) return c;
+    const mealBonus = c.activeMealBuff?.mpRegenBonus ?? 0;
+    const gain = walkMpRegen(c.maxMp, mealBonus);
+    return { ...c, mp: Math.min(c.maxMp, c.mp + gain) };
+  });
+  if (state.dungeon && state.dungeon.steps > 0 && state.dungeon.steps % 100 === 0) {
+    state.party = mapParty(state.party, (c) => {
+      if (c.dead) return c;
+      if (c.baseClass === 'fighter' || c.baseClass === 'cleric') {
+        return { ...c, hp: Math.min(c.maxHp, c.hp + 1) };
+      }
+      return c;
+    });
+  }
+}
+
+function poisonTick(state: GameState): void {
+  state.party = mapParty(state.party, (c) => {
+    if (c.dead || !c.statuses.some((s) => s.id === 'poison')) return c;
+    const hp = Math.max(0, c.hp - 1);
+    return { ...c, hp, dead: hp <= 0 };
+  });
+}
+
+function moveDelta(facing: Facing, dir: MoveDir): { dx: number; dy: number } {
+  const forward = FACING_DELTA[facing];
+  if (dir === 'forward') return forward;
+  if (dir === 'back') return { dx: -forward.dx, dy: -forward.dy };
+  if (dir === 'strafeLeft') {
+    const left = ((facing + 3) % 4) as Facing;
+    return FACING_DELTA[left];
+  }
+  const right = ((facing + 1) % 4) as Facing;
+  return FACING_DELTA[right];
+}
+
+export function turnParty(state: GameState, dir: TurnDir): ActionResult {
+  const next = cloneState(state);
+  if (!next.dungeon || next.screen !== 'dungeon') return { state: next, events: [] };
+  next.dungeon.facing = (dir === 'left' ? (next.dungeon.facing + 3) % 4 : (next.dungeon.facing + 1) % 4) as Facing;
+  revealAround(next.dungeon);
+  return { state: next, events: [event('turn', dir)] };
+}
+
+function maybeOpenSecret(run: DungeonRun, x: number, y: number): string | null {
+  const door = SECRET_DOORS.find((d) => d.floor === run.floorIndex && d.x === x && d.y === y);
+  if (!door) return null;
+  if (run.openedSecrets.includes(door.id)) return null;
+  const detected = run.detectUntilStep >= run.steps;
+  if (!detected) return null;
+  run.openedSecrets.push(door.id);
+  return door.id;
+}
+
+function triggerTrap(state: GameState, events: GameEvent[]): void {
+  const run = state.dungeon;
+  if (!run) return;
+  const trap = TRAPS.find((t) => t.floor === run.floorIndex && t.x === run.x && t.y === run.y);
+  if (!trap) return;
+  if (run.disarmedTraps.includes(trap.id) || run.triggeredTraps.includes(trap.id)) return;
+  run.triggeredTraps.push(trap.id);
+  let rng = rngOf(state);
+  if (trap.kind === 'spikes') {
+    const living = livingParty(state.party);
+    const hit = pickOne(rng, living);
+    rng = hit.rng;
+    const dmgRoll = rollDie(rng, 6);
+    rng = dmgRoll.rng;
+    const dmg = dmgRoll.value + 2;
+    state.party = mapParty(state.party, (c) => {
+      if (c.id !== hit.value.id) return c;
+      const hp = Math.max(0, c.hp - dmg);
+      return { ...c, hp, dead: hp <= 0 };
+    });
+    pushLog(state, `Spikes erupt under ${hit.value.name} for ${dmg} damage!`);
+    events.push(event('trap', 'spikes'));
+  } else {
+    const living = livingParty(state.party);
+    const hit = pickOne(rng, living);
+    rng = hit.rng;
+    const dmgRoll = rollDie(rng, 4);
+    rng = dmgRoll.rng;
+    state.party = mapParty(state.party, (c) => {
+      if (c.id !== hit.value.id) return c;
+      const hp = Math.max(0, c.hp - dmgRoll.value);
+      return {
+        ...c,
+        hp,
+        dead: hp <= 0,
+        statuses: [...c.statuses.filter((s) => s.id !== 'poison'), { id: 'poison', remaining: 12, potency: 1 }],
+      };
+    });
+    pushLog(state, `A poison dart strikes ${hit.value.name}!`);
+    events.push(event('trap', 'poisonDart'));
+  }
+  writeRng(state, rng);
+}
+
+function checkFixedOrBoss(state: GameState): ActionResult | null {
+  const run = state.dungeon;
+  if (!run) return null;
+  if (run.floorIndex === BOSS_TILE.floor && run.x === BOSS_TILE.x && run.y === BOSS_TILE.y) {
+    if (!run.defeatedFixed.includes('boss_ossuary') && !state.bossDefeated) {
+      return beginCombat(state, BOSS_TILE.monsters, 'boss', 'boss_ossuary');
+    }
+  }
+  const fixed = FIXED_ENCOUNTERS.find((f) => f.floor === run.floorIndex && f.x === run.x && f.y === run.y);
+  if (fixed && !run.defeatedFixed.includes(fixed.id)) {
+    return beginCombat(state, fixed.monsters, 'fixed', fixed.id);
+  }
+  return null;
+}
+
+function maybeWander(state: GameState): ActionResult | null {
+  const run = state.dungeon;
+  if (!run) return null;
+  if (run.stepsSinceEncounter < 4) return null;
+  let rng = rngOf(state);
+  const chanceRoll = chance(rng, 0.09 + run.floorIndex * 0.02);
+  rng = chanceRoll.rng;
+  writeRng(state, rng);
+  if (!chanceRoll.hit) return null;
+  const table = FLOOR_WANDER[run.floorIndex] ?? FLOOR_WANDER[0];
+  const pick = pickOne(rngOf(state), table);
+  writeRng(state, pick.rng);
+  run.stepsSinceEncounter = 0;
+  return beginCombat(state, pick.value, 'wander', `wander_${run.steps}`);
+}
+
+function changeFloor(state: GameState, nextFloor: number): void {
+  const run = state.dungeon;
+  if (!run) return;
+  run.floorIndex = nextFloor;
+  const start = findStart(nextFloor);
+  // When descending, arrive on the '<' tile of the next floor; when ascending, arrive on '>' of previous.
+  if (nextFloor > 0) {
+    const down = findStart(nextFloor);
+    run.x = down.x;
+    run.y = down.y;
+  } else {
+    run.x = start.x;
+    run.y = start.y;
+  }
+  run.facing = 1;
+  run.consecutiveRestsOnFloor = 0;
+  run.stepsSinceEncounter = 99;
+  revealAround(run);
+}
+
+export function moveParty(state: GameState, dir: MoveDir, now: number): ActionResult {
+  const next = cloneState(state);
+  const events: GameEvent[] = [];
+  const run = next.dungeon;
+  if (!run || next.screen !== 'dungeon') return { state: next, events };
+  const delta = moveDelta(run.facing, dir);
+  const nx = run.x + delta.dx;
+  const ny = run.y + delta.dy;
+  const opened = maybeOpenSecret(run, nx, ny);
+  if (opened) {
+    pushLog(next, 'A hidden door grinds open.');
+    events.push(event('secret_opened', opened));
+  }
+  if (!isWalkable(run, run.floorIndex, nx, ny)) {
+    pushLog(next, 'Stone blocks the way.');
+    return { state: next, events: [event('blocked', 'Stone blocks the way.')] };
+  }
+  const rapid = now - run.lastStepAtMs < 350;
+  run.rapidStepChain = rapid ? run.rapidStepChain + 1 : 0;
+  run.lastStepAtMs = now;
+  run.x = nx;
+  run.y = ny;
+  run.steps += 1;
+  run.stepsSinceEncounter += 1;
+  revealAround(run);
+  applyWalkRegen(next, rapid || run.rapidStepChain > 0);
+  poisonTick(next);
+  events.push(event('move', dir, { x: nx, y: ny }));
+
+  const tile = tileAt(run.floorIndex, nx, ny);
+  if (tile === 'X') {
+    next.screen = 'town';
+    next.townBuilding = 'square';
+    next.dungeon = null;
+    next.party = mapParty(next.party, (c) => ({ ...c, activeMealBuff: null }));
+    pushLog(next, 'You climb back into Hearthwatch.');
+    return { state: next, events: [...events, event('exit_dungeon')] };
+  }
+  if (tile === '>') {
+    const dest = run.floorIndex + 1;
+    changeFloor(next, dest);
+    pushLog(next, `Stairs descend to floor ${dest + 1}.`);
+    return { state: next, events: [...events, event('stairs', 'down')] };
+  }
+  if (tile === '<') {
+    const dest = run.floorIndex - 1;
+    if (dest < 0) {
+      next.screen = 'town';
+      next.dungeon = null;
+      return { state: next, events };
+    }
+    const stairs = findStairsDown(dest);
+    run.floorIndex = dest;
+    if (stairs) {
+      run.x = stairs.x;
+      run.y = stairs.y;
+    }
+    run.consecutiveRestsOnFloor = 0;
+    revealAround(run);
+    pushLog(next, `Stairs rise to floor ${dest + 1}.`);
+    return { state: next, events: [...events, event('stairs', 'up')] };
+  }
+
+  triggerTrap(next, events);
+  if (partyWiped(next.party)) {
+    next.screen = 'defeat';
+    next.combat = null;
+    return { state: next, events: [...events, event('party_wipe')] };
+  }
+  const special = checkFixedOrBoss(next);
+  if (special) return special;
+  const wander = maybeWander(next);
+  if (wander) return wander;
+  return { state: next, events };
+}
+
+export function searchArea(state: GameState): ActionResult {
+  const next = cloneState(state);
+  const run = next.dungeon;
+  if (!run) return { state: next, events: [] };
+  const found: string[] = [];
+  for (const door of SECRET_DOORS) {
+    if (door.floor !== run.floorIndex) continue;
+    const dist = Math.abs(door.x - run.x) + Math.abs(door.y - run.y);
+    if (dist <= 1 && !run.openedSecrets.includes(door.id)) {
+      run.detectUntilStep = Math.max(run.detectUntilStep, run.steps + 8);
+      found.push('a seam in the masonry');
+    }
+  }
+  for (const trap of TRAPS) {
+    if (trap.floor !== run.floorIndex) continue;
+    const dist = Math.abs(trap.x - run.x) + Math.abs(trap.y - run.y);
+    if (dist <= 1) found.push(trap.kind === 'spikes' ? 'a pressure plate' : 'tiny dart holes');
+  }
+  const rogue = partyMembers(next.party).some((c) => c.baseClass === 'rogue' && !c.dead);
+  if (found.length === 0) {
+    pushLog(next, rogue ? 'The rogue finds nothing new.' : 'You search the stones and find nothing.');
+  } else {
+    pushLog(next, `Search reveals ${found.join(' and ')}.`);
+  }
+  return { state: next, events: [event('search', found.join(','))] };
+}
+
+export function disarmTrap(state: GameState): ActionResult {
+  const next = cloneState(state);
+  const run = next.dungeon;
+  if (!run) return { state: next, events: [] };
+  const trap = TRAPS.find(
+    (t) =>
+      t.floor === run.floorIndex &&
+      Math.abs(t.x - run.x) + Math.abs(t.y - run.y) <= 1 &&
+      !run.disarmedTraps.includes(t.id) &&
+      !run.triggeredTraps.includes(t.id),
+  );
+  if (!trap) {
+    pushLog(next, 'No armed trap within reach.');
+    return { state: next, events: [] };
+  }
+  const rogue = partyMembers(next.party).find((c) => c.baseClass === 'rogue' && !c.dead);
+  const meal = partyMembers(next.party).reduce((sum, c) => sum + (c.activeMealBuff?.trapBonus ?? 0), 0);
+  let rng = rngOf(next);
+  const skill = (rogue ? 0.75 : 0.35) + meal * 0.1;
+  const rolled = chance(rng, skill);
+  rng = rolled.rng;
+  writeRng(next, rng);
+  if (rolled.hit) {
+    run.disarmedTraps.push(trap.id);
+    pushLog(next, `The ${trap.kind === 'spikes' ? 'spike trap' : 'dart trap'} is disarmed.`);
+  } else {
+    pushLog(next, 'The disarm fails. The trap is still live.');
+  }
+  return { state: next, events: [event('disarm', trap.id)] };
+}
+
+export function openChest(state: GameState): ActionResult {
+  const next = cloneState(state);
+  const run = next.dungeon;
+  if (!run) return { state: next, events: [] };
+  const chest = CHESTS.find((c) => c.floor === run.floorIndex && c.x === run.x && c.y === run.y);
+  if (!chest) {
+    pushLog(next, 'There is no chest here.');
+    return { state: next, events: [] };
+  }
+  if (run.lootedChests.includes(chest.id)) {
+    pushLog(next, 'The chest is empty.');
+    return { state: next, events: [] };
+  }
+  run.lootedChests.push(chest.id);
+  next.gold += chest.gold;
+  const leader = partyMembers(next.party).find((c) => !c.dead) ?? partyMembers(next.party)[0];
+  let rng = rngOf(next);
+  if (leader) {
+    for (const templateId of chest.items) {
+      const idRoll = makeId(rng, 'itm');
+      rng = idRoll.rng;
+      leader.inventory.push({ instanceId: idRoll.id, templateId, isIdentified: true, quantity: 1 });
+    }
+    next.party = mapParty(next.party, (c) => (c.id === leader.id ? leader : c));
+  }
+  writeRng(next, rng);
+  const names = chest.items.map((id) => itemTemplate(id).name).join(', ');
+  pushLog(next, `Chest: ${chest.gold} gold${names ? `, ${names}` : ''}.`);
+  return { state: next, events: [event('chest', chest.id)] };
+}
+
+export function castExplore(
+  state: GameState,
+  casterId: string,
+  spellId: string,
+  targetId?: string,
+  slotA?: number,
+  slotB?: number,
+): ActionResult {
+  const next = cloneState(state);
+  const caster = findMember(next.party, casterId);
+  const run = next.dungeon;
+  // Utility casting is independent of movement: it never changes position, facing, or step timing.
+  if (!caster || caster.dead || !run || next.screen !== 'dungeon') return { state: next, events: [] };
+  const spell = spellDef(spellId);
+  if (!spell.allowInExploration) {
+    pushLog(next, `${spell.name} is for battle.`);
+    return { state: next, events: [] };
+  }
+  if (!caster.knownSpellIds.includes(spellId)) {
+    pushLog(next, `${caster.name} does not know ${spell.name}.`);
+    return { state: next, events: [] };
+  }
+  const readyAt = caster.utilityReadyAtStep[spellId] ?? 0;
+  if (run.steps < readyAt) {
+    pushLog(next, `${spell.name} is still settling (${readyAt - run.steps} steps).`);
+    return { state: next, events: [] };
+  }
+  if (caster.mp < spell.manaCost) {
+    pushLog(next, `${caster.name} lacks the mana for ${spell.name}.`);
+    return { state: next, events: [] };
+  }
+  caster.mp -= spell.manaCost;
+  caster.utilityReadyAtStep = { ...caster.utilityReadyAtStep, [spellId]: run.steps + spell.cooldownSteps };
+  for (const effect of spell.effects) {
+    if (effect.type === 'light') {
+      run.lightUntilStep = Math.max(run.lightUntilStep, run.steps + (effect.duration ?? 40));
+    }
+    if (effect.type === 'detectSecret') {
+      run.detectUntilStep = Math.max(run.detectUntilStep, run.steps + (effect.duration ?? 20));
+    }
+    if (effect.type === 'heal') {
+      const tid = targetId ?? caster.id;
+      const power = Math.round(effect.baseValue + (spell.castingStat === 'faith' ? caster.attributes.faith : caster.attributes.int) * spell.scalingRatio);
+      next.party = mapParty(next.party, (c) =>
+        c.id === tid && !c.dead ? { ...c, hp: Math.min(c.maxHp, c.hp + power) } : c,
+      );
+    }
+    if (effect.type === 'curePoison') {
+      const tid = targetId ?? caster.id;
+      next.party = mapParty(next.party, (c) =>
+        c.id === tid ? { ...c, statuses: c.statuses.filter((s) => s.id !== 'poison') } : c,
+      );
+    }
+    if (effect.type === 'swapSlots' && slotA !== undefined && slotB !== undefined) {
+      next.party = swapSlots(next.party, slotA, slotB);
+    }
+  }
+  next.party = mapParty(next.party, (c) => (c.id === caster.id ? caster : c));
+  pushLog(next, `${caster.name} casts ${spell.name}.`);
+  return { state: next, events: [event('cast_explore', spell.name)] };
+}
+
+export function useExploreItem(state: GameState, characterId: string, instanceId: string, targetId?: string): ActionResult {
+  const next = cloneState(state);
+  const user = findMember(next.party, characterId);
+  // Item use out of combat never blocks or interrupts a step.
+  if (!user || next.screen !== 'dungeon') return { state: next, events: [] };
+  const item = user.inventory.find((i) => i.instanceId === instanceId);
+  if (!item) return { state: next, events: [] };
+  const tmpl = itemTemplate(item.templateId);
+  if (!tmpl.usableInExploration) {
+    pushLog(next, `${tmpl.name} cannot be used here.`);
+    return { state: next, events: [] };
+  }
+  user.inventory = user.inventory
+    .map((i) => (i.instanceId === instanceId ? { ...i, quantity: i.quantity - 1 } : i))
+    .filter((i) => i.quantity > 0);
+  const tid = targetId ?? characterId;
+  next.party = mapParty(next.party, (c) => {
+    const base = c.id === user.id ? user : c;
+    if (base.id !== tid) return base;
+    let hp = base.hp;
+    let mp = base.mp;
+    let statuses = base.statuses;
+    if (tmpl.healAmount) hp = Math.min(base.maxHp, hp + tmpl.healAmount);
+    if (tmpl.restoreMp) mp = Math.min(base.maxMp, mp + tmpl.restoreMp);
+    if (tmpl.curePoison) statuses = statuses.filter((s) => s.id !== 'poison');
+    return { ...base, hp, mp, statuses };
+  });
+  pushLog(next, `${user.name} uses ${tmpl.name}.`);
+  return { state: next, events: [event('use_item', tmpl.name)] };
+}
+
+function consumeCampKit(state: GameState): boolean {
+  for (const c of partyMembers(state.party)) {
+    const kit = c.inventory.find((i) => i.templateId === 'camp_kit' && i.quantity > 0);
+    if (kit) {
+      c.inventory = c.inventory
+        .map((i) => (i.instanceId === kit.instanceId ? { ...i, quantity: i.quantity - 1 } : i))
+        .filter((i) => i.quantity > 0);
+      return true;
+    }
+  }
+  return false;
+}
+
+export function startCamp(state: GameState): ActionResult {
+  const next = cloneState(state);
+  if (!next.dungeon || next.screen !== 'dungeon') return { state: next, events: [] };
+  if (!consumeCampKit(next)) {
+    pushLog(next, 'The party has no camp kit.');
+    return { state: next, events: [event('no_kit')] };
+  }
+  next.screen = 'camp';
+  next.camp = { ticksTotal: 8, ticksDone: 0, ambushRolled: false, interrupted: false };
+  pushLog(next, 'The party makes camp. The fire is a beacon in the dark.');
+  return { state: next, events: [event('camp_start')] };
+}
+
+export function campTick(state: GameState): ActionResult {
+  const next = cloneState(state);
+  const events: GameEvent[] = [];
+  if (!next.camp || !next.dungeon || next.screen !== 'camp') return { state: next, events };
+  if (!next.camp.ambushRolled) {
+    next.camp.ambushRolled = true;
+    const risk = campAmbushChance(next.dungeon.floorIndex, next.dungeon.consecutiveRestsOnFloor);
+    let rng = rngOf(next);
+    const rolled = chance(rng, risk);
+    rng = rolled.rng;
+    writeRng(next, rng);
+    next.dungeon.consecutiveRestsOnFloor += 1;
+    if (rolled.hit) {
+      next.camp.interrupted = true;
+      const tablePick = pickOne(rngOf(next), AMBUSH_TABLES);
+      writeRng(next, tablePick.rng);
+      pushLog(next, `Ambush! (${Math.round(risk * 100)}% risk)`);
+      return beginCombat(next, tablePick.value, 'ambush', `ambush_${next.dungeon.steps}`);
+    }
+  }
+  next.party = mapParty(next.party, (c) => {
+    if (c.dead) return c;
+    return {
+      ...c,
+      hp: Math.min(c.maxHp, c.hp + campHpRegen(c.level)),
+      mp: Math.min(c.maxMp, c.mp + (c.maxMp > 0 ? campMpRegen(c.maxMp) : 0)),
+    };
+  });
+  next.camp.ticksDone += 1;
+  if (next.camp.ticksDone >= next.camp.ticksTotal) {
+    next.screen = 'dungeon';
+    next.camp = null;
+    pushLog(next, 'Camp breaks. The party is rested, if not entirely safe.');
+    events.push(event('camp_end'));
+  }
+  return { state: next, events };
+}
+
+export function breakCamp(state: GameState): ActionResult {
+  const next = cloneState(state);
+  if (!next.camp) return { state: next, events: [] };
+  next.screen = 'dungeon';
+  next.camp = null;
+  pushLog(next, 'The party breaks camp early.');
+  return { state: next, events: [event('camp_break')] };
+}
+
+export function viewDepth(run: DungeonRun): number {
+  return run.lightUntilStep >= run.steps ? 5 : 3;
+}

@@ -1,0 +1,285 @@
+import { itemTemplate, STORE_STOCK } from '../data/items';
+import {
+  GILDED_FLAGON,
+  TEMPLE_CURE_COST,
+  TEMPLE_HEAL_PER_HP,
+  TEMPLE_REVIVE_COST,
+  menuItemById,
+} from '../data/town';
+import { xpToReach } from '../data/progression';
+import { refreshDerived } from './character';
+import { makeId } from './ids';
+import { findMember, mapParty, occupiedCount, partyMembers, replaceMember } from './party';
+import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
+import type { ActionResult, Character, GameState, TownBuilding } from './types';
+import { createDungeonRun } from './explore';
+
+export function enterBuilding(state: GameState, building: TownBuilding): ActionResult {
+  const next = cloneState(state);
+  next.townBuilding = building;
+  if (building !== 'tavern') next.tavernGuestId = null;
+  return { state: next, events: [event('enter_building', building)] };
+}
+
+export function tavernEnter(state: GameState, characterId: string): ActionResult {
+  const next = cloneState(state);
+  const guest = findMember(next.party, characterId);
+  if (!guest) {
+    pushLog(next, 'No companion by that name waits outside.');
+    return { state: next, events: [] };
+  }
+  next.townBuilding = 'tavern';
+  next.tavernGuestId = guest.id;
+  next.selectedCharacterId = guest.id;
+  pushLog(next, `${guest.name} steps into ${GILDED_FLAGON.name}. The rest of the company waits outside.`);
+  return { state: next, events: [event('tavern_enter', guest.name)] };
+}
+
+export function tavernLeave(state: GameState): ActionResult {
+  const next = cloneState(state);
+  const guest = findMember(next.party, next.tavernGuestId);
+  next.tavernGuestId = null;
+  next.townBuilding = 'square';
+  if (guest) pushLog(next, `${guest.name} leaves ${GILDED_FLAGON.name} and rejoins the company.`);
+  return { state: next, events: [event('tavern_leave')] };
+}
+
+export function innRest(state: GameState, now: number): ActionResult {
+  const next = cloneState(state);
+  next.party = mapParty(next.party, (c) => {
+    if (c.dead) return c;
+    return {
+      ...c,
+      hp: c.maxHp,
+      mp: c.maxMp,
+      statuses: c.statuses.filter((s) => s.id !== 'poison'),
+    };
+  });
+  next.lastSaveAt = now;
+  pushLog(next, 'The inn is quiet. The party wakes whole.');
+  return { state: next, events: [event('inn_rest', 'Full recovery.')] };
+}
+
+export function templeHeal(state: GameState): ActionResult {
+  const next = cloneState(state);
+  let cost = 0;
+  next.party = mapParty(next.party, (c) => {
+    if (c.dead) return c;
+    cost += Math.max(0, c.maxHp - c.hp) * TEMPLE_HEAL_PER_HP;
+    return { ...c, hp: c.maxHp };
+  });
+  if (next.gold < cost) {
+    pushLog(next, 'The temple asks more gold than you carry.');
+    return { state: cloneState(state), events: [event('no_gold')] };
+  }
+  next.gold -= cost;
+  pushLog(next, cost === 0 ? 'The temple finds no wounds to close.' : `The temple heals the living for ${cost} gold.`);
+  return { state: next, events: [event('temple_heal')] };
+}
+
+export function templeRevive(state: GameState, characterId: string): ActionResult {
+  const next = cloneState(state);
+  const target = findMember(next.party, characterId);
+  if (!target || !target.dead) {
+    pushLog(next, 'No fallen companion by that name.');
+    return { state: next, events: [] };
+  }
+  if (next.gold < TEMPLE_REVIVE_COST) {
+    pushLog(next, 'Revival requires more gold.');
+    return { state: next, events: [] };
+  }
+  next.gold -= TEMPLE_REVIVE_COST;
+  next.party = mapParty(next.party, (c) =>
+    c.id === characterId ? { ...c, dead: false, hp: Math.max(1, Math.round(c.maxHp * 0.4)), statuses: [] } : c,
+  );
+  pushLog(next, `${target.name} draws breath again.`);
+  return { state: next, events: [event('revive', target.name)] };
+}
+
+export function templeCure(state: GameState): ActionResult {
+  const next = cloneState(state);
+  const poisoned = partyMembers(next.party).some((c) => c.statuses.some((s) => s.id === 'poison'));
+  if (!poisoned) {
+    pushLog(next, 'No venom remains in the party.');
+    return { state: next, events: [] };
+  }
+  if (next.gold < TEMPLE_CURE_COST) {
+    pushLog(next, 'The cure costs more gold than you have.');
+    return { state: next, events: [] };
+  }
+  next.gold -= TEMPLE_CURE_COST;
+  next.party = mapParty(next.party, (c) => ({ ...c, statuses: c.statuses.filter((s) => s.id !== 'poison') }));
+  pushLog(next, 'The temple draws out the poison.');
+  return { state: next, events: [event('temple_cure')] };
+}
+
+export function storeBuy(state: GameState, templateId: string, characterId: string): ActionResult {
+  const next = cloneState(state);
+  if (!STORE_STOCK.includes(templateId)) {
+    pushLog(next, 'That ware is not on the shelf.');
+    return { state: next, events: [] };
+  }
+  const tmpl = itemTemplate(templateId);
+  if (next.gold < tmpl.baseValueGold) {
+    pushLog(next, 'Not enough gold.');
+    return { state: next, events: [] };
+  }
+  const buyer = findMember(next.party, characterId) ?? partyMembers(next.party)[0];
+  if (!buyer) return { state: next, events: [] };
+  let rng = rngOf(next);
+  const idRoll = makeId(rng, 'itm');
+  rng = idRoll.rng;
+  writeRng(next, rng);
+  next.gold -= tmpl.baseValueGold;
+  const existing = buyer.inventory.find(
+    (i) => i.templateId === templateId && tmpl.category !== 'weapon' && tmpl.category !== 'armor' && tmpl.category !== 'offhand',
+  );
+  if (existing && (tmpl.category === 'consumable' || tmpl.category === 'camp')) {
+    buyer.inventory = buyer.inventory.map((i) =>
+      i.instanceId === existing.instanceId ? { ...i, quantity: i.quantity + 1 } : i,
+    );
+  } else {
+    buyer.inventory.push({ instanceId: idRoll.id, templateId, isIdentified: true, quantity: 1 });
+  }
+  next.party = replaceMember(next.party, buyer);
+  pushLog(next, `${buyer.name} buys ${tmpl.name}.`);
+  return { state: next, events: [event('buy', tmpl.name)] };
+}
+
+export function storeSell(state: GameState, instanceId: string, characterId: string): ActionResult {
+  const next = cloneState(state);
+  const seller = findMember(next.party, characterId);
+  if (!seller) return { state: next, events: [] };
+  const item = seller.inventory.find((i) => i.instanceId === instanceId);
+  if (!item) return { state: next, events: [] };
+  const equipped = Object.values(seller.equipment).includes(instanceId);
+  if (equipped) {
+    pushLog(next, 'Unequip that piece before selling it.');
+    return { state: next, events: [] };
+  }
+  const tmpl = itemTemplate(item.templateId);
+  const value = Math.max(1, Math.round(tmpl.baseValueGold * 0.5));
+  seller.inventory = seller.inventory
+    .map((i) => (i.instanceId === instanceId ? { ...i, quantity: i.quantity - 1 } : i))
+    .filter((i) => i.quantity > 0);
+  next.gold += value;
+  next.party = replaceMember(next.party, seller);
+  pushLog(next, `Sold ${tmpl.name} for ${value} gold.`);
+  return { state: next, events: [event('sell', tmpl.name)] };
+}
+
+export function equipItem(state: GameState, characterId: string, instanceId: string): ActionResult {
+  const next = cloneState(state);
+  const character = findMember(next.party, characterId);
+  if (!character) return { state: next, events: [] };
+  const item = character.inventory.find((i) => i.instanceId === instanceId);
+  if (!item) return { state: next, events: [] };
+  const tmpl = itemTemplate(item.templateId);
+  if (tmpl.category === 'weapon') character.equipment.mainHand = instanceId;
+  else if (tmpl.category === 'armor') character.equipment.armor = instanceId;
+  else if (tmpl.category === 'offhand') character.equipment.offHand = instanceId;
+  else {
+    pushLog(next, 'That cannot be equipped.');
+    return { state: next, events: [] };
+  }
+  next.party = replaceMember(next.party, character);
+  pushLog(next, `${character.name} equips ${tmpl.name}.`);
+  return { state: next, events: [event('equip', tmpl.name)] };
+}
+
+export function unequipItem(state: GameState, characterId: string, slot: 'mainHand' | 'offHand' | 'armor'): ActionResult {
+  const next = cloneState(state);
+  next.party = mapParty(next.party, (c) => {
+    if (c.id !== characterId) return c;
+    const equipment = { ...c.equipment };
+    delete equipment[slot];
+    return { ...c, equipment };
+  });
+  return { state: next, events: [event('unequip', slot)] };
+}
+
+export function trainLevelUp(state: GameState, characterId: string): ActionResult {
+  const next = cloneState(state);
+  const character = findMember(next.party, characterId);
+  if (!character) return { state: next, events: [] };
+  const need = xpToReach(character.level + 1);
+  if (character.xp < need) {
+    pushLog(next, `${character.name} needs ${need - character.xp} more XP.`);
+    return { state: next, events: [] };
+  }
+  if (character.level >= 9) {
+    pushLog(next, 'Promotion rites at levels 10–12 are not yet open in this layer.');
+  }
+  let rng = rngOf(next);
+  const bumped = { ...character, level: character.level + 1, attributes: { ...character.attributes } };
+  const stats: (keyof Character['attributes'])[] = ['str', 'dex', 'con', 'int', 'faith', 'luk'];
+  const pick = stats[rng.cursor % stats.length];
+  rng = { seed: rng.seed, cursor: rng.cursor + 1 };
+  if (bumped.attributes[pick] < 18) bumped.attributes[pick] += 1;
+  writeRng(next, rng);
+  const grown = refreshDerived(bumped);
+  grown.hp = grown.maxHp;
+  grown.mp = grown.maxMp;
+  next.party = replaceMember(next.party, grown);
+  pushLog(next, `${grown.name} reaches level ${grown.level}.`);
+  return { state: next, events: [event('level_up', grown.name)] };
+}
+
+export function tavernMeal(state: GameState, mealId: string): ActionResult {
+  const next = cloneState(state);
+  const guest = findMember(next.party, next.tavernGuestId);
+  if (!guest) {
+    pushLog(next, 'Someone must take a stool before the kitchen will serve.');
+    return { state: next, events: [] };
+  }
+  const item = menuItemById(GILDED_FLAGON, mealId);
+  if (!item) return { state: next, events: [] };
+  if (next.gold < item.price) {
+    pushLog(next, 'The Flagon does not run a tab for empty purses.');
+    return { state: next, events: [] };
+  }
+  next.gold -= item.price;
+  guest.activeMealBuff = {
+    buffId: item.id,
+    name: item.name,
+    remainingExpeditions: 1,
+    ...item.buff,
+  };
+  next.party = replaceMember(next.party, guest);
+  pushLog(next, `${guest.name} orders ${item.name}. ${item.flavor}`);
+  return { state: next, events: [event('meal', item.name, { characterId: guest.id })] };
+}
+
+export function enterDungeon(state: GameState): ActionResult {
+  const next = cloneState(state);
+  if (occupiedCount(next.party) === 0) {
+    pushLog(next, 'No party stands ready.');
+    return { state: next, events: [] };
+  }
+  if (partyMembers(next.party).every((c) => c.dead)) {
+    pushLog(next, 'The dead cannot delve.');
+    return { state: next, events: [] };
+  }
+  next.dungeon = createDungeonRun();
+  next.dungeon.mealBuffId = partyMembers(next.party).find((c) => c.activeMealBuff)?.activeMealBuff?.buffId ?? null;
+  next.screen = 'dungeon';
+  next.combat = null;
+  next.camp = null;
+  next.tavernGuestId = null;
+  pushLog(next, 'Lanterns lit, the party enters the Sunken Ossuary.');
+  return { state: next, events: [event('enter_dungeon')] };
+}
+
+export function returnToTown(state: GameState, now: number): ActionResult {
+  const next = cloneState(state);
+  next.screen = 'town';
+  next.townBuilding = 'square';
+  next.dungeon = null;
+  next.combat = null;
+  next.camp = null;
+  next.tavernGuestId = null;
+  next.lastSaveAt = now;
+  next.party = mapParty(next.party, (c) => ({ ...c, activeMealBuff: null }));
+  pushLog(next, 'Hearthwatch receives the survivors.');
+  return { state: next, events: [event('return_town')] };
+}

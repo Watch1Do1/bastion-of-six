@@ -1,0 +1,59 @@
+import { classDef, disciplineDef } from '../data/progression';
+import { equippedTemplate } from './character';
+import { effectiveAccuracy, statBonus } from './accuracy';
+import { partyMembers } from './party';
+import type { Character, PartySlots, WeaponReach } from './types';
+import { BACK_SLOTS, FRONT_SLOTS } from './types';
+
+export function attackStatValue(character: Character): number {
+  if (character.race === 'elf' && character.disciplines[0]) {
+    const def = disciplineDef(character.disciplines[0]);
+    if (def.attackStat === 'int') return character.attributes.int;
+    if (def.attackStat === 'dex') return character.attributes.dex;
+    return character.attributes.str;
+  }
+  const def = classDef(character.baseClass ?? 'fighter');
+  return def.attackStat === 'dex' ? character.attributes.dex : character.attributes.str;
+}
+
+export function characterAccuracy(character: Character): number {
+  const weapon = equippedTemplate(character, 'mainHand');
+  const meal = character.activeMealBuff?.accuracyBonus ?? 0;
+  const bless = character.statuses.find((s) => s.id === 'bless')?.potency ?? 0;
+  const gear = (weapon?.accuracyMod ?? 0) + meal + bless;
+  return effectiveAccuracy(character.level, statBonus(attackStatValue(character)), gear, 'soft');
+}
+
+export function characterDefense(character: Character, slotIndex: number): number {
+  const armor = equippedTemplate(character, 'armor');
+  const off = equippedTemplate(character, 'offHand');
+  const dex = statBonus(character.attributes.dex);
+  const ward = character.statuses.find((s) => s.id === 'ward')?.potency ?? 0;
+  const defend = character.statuses.find((s) => s.id === 'defend')?.potency ?? 0;
+  const meal = character.activeMealBuff?.defenseBonus ?? 0;
+  const rowBonus = FRONT_SLOTS.includes(slotIndex) ? 0 : -1;
+  return 10 + dex + (armor?.defenseMod ?? 0) + (off?.defenseMod ?? 0) + ward + defend + meal + rowBonus;
+}
+
+export function weaponReach(character: Character): WeaponReach {
+  return equippedTemplate(character, 'mainHand')?.reach ?? 'frontOnly';
+}
+
+export function canMeleeFromSlot(character: Character, slotIndex: number): boolean {
+  const reach = weaponReach(character);
+  if (FRONT_SLOTS.includes(slotIndex)) return true;
+  if (BACK_SLOTS.includes(slotIndex) && (reach === 'frontOrPolearm' || reach === 'ranged')) return true;
+  return false;
+}
+
+export function livingParty(party: PartySlots): Character[] {
+  return partyMembers(party).filter((c) => !c.dead && c.hp > 0);
+}
+
+export function partyWiped(party: PartySlots): boolean {
+  return livingParty(party).length === 0;
+}
+
+export function slotOf(party: PartySlots, characterId: string): number {
+  return party.findIndex((c) => c?.id === characterId);
+}

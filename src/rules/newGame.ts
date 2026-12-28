@@ -1,0 +1,34 @@
+import { emptyParty } from './party';
+import type { GameState } from './types';
+
+export function createTitleState(seed: number, now: number): GameState {
+  return {
+    version: 1,
+    screen: 'title',
+    rngSeed: seed,
+    rngCursor: 0,
+    gold: 0,
+    stash: [],
+    party: emptyParty(),
+    townBuilding: 'square',
+    selectedCharacterId: null,
+    tavernGuestId: null,
+    dungeon: null,
+    combat: null,
+    camp: null,
+    log: [],
+    lastSaveAt: null,
+    bossDefeated: false,
+    createdAt: now,
+    leaderPeerId: 'local',
+  };
+}
+
+export function createNewGame(seed: number, now: number): GameState {
+  return {
+    ...createTitleState(seed, now),
+    screen: 'create',
+    gold: 180,
+    log: [{ t: now, text: 'A new company gathers at Hearthwatch.' }],
+  };
+}
