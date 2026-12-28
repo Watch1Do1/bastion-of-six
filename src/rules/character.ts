@@ -1,7 +1,7 @@
 import { classDef, disciplineDef } from '../data/progression';
 import { itemTemplate } from '../data/items';
 import { maxHpFor, maxMpFor, isCaster, castStatValue } from './resources';
-import type { Attributes, Character, HumanClassId, ItemInstance, RaceId } from './types';
+import type { Attributes, Character, DisciplineId, HumanClassId, ItemInstance, RaceId } from './types';
 
 export function emptyAura() {
   return { auraId: null, unlocked: false };
@@ -61,6 +61,7 @@ export function createCharacter(opts: {
   baseClass?: HumanClassId;
   attributes: Attributes;
   instanceIds: string[];
+  discipline?: DisciplineId;
 }): Character {
   const gear = startingGear(opts.race, opts.baseClass);
   const inventory: ItemInstance[] = gear.map((templateId, i) => ({
@@ -83,7 +84,7 @@ export function createCharacter(opts: {
     race: opts.race,
     baseClass: opts.race === 'human' ? opts.baseClass : undefined,
     promotedClass: null,
-    disciplines: opts.race === 'elf' ? ['aether'] : [],
+    disciplines: opts.race === 'elf' ? [opts.discipline ?? 'aether'] : [],
     secondaryDiscipline: null,
     level: 1,
     xp: 0,

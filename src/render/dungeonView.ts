@@ -83,16 +83,23 @@ function drawWall(
   ctx.restore();
 }
 
+export type ViewFeedback = { kind: 'move' | 'turn' | 'bump'; startedAt: number } | null;
+
 export function drawDungeonView(
   canvas: HTMLCanvasElement,
   state: GameState,
   timeMs: number,
+  feedback: ViewFeedback = null,
 ): void {
   const ctx = canvas.getContext('2d');
   const run = state.dungeon;
   if (!ctx || !run) return;
   const w = canvas.width;
   const h = canvas.height;
+  const age = feedback ? timeMs - feedback.startedAt : 9999;
+  const shake = feedback?.kind === 'bump' && age < 280 ? Math.sin(age / 18) * (1 - age / 280) * 10 : 0;
+  ctx.save();
+  ctx.translate(shake, feedback?.kind === 'move' && age < 220 ? (1 - age / 220) * 6 : 0);
   const lit = run.lightUntilStep >= run.steps;
   const depthMax = viewDepth(run);
   const flicker = 0.96 + Math.sin(timeMs / 180) * 0.025 + Math.sin(timeMs / 73) * 0.015;
@@ -265,6 +272,58 @@ export function drawDungeonView(
   if (state.combat) {
     drawEnemies(ctx, state, w, h, timeMs);
   }
+
+  drawCompass(ctx, run.facing, w, feedback, age);
+  if (feedback && age < 420) {
+    ctx.fillStyle = feedback.kind === 'bump' ? 'rgba(180, 60, 48, 0.82)' : 'rgba(20, 16, 12, 0.72)';
+    const label = feedback.kind === 'bump' ? 'WALL' : feedback.kind === 'turn' ? 'TURNED' : 'STEP';
+    ctx.font = 'bold 18px Cinzel, serif';
+    ctx.textAlign = 'center';
+    ctx.fillRect(w / 2 - 54, h - 42, 108, 28);
+    ctx.fillStyle = '#f4ead4';
+    ctx.fillText(label, w / 2, h - 22);
+  }
+  ctx.restore();
+}
+
+function drawCompass(
+  ctx: CanvasRenderingContext2D,
+  facing: Facing,
+  w: number,
+  feedback: ViewFeedback,
+  age: number,
+) {
+  const labels = ['N', 'E', 'S', 'W'];
+  const cx = w - 70;
+  const cy = 62;
+  ctx.fillStyle = 'rgba(12, 10, 8, 0.82)';
+  ctx.beginPath();
+  ctx.arc(cx, cy, 46, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.strokeStyle = feedback?.kind === 'turn' && age < 360 ? '#f0d080' : '#c9a227';
+  ctx.lineWidth = 2.5;
+  ctx.stroke();
+  labels.forEach((label, i) => {
+    const angle = -Math.PI / 2 + i * (Math.PI / 2);
+    ctx.fillStyle = i === facing ? '#ffe08a' : '#b3a48a';
+    ctx.font = i === facing ? 'bold 16px Cinzel, serif' : '13px Cinzel, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(label, cx + Math.cos(angle) * 30, cy + Math.sin(angle) * 30 + 5);
+  });
+  const dir = FACING_DELTA[facing];
+  ctx.strokeStyle = '#ffe08a';
+  ctx.fillStyle = '#ffe08a';
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(cx - dir.dx * 8, cy - dir.dy * 8);
+  ctx.lineTo(cx + dir.dx * 20, cy + dir.dy * 20);
+  ctx.stroke();
+  ctx.beginPath();
+  ctx.moveTo(cx + dir.dx * 26, cy + dir.dy * 26);
+  ctx.lineTo(cx + dir.dx * 12 - dir.dy * 8, cy + dir.dy * 12 + dir.dx * 8);
+  ctx.lineTo(cx + dir.dx * 12 + dir.dy * 8, cy + dir.dy * 12 - dir.dx * 8);
+  ctx.closePath();
+  ctx.fill();
 }
 
 function drawEnemies(
@@ -295,12 +354,18 @@ function drawEnemies(
     ctx.fillStyle = '#f4ead4';
     ctx.font = '13px Cinzel, serif';
     ctx.textAlign = 'center';
-    ctx.fillText(enemy.name, x, y + 52);
+    ctx.fillText(`${enemy.name}  ${enemy.hp}/${enemy.maxHp}`, x, y + 52);
     const pct = enemy.hp / enemy.maxHp;
     ctx.fillStyle = '#2a1810';
-    ctx.fillRect(x - 30, y + 58, 60, 7);
+    ctx.fillRect(x - 36, y + 58, 72, 9);
     ctx.fillStyle = '#c4453c';
-    ctx.fillRect(x - 30, y + 58, 60 * pct, 7);
+    ctx.fillRect(x - 36, y + 58, 72 * pct, 9);
+    const impact = [...(state.combat?.impacts ?? [])].reverse().find((hit) => hit.targetId === enemy.id);
+    if (impact && state.combat && impact.seq >= state.combat.impactSeq - 1) {
+      ctx.fillStyle = impact.delta < 0 ? '#ffb0a0' : '#d0d0d0';
+      ctx.font = 'bold 22px Cinzel, serif';
+      ctx.fillText(impact.text, x, y - 62);
+    }
   });
 }
 
@@ -308,43 +373,62 @@ export function drawAutomap(canvas: HTMLCanvasElement, run: DungeonRun): void {
   const ctx = canvas.getContext('2d');
   if (!ctx) return;
   const size = canvas.width;
-  const cell = size / 16;
+  const view = 9;
+  const cell = size / view;
+  const originX = run.x - Math.floor(view / 2);
+  const originY = run.y - Math.floor(view / 2);
   ctx.fillStyle = '#12100e';
   ctx.fillRect(0, 0, size, size);
   const revealed = run.revealed[run.floorIndex];
-  for (let y = 0; y < 16; y++) {
-    for (let x = 0; x < 16; x++) {
+  for (let vy = 0; vy < view; vy++) {
+    for (let vx = 0; vx < view; vx++) {
+      const x = originX + vx;
+      const y = originY + vy;
+      if (x < 0 || y < 0 || x > 15 || y > 15) continue;
       if (!revealed?.[y]?.[x]) continue;
       const walk = isWalkable(run, run.floorIndex, x, y);
       ctx.fillStyle = walk ? '#8a7350' : '#3a3024';
-      ctx.fillRect(x * cell, y * cell, cell - 0.5, cell - 0.5);
+      ctx.fillRect(vx * cell, vy * cell, cell - 1, cell - 1);
       const tile = tileAt(run.floorIndex, x, y);
       if (tile === '>' || tile === '<') {
         ctx.fillStyle = '#e0c060';
-        ctx.fillRect(x * cell + 3, y * cell + 3, cell - 6, cell - 6);
+        ctx.fillRect(vx * cell + 4, vy * cell + 4, cell - 9, cell - 9);
       }
       if (tile === 'X') {
         ctx.fillStyle = '#6ab0c9';
-        ctx.fillRect(x * cell + 3, y * cell + 3, cell - 6, cell - 6);
+        ctx.fillRect(vx * cell + 4, vy * cell + 4, cell - 9, cell - 9);
       }
       const secret = SECRET_DOORS.find((d) => d.floor === run.floorIndex && d.x === x && d.y === y);
       if (secret && run.detectUntilStep >= run.steps && !run.openedSecrets.includes(secret.id)) {
         ctx.strokeStyle = '#f0d080';
-        ctx.strokeRect(x * cell + 1, y * cell + 1, cell - 3, cell - 3);
+        ctx.strokeRect(vx * cell + 2, vy * cell + 2, cell - 5, cell - 5);
       }
     }
   }
-  ctx.fillStyle = '#ffe08a';
-  const px = run.x * cell + cell / 2;
-  const py = run.y * cell + cell / 2;
-  ctx.beginPath();
-  ctx.arc(px, py, cell * 0.28, 0, Math.PI * 2);
-  ctx.fill();
+  const px = (run.x - originX) * cell + cell / 2;
+  const py = (run.y - originY) * cell + cell / 2;
   const dir = FACING_DELTA[run.facing];
-  ctx.strokeStyle = '#ffe08a';
-  ctx.lineWidth = 2;
+  const angle = Math.atan2(dir.dy, dir.dx);
+  ctx.save();
+  ctx.translate(px, py);
+  ctx.rotate(angle);
+  ctx.fillStyle = '#ffe08a';
+  ctx.strokeStyle = '#2a2010';
+  ctx.lineWidth = 1.5;
   ctx.beginPath();
-  ctx.moveTo(px, py);
-  ctx.lineTo(px + dir.dx * cell * 0.45, py + dir.dy * cell * 0.45);
+  ctx.moveTo(cell * 0.48, 0);
+  ctx.lineTo(-cell * 0.34, cell * 0.32);
+  ctx.lineTo(-cell * 0.14, 0);
+  ctx.lineTo(-cell * 0.34, -cell * 0.32);
+  ctx.closePath();
+  ctx.fill();
   ctx.stroke();
+  ctx.restore();
+  ctx.fillStyle = '#f4ead4';
+  ctx.font = '12px Cinzel, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText('N', size / 2, 12);
+  ctx.fillStyle = '#ffe08a';
+  ctx.font = 'bold 12px Cinzel, serif';
+  ctx.fillText(['N', 'E', 'S', 'W'][run.facing], px + dir.dx * cell * 0.72, py + dir.dy * cell * 0.72 + 4);
 }

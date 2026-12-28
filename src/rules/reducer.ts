@@ -12,6 +12,8 @@ import {
   useExploreItem,
 } from './explore';
 import {
+  acknowledgeCombat,
+  combatAdvanceEnemy,
   combatAttack,
   combatCast,
   combatDefend,
@@ -154,7 +156,9 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
     case 'COMBAT_FLEE':
       return combatFlee(state);
     case 'COMBAT_ADVANCE_ENEMY':
-      return { state, events: [] };
+      return combatAdvanceEnemy(state);
+    case 'ACK_COMBAT':
+      return acknowledgeCombat(state);
     case 'RETURN_TO_TOWN':
       return returnToTown(state, action.now);
     case 'SELECT_CHARACTER': {

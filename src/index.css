@@ -16,7 +16,8 @@
 }
 
 * { box-sizing: border-box; }
-html, body, #root { margin: 0; min-height: 100%; background: var(--bg); }
+html, body, #root { margin: 0; min-height: 100%; height: 100%; background: var(--bg); }
+body.play-lock-body { overflow: hidden; }
 button, input, select { font: inherit; }
 button {
   cursor: pointer;
@@ -35,12 +36,14 @@ button.primary {
 }
 h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04em; }
 
-.app-shell { min-height: 100vh; display: flex; flex-direction: column; }
+.app-shell { min-height: 100%; height: 100%; display: flex; flex-direction: column; }
+.app-shell.play-lock { height: 100%; min-height: 0; overflow: hidden; }
 .topbar {
   display: flex; justify-content: space-between; align-items: center;
   padding: 0.55rem 1rem; border-bottom: 1px solid var(--line);
   background: #100e12;
 }
+.play-lock .topbar { flex: 0 0 auto; padding: 0.32rem 0.8rem; }
 .topbar .brand { color: var(--gold-2); font-family: Cinzel, serif; }
 .muted { color: var(--muted); }
 .gold { color: var(--gold-2); }
@@ -67,7 +70,67 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
 }
 .create-layout { grid-template-columns: 1.1fr 0.9fr; }
 .town-layout { grid-template-columns: 1.3fr 0.7fr; }
-.dungeon-layout { grid-template-columns: 1fr 280px; }
+.dungeon-layout { grid-template-columns: minmax(0, 1fr) 250px; }
+.play-lock .dungeon-layout {
+  flex: 1 1 auto;
+  height: auto;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0.35rem;
+  gap: 0.4rem;
+}
+.dungeon-main {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  overflow: hidden;
+  gap: 0.28rem;
+}
+.play-lock .view-wrap { flex: 1 1 160px; min-height: 132px; overflow: hidden; }
+.play-lock .view-wrap canvas { width: 100%; height: 100%; object-fit: contain; background: #120f0c; }
+.play-lock .view-wrap.combat-view { flex: 0 0 34%; min-height: 200px; }
+.play-lock .dungeon-side { min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding: 0.5rem; }
+.play-lock .dungeon-side h3 { margin: 0.1rem 0; }
+.play-lock .dungeon-side .automap { flex: 0 0 auto; }
+.play-lock .dungeon-side .log { flex: 1 1 auto; height: auto; min-height: 0; max-height: 110px; margin-top: 0.35rem; }
+.play-lock .party-strip { flex: 0 0 auto; }
+.play-lock .slot-card { min-height: 52px; padding: 0.22rem 0.28rem; position: relative; }
+.play-lock .slot-card .muted { font-size: 0.68rem; }
+.play-lock .cmd-grid, .play-lock .dungeon-actions, .play-lock .heading-bar { flex: 0 0 auto; }
+.play-lock .cmd-grid button, .play-lock .combat-actions button, .play-lock .dungeon-actions button { padding: 0.24rem 0.42rem; }
+.play-lock .explore-tools { flex: 0 1 auto; max-height: 78px; overflow: auto; padding: 0.35rem 0.5rem; }
+.compass-banner {
+  position: absolute; left: 0.5rem; top: 0.45rem;
+  background: rgba(12, 10, 8, 0.78); color: #ffe08a;
+  border: 1px solid #6a5838; padding: 0.15rem 0.45rem;
+  font-family: Cinzel, serif; font-size: 0.85rem;
+  z-index: 2;
+}
+.heading-bar { margin: 0; }
+.map-caption { margin: 0.15rem 0 0.35rem; }
+.map-help { margin: 0.3rem 0 0; font-size: 0.78rem; }
+.discipline-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.45rem; margin: 0.7rem 0; }
+.discipline-card { text-align: left; display: flex; flex-direction: column; gap: 0.25rem; min-height: 108px; }
+.discipline-card strong { color: var(--gold-2); font-family: Cinzel, serif; }
+.turn-order { display: flex; flex-wrap: wrap; gap: 0.25rem; margin: 0.3rem 0; }
+.turn-chip { border: 1px solid #3d3428; padding: 0.1rem 0.35rem; font-size: 0.75rem; }
+.turn-chip.current { border-color: var(--gold); color: var(--gold-2); }
+.turn-chip.down { opacity: 0.45; text-decoration: line-through; }
+.combat-panel { min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding: 0.45rem 0.6rem; flex: 1 1 auto; }
+.combat-panel h3 { margin: 0.1rem 0; font-size: 1rem; }
+.combat-log { flex: 1 1 auto; min-height: 68px; max-height: none; height: auto; overflow: auto; }
+.float-num { position: absolute; right: 0.3rem; top: 0.15rem; font-weight: 700; }
+.float-num.hurt { color: #ffb0a0; }
+.float-num.heal { color: #9dcea0; }
+.slot-card.struck { animation: struck 0.45s ease; }
+@keyframes struck { 50% { border-color: #e07060; background: #2a1814; } }
+.combat-summary h3 { color: var(--gold-2); }
+.combat-summary p { margin: 0.35rem 0; }
+@media (max-height: 760px) {
+  .play-lock .slot-card .bar.mp, .play-lock .slot-card .mp-line { display: none; }
+  .play-lock .map-help { display: none; }
+  .play-lock .explore-tools { max-height: 64px; }
+}
 
 .hero-banner {
   min-height: 180px; background-size: cover; background-position: center;
@@ -99,7 +162,13 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
 
 .view-wrap { position: relative; background: #000; border: 1px solid #3a3228; }
 .view-wrap canvas { width: 100%; height: auto; display: block; }
-.view-wrap.combat-view canvas { height: 260px; object-fit: cover; object-position: center 42%; }
+.view-wrap.combat-view canvas { height: 220px; object-fit: contain; object-position: center center; }
+.play-lock .view-wrap.combat-view canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  object-position: center center;
+}
 .automap canvas { width: 100%; height: auto; image-rendering: pixelated; border: 1px solid #3a3228; }
 
 .cmd-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.35rem; }
@@ -120,7 +189,11 @@ input, select {
 .enemy-picks { display: flex; gap: 0.4rem; flex-wrap: wrap; }
 
 @media (max-width: 980px) {
-  .create-layout, .town-layout, .dungeon-layout { grid-template-columns: 1fr; }
+  .create-layout, .town-layout { grid-template-columns: 1fr; }
   .party-strip { grid-template-columns: repeat(3, 1fr); }
   .building-grid { grid-template-columns: 1fr 1fr; }
+  .discipline-grid { grid-template-columns: 1fr; }
+}
+@media (max-width: 1100px) {
+  .play-lock .dungeon-layout { grid-template-columns: minmax(0, 1fr) 220px; }
 }

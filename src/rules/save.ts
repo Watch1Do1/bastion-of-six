@@ -22,6 +22,12 @@ export function deserializeState(raw: string): GameState {
     return member;
   }) as GameState['party'];
   if (parsed.tavernGuestId === undefined) parsed.tavernGuestId = null;
+  if (parsed.lastCombatResult === undefined) parsed.lastCombatResult = null;
+  if (parsed.combat) {
+    parsed.combat.impacts = parsed.combat.impacts ?? [];
+    parsed.combat.impactSeq = parsed.combat.impactSeq ?? 0;
+    parsed.combat.result = parsed.combat.result ?? null;
+  }
   return parsed;
 }
 

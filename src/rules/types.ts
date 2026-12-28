@@ -134,6 +134,23 @@ export interface CombatantRef {
   initiative: number;
 }
 
+export interface CombatImpact {
+  seq: number;
+  targetId: string;
+  side: CombatSide;
+  delta: number;
+  text: string;
+}
+
+export interface CombatResult {
+  kind: 'victory' | 'defeat';
+  xpEach: number;
+  xpTotal: number;
+  gold: number;
+  fallenEnemies: string[];
+  fallenAllies: string[];
+}
+
 export interface CombatState {
   encounterId: string;
   source: 'wander' | 'fixed' | 'ambush' | 'boss';
@@ -145,6 +162,9 @@ export interface CombatState {
   round: number;
   log: string[];
   fled: boolean;
+  impacts: CombatImpact[];
+  impactSeq: number;
+  result: CombatResult | null;
 }
 
 export interface CampState {
@@ -203,6 +223,7 @@ export interface GameState {
   camp: CampState | null;
   log: GameLogEntry[];
   lastSaveAt: number | null;
+  lastCombatResult: CombatResult | null;
   bossDefeated: boolean;
   createdAt: number;
   /** Leader peer for later co-op. Solo uses 'local'. */
@@ -261,6 +282,7 @@ export type GameAction =
   | { type: 'COMBAT_DEFEND' }
   | { type: 'COMBAT_FLEE' }
   | { type: 'COMBAT_ADVANCE_ENEMY' }
+  | { type: 'ACK_COMBAT' }
   | { type: 'RETURN_TO_TOWN'; now: number }
   | { type: 'SELECT_CHARACTER'; characterId: string }
   | { type: 'DISMISS_END' };

@@ -140,13 +140,13 @@ export const DISCIPLINES: DisciplineDef[] = [
     hpPerLevel: 5,
     baseHp: 11,
     attackStat: 'int',
-    startingSpells: [],
+    startingSpells: ['ver_bloom', 'ver_briar', 'ver_bark'],
     laterSpells: [],
     promotions: [
       { id: 'verdant_aether', name: 'Verdant + Aether', focus: 'Sylvan Conduit: harmonic mana sharing across adjacent slots.' },
       { id: 'verdant_umbral', name: 'Verdant + Umbral', focus: 'Blightweaver: decay DoTs, parasitic drains, corpse detonation.' },
     ],
-    playable: false,
+    playable: true,
   },
   {
     id: 'umbral',
@@ -156,13 +156,13 @@ export const DISCIPLINES: DisciplineDef[] = [
     hpPerLevel: 5,
     baseHp: 10,
     attackStat: 'dex',
-    startingSpells: [],
+    startingSpells: ['umb_shade', 'umb_hush', 'umb_night_eye'],
     laterSpells: [],
     promotions: [
       { id: 'umbral_aether', name: 'Umbral + Aether', focus: 'Astral Shade: spectral clones, phase-skip initiative tricks.' },
       { id: 'umbral_verdant', name: 'Umbral + Verdant', focus: 'Briar Stalker: paralytic thorns, blind clouds, bleed synergy.' },
     ],
-    playable: false,
+    playable: true,
   },
   {
     id: 'ironwork',
