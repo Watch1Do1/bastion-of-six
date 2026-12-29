@@ -1,4 +1,6 @@
-import { defaultQuickSlots } from './character';
+import { classDef, disciplineDef } from '../data/progression';
+import { defaultQuickSlots, refreshDerived } from './character';
+import { startingHp } from './resources';
 import { heroFromCharacter } from './heroes';
 import { emptyParty, normalizeParty } from './party';
 import { SAVE_KEY, type Character, type GameState } from './types';
@@ -25,14 +27,37 @@ function normalizeCharacter(member: Character): Character {
   }
   if (!member.sheetHand) member.sheetHand = 'patrick';
   if (!member.portraitId) member.portraitId = 'lantern';
+  if (member.hpBase == null || !Array.isArray(member.levelHpGains)) {
+    const info =
+      member.race === 'elf' && member.disciplines?.[0]
+        ? disciplineDef(member.disciplines[0])
+        : classDef(member.baseClass ?? 'fighter');
+    const mod = Math.floor(((member.attributes?.con ?? 10) - 10) / 2);
+    member.hpBase = member.hpBase ?? startingHp(info.baseHp, member.attributes?.con ?? 10);
+    if (!Array.isArray(member.levelHpGains)) {
+      member.levelHpGains = Array.from({ length: Math.max(0, (member.level ?? 1) - 1) }, () => Math.max(1, info.hpPerLevel + mod));
+    }
+    const keptHp = member.hp;
+    const keptMax = member.maxHp;
+    const refreshed = refreshDerived(member);
+    member.hpBase = refreshed.hpBase;
+    member.levelHpGains = refreshed.levelHpGains;
+    member.maxHp = refreshed.maxHp;
+    member.hp = member.dead ? 0 : Math.min(refreshed.maxHp, keptHp > 0 ? keptHp : refreshed.hp);
+    if (keptMax > 0 && refreshed.maxHp !== keptMax) {
+      member.hp = member.dead ? 0 : Math.max(1, Math.min(refreshed.maxHp, Math.round((keptHp / keptMax) * refreshed.maxHp)));
+    }
+  }
   return member;
 }
 
 export function deserializeState(raw: string): GameState {
   const parsed = JSON.parse(raw) as GameState;
-  if (parsed.version !== 1 || !Array.isArray(parsed.party)) {
+  const version = (parsed as { version?: number }).version;
+  if ((version !== 1 && version !== 6) || !Array.isArray(parsed.party)) {
     throw new Error('Save data is not a Bastion of Six party.');
   }
+  parsed.version = 1;
   parsed.party = normalizeParty(parsed.party).map((member) => (member ? normalizeCharacter(member) : member)) as GameState['party'];
   if (!Array.isArray(parsed.heroes)) {
     const members = parsed.party.filter((member): member is Character => !!member);
@@ -72,7 +97,7 @@ export function deserializeState(raw: string): GameState {
     parsed.turnTimerSeconds = 25;
   }
   parsed.turnTimerSeconds = Math.max(0, Math.min(90, Math.round(parsed.turnTimerSeconds)));
-  if (parsed.playbackSpeed !== 'fast') parsed.playbackSpeed = 'normal';
+  if (parsed.playbackSpeed !== 'fast' && parsed.playbackSpeed !== 'step') parsed.playbackSpeed = 'normal';
   if (parsed.showCombatDetails === undefined) parsed.showCombatDetails = false;
   if (parsed.pendingBossVictory === undefined) parsed.pendingBossVictory = false;
   if (parsed.lastCombatResult && parsed.lastCombatResult.coffer === undefined) {
@@ -100,6 +125,14 @@ export function deserializeState(raw: string): GameState {
     parsed.combat.detailLog = parsed.combat.detailLog ?? [];
     parsed.combat.lastActorId = parsed.combat.lastActorId ?? null;
     parsed.combat.lastTargetId = parsed.combat.lastTargetId ?? null;
+    parsed.combat.space = parsed.combat.space ?? 'room';
+    parsed.combat.surprise = parsed.combat.surprise ?? null;
+    parsed.combat.sinceHeroTurn = parsed.combat.sinceHeroTurn ?? [];
+    parsed.combat.recap = parsed.combat.recap ?? [];
+    parsed.combat.lastResultText = parsed.combat.lastResultText ?? parsed.combat.banner ?? '';
+    parsed.combat.lastTargetName = parsed.combat.lastTargetName ?? null;
+    parsed.combat.playbackQueue = parsed.combat.playbackQueue ?? [];
+    parsed.combat.enemies = parsed.combat.enemies.map((enemy, index) => ({ ...enemy, rank: enemy.rank ?? index }));
   }
   return parsed;
 }

@@ -9,11 +9,13 @@ import {
   mercName,
   starterRolesFor,
 } from '../data/mercenaries';
+import { classDef } from '../data/progression';
+import { levelHpGain } from './resources';
 import { createCharacter, refreshDerived } from './character';
 import { activeHero, deployHero, findMerc, persistActiveHero } from './heroes';
 import { makeId } from './ids';
 import { findMember, replaceMember } from './party';
-import { nextInt, type RngState } from './rng';
+import { nextInt, rollDie, type RngState } from './rng';
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
 import type {
   ActionResult,
@@ -72,12 +74,21 @@ export function makeMercenary(
     attributes: rolled.attributes,
     instanceIds: [0, 1, 2].map((i) => `${idRoll.id}_g${i}`),
   });
+  const targetLevel = Math.max(1, level);
+  const gains: number[] = [];
+  const dieSize = classDef(kit.baseClass ?? 'fighter').hpDie;
+  for (let lv = 2; lv <= targetLevel; lv += 1) {
+    const die = rollDie(rng, dieSize);
+    rng = die.rng;
+    gains.push(levelHpGain(die.value, dieSize, character.attributes.con).gain);
+  }
   character = {
     ...character,
     controller: 'ai',
     mercRole: role,
     stance: 'balanced',
-    level: Math.max(1, level),
+    level: targetLevel,
+    levelHpGains: gains,
   };
   character = refreshDerived(character);
   if (role === 'mender') {

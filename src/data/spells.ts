@@ -946,6 +946,15 @@ export const SPELL_ROLE_ORDER = [
   'Spatial',
 ] as const;
 
+/** Spell book tabs. Roles stay stable; the book groups them into five sections. */
+export const SPELL_BOOK_TABS = [
+  { id: 'Attack', roles: ['Damage', 'Holy', 'Debuff'] },
+  { id: 'Control', roles: ['Control'] },
+  { id: 'Restore', roles: ['Healing', 'Cure'] },
+  { id: 'Guard', roles: ['Protection', 'Ward'] },
+  { id: 'Explore', roles: ['Light', 'Detection', 'Lore', 'Spatial'] },
+] as const;
+
 export function spellDef(id: string): SpellDef {
   const found = SPELLS[id];
   if (!found) throw new Error(`Unknown spell ${id}`);

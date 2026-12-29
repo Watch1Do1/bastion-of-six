@@ -96,8 +96,8 @@ export const LIGHT_PROFILES: Record<string, LightProfile> = {
     viewDepth: 3,
     warmth: 0.95,
     clarity: 0.78,
-    durationSteps: 24,
-    warningSteps: 6,
+    durationSteps: 40,
+    warningSteps: 8,
   },
 };
 

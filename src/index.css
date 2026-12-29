@@ -173,7 +173,7 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
 .turn-chip { border: 1px solid #3d3428; padding: 0.1rem 0.35rem; font-size: 0.75rem; }
 .turn-chip.current { border-color: var(--gold); color: var(--gold-2); }
 .turn-chip.down { opacity: 0.45; text-decoration: line-through; }
-.combat-panel { min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding: 0.45rem 0.6rem; flex: 1 1 auto; }
+.combat-panel { min-height: 0; overflow: auto; display: flex; flex-direction: column; padding: 0.45rem 0.6rem; flex: 1 1 auto; }
 .combat-panel h3 { margin: 0.1rem 0; font-size: 1rem; }
 .combat-log { flex: 1 1 auto; min-height: 68px; max-height: none; height: auto; overflow: auto; }
 .card-top {
@@ -204,10 +204,37 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
 .state-flag.low-flag { color: #ffd27a; }
 .hp-line, .role-line { color: #f0e6d2; font-size: 0.8rem; }
 .combat-banner { margin: 0.15rem 0 0.3rem; color: #ffe08a; font-size: 0.95rem; }
+.beat-label {
+  margin: 0.15rem 0 0;
+  color: #c9a227;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  font-size: 0.72rem;
+}
+.action-message {
+  margin: 0.2rem 0 0.45rem;
+  padding: 0.6rem 0.75rem;
+  min-height: 3.6rem;
+  border: 1px solid #c9a227;
+  background: #1a140e;
+  color: #ffe08a;
+  font-size: 1.22rem;
+  line-height: 1.35;
+}
+.enemy-picks button.targeted-foe { border-color: #9ad0ff; box-shadow: 0 0 0 2px #9ad0ff; }
+.fight-space { margin: 0; color: #f0e6d2; letter-spacing: 0.04em; text-transform: uppercase; font-size: 0.78rem; }
+.slot-card.acting-now { border-color: #ff8a70; box-shadow: 0 0 0 2px #ff8a70; }
+.slot-card.targeted-now { border-color: #9ad0ff; box-shadow: 0 0 0 2px #9ad0ff; }
+.slot-card.mended { border-color: #7dcea0; background: #163022; }
+.slot-card.marked { border-color: #e0c070; }
+.float-num.status { color: #ffe08a; font-size: 1.15rem; }
+.hp-roll { margin: 0.25rem 0 0; }
+.march-order { margin-top: 0.4rem; }
+.march-slot { display: inline-flex; gap: 0.25rem; align-items: center; margin: 0.15rem 0.35rem 0.15rem 0; }
+.bar.hp > span { transition: width 0.7s ease; }
 .enemy-picks button.attacker { border-color: #ff8a70; box-shadow: 0 0 0 2px #ff8a70; }
 .choice-card { text-align: left; display: flex; flex-direction: column; gap: 0.2rem; }
 .hire-board { margin: 0.6rem 0 0.8rem; }
-.bar.hp > span { transition: width 0.55s ease; }
 .bar.hp { height: 10px; }
 .combat-summary h3 { color: var(--gold-2); }
 .rarity-common { color: #d8d0c0; }

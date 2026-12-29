@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { DISCIPLINES, HUMAN_CLASSES, xpToReach } from '../data/progression';
 import { IDENTIFY_COST, ITEMS, RARITY_LABEL, STORE_STOCK } from '../data/items';
 import { itemIsGear, itemLabel, resolveItem } from '../rules/gear';
-import { SPELL_ROLE_ORDER, SPELLS, spellsForLearner } from '../data/spells';
+import { SPELLS, spellsForLearner } from '../data/spells';
 import { CITY_NAME, DUNGEON_NAME } from '../data/dungeon';
 import { GILDED_FLAGON, HEARTHWATCH_BUILDINGS, TEMPLE_CURE_COST } from '../data/town';
 import { findMember, occupiedCount, partyMembers, slotOfMember } from '../rules/party';
@@ -17,7 +17,11 @@ import type { Character, CombatImpact, DisciplineId, GameAction, GameState, Huma
 import { tileAt } from '../data/dungeon';
 import { activeLight, lightStepsLeft } from '../rules/explore';
 import { PORTRAITS, SHEET_HANDS, portraitOf, sheetHand } from '../data/sheet';
-import { drawAutomap, drawDungeonView, enemyHitsForState, type ViewFeedback } from '../render/dungeonView';
+import { drawAutomap, drawDungeonView, enemyHitsForState, type CombatView, type ViewFeedback } from '../render/dungeonView';
+import { PLAYBACK_BEATS } from '../data/playback';
+import { canStrikeFromSlot, strikeBlockReason } from '../rules/derived';
+import { conMod, startingHp } from '../rules/resources';
+import { SPELL_BOOK_TABS } from '../data/spells';
 import tavernArt from '../assets/images/tavern_social_hub_1798498023821.jpg';
 import mapArt from '../assets/images/overworld_region_map_1798498023731.jpg';
 import dungeonArt from '../assets/images/dungeon_corridor_hero_1798498023986.jpg';
@@ -155,6 +159,9 @@ export function App() {
   const mapRef = useRef<HTMLCanvasElement>(null);
   const selectedEnemyRef = useRef<string | null>(null);
   const combatTurnRef = useRef<number | undefined>(undefined);
+  const combatMessageRef = useRef<string | null>(null);
+  const combatViewRef = useRef<CombatView | null>(null);
+  const playbackHoldingRef = useRef(false);
   feedbackRef.current = feedback;
   selectedEnemyRef.current = selectedEnemyId;
   const timerPaused = sheetOpen || optionsOpen;
@@ -255,7 +262,7 @@ export function App() {
           });
         }
       }
-      if (state.screen === 'combat' && state.combat && !state.combat.result && !allyPick && !sheetOpen && !bookOpen && !optionsOpen) {
+      if (state.screen === 'combat' && state.combat && !state.combat.result && !allyPick && !sheetOpen && !bookOpen && !optionsOpen && !playbackHoldingRef.current) {
         if (e.key === '1' || e.key === '2' || e.key === '3') {
           const actorId = state.combat.waitingActorId;
           const actor = findMember(state.party, actorId);
@@ -319,7 +326,7 @@ export function App() {
     let raf = 0;
     const loop = (t: number) => {
       if (viewRef.current && state.dungeon && (state.screen === 'dungeon' || state.screen === 'combat' || state.screen === 'camp')) {
-        drawDungeonView(viewRef.current, state, t, feedbackRef.current, selectedEnemyRef.current);
+        drawDungeonView(viewRef.current, state, t, feedbackRef.current, selectedEnemyRef.current, combatMessageRef.current, combatViewRef.current);
       }
       if (mapRef.current && state.dungeon) drawAutomap(mapRef.current, state.dungeon);
       raf = requestAnimationFrame(loop);
@@ -381,7 +388,6 @@ export function App() {
           viewRef={viewRef}
           mapRef={mapRef}
           onOpenSheet={() => setSheetOpen(true)}
-          onOpenBook={() => setBookOpen(true)}
           timerPaused={timerPaused}
           onRemainMs={setRemainMs}
           allyPick={allyPick}
@@ -390,6 +396,9 @@ export function App() {
           setEnemySpellId={setEnemySpellId}
           selectedEnemyId={selectedEnemyId}
           setSelectedEnemyId={setSelectedEnemyId}
+          combatMessageRef={combatMessageRef}
+          combatViewRef={combatViewRef}
+          playbackHoldingRef={playbackHoldingRef}
         />
       )}
       {sheetOpen && (
@@ -564,7 +573,7 @@ function CreateParty({
                   name={choice.name}
                   blurb={choice.blurb}
                   role={choice.role}
-                  stats={`HP ${choice.baseHp} · +${choice.hpPerLevel}/level · Attacks with ${choice.attackStat.toUpperCase()}${
+                  stats={`HP ${startingHp(choice.baseHp, attrs.con)} (${choice.baseHp} base, ${conMod(attrs.con) >= 0 ? '+' : ''}${conMod(attrs.con)} from CON) · d${choice.hpDie} each level · Attacks with ${choice.attackStat.toUpperCase()}${
                     choice.id === 'cleric' ? ' · Casts with FAITH' : choice.id === 'mage' ? ' · Casts with INT' : ''
                   }`}
                   starters={
@@ -591,7 +600,7 @@ function CreateParty({
                   name={choice.name}
                   blurb={choice.blurb}
                   role={choice.role}
-                  stats={`HP ${choice.baseHp} · +${choice.hpPerLevel}/level · Attacks with ${choice.attackStat.toUpperCase()} · Casts with INT`}
+                  stats={`HP ${startingHp(choice.baseHp, attrs.con)} (${choice.baseHp} base, ${conMod(attrs.con) >= 0 ? '+' : ''}${conMod(attrs.con)} from CON) · d${choice.hpDie} each level · Attacks with ${choice.attackStat.toUpperCase()} · Casts with INT`}
                   starters={`Starts with ${choice.startingSpells.map((id) => SPELLS[id]?.name ?? id).join(', ')}`}
                   later={`Later weave: ${choice.promotions[0].name} or ${choice.promotions[1].name}`}
                   onClick={() => setDiscipline(choice.id)}
@@ -665,6 +674,9 @@ function PartyStrip({
   act,
   impacts = [],
   fieldHits = {},
+  displayHp,
+  highlightActorId = null,
+  highlightTargetId = null,
   onOpenSheet,
   openOnClick = false,
   allyPick = null,
@@ -674,6 +686,9 @@ function PartyStrip({
   act: (a: GameAction) => void;
   impacts?: CombatImpact[];
   fieldHits?: Record<string, string>;
+  displayHp?: Record<string, number>;
+  highlightActorId?: string | null;
+  highlightTargetId?: string | null;
   onOpenSheet?: () => void;
   openOnClick?: boolean;
   allyPick?: AllyPick | null;
@@ -686,22 +701,19 @@ function PartyStrip({
         const c = state.party[i];
         if (!c) {
           return (
-            <div key={i} className="slot-card muted empty-slot">
-              {i === 0 ? 'Hero' : 'Open'}
-              <div>{i < 3 ? 'Front' : 'Back'}</div>
-            </div>
+            <div key={i} className="slot-card muted empty-slot" aria-hidden="true" />
           );
         }
-        const latestSeq = impacts.reduce((max, hit) => Math.max(max, hit.seq), 0);
-        const impact = [...impacts].reverse().find((hit) => hit.targetId === c.id && hit.seq === latestSeq);
+        const shownHp = displayHp?.[c.id] ?? c.hp;
+        const impact = [...impacts].reverse().find((hit) => hit.targetId === c.id);
         const fieldHit = fieldHits?.[c.id];
         const valid = !!allyPick && !c.dead && c.hp > 0;
-        const fallen = c.dead || c.hp <= 0;
-        const low = !fallen && c.hp / Math.max(1, c.maxHp) <= 0.35;
+        const fallen = shownHp <= 0 || c.dead;
+        const low = !fallen && shownHp / Math.max(1, c.maxHp) <= 0.35;
         return (
           <button
             key={c.id}
-            className={`slot-card ${state.selectedCharacterId === c.id ? 'active' : ''} ${fallen ? 'dead' : ''} ${low ? 'low' : ''} ${impact && impact.delta < 0 ? 'struck' : ''} ${fieldHit ? 'struck' : ''} ${state.combat?.lastTargetId === c.id && impact && impact.delta < 0 ? 'just-hit' : ''} ${valid ? 'valid-target' : ''} ${suggested === c.id ? 'suggested-target' : ''}`}
+            className={`slot-card ${state.selectedCharacterId === c.id ? 'active' : ''} ${fallen ? 'dead' : ''} ${low ? 'low' : ''} ${impact && impact.delta < 0 ? 'struck' : ''} ${impact && impact.delta > 0 ? 'mended' : ''} ${impact && impact.delta === 0 ? 'marked' : ''} ${fieldHit ? 'struck' : ''} ${highlightActorId === c.id ? 'acting-now' : ''} ${highlightTargetId === c.id ? 'targeted-now' : ''} ${valid ? 'valid-target' : ''} ${suggested === c.id ? 'suggested-target' : ''}`}
             onClick={() => {
               if (allyPick && valid) {
                 onPickAlly?.(c.id);
@@ -725,7 +737,7 @@ function PartyStrip({
                 </span>
               )}
               {(impact || fieldHit) && (
-                <span className={`float-num ${impact ? (impact.delta < 0 ? 'hurt' : impact.delta > 0 ? 'heal' : '') : 'hurt'}`}>
+                <span className={`float-num ${impact ? (impact.delta < 0 ? 'hurt' : impact.delta > 0 ? 'heal' : 'status') : 'hurt'}`}>
                   {impact?.text ?? fieldHit}
                 </span>
               )}
@@ -739,10 +751,10 @@ function PartyStrip({
             {fallen && <div className="state-flag fallen">FALLEN</div>}
             {low && <div className="state-flag low-flag">LOW HP</div>}
             <div className="bar hp">
-              <span style={{ width: `${(c.hp / Math.max(1, c.maxHp)) * 100}%` }} />
+              <span style={{ width: `${(shownHp / Math.max(1, c.maxHp)) * 100}%` }} />
             </div>
             <div className="hp-line">
-              HP {c.hp}/{c.maxHp}
+              HP {shownHp}/{c.maxHp}
             </div>
             {c.maxMp > 0 && (
               <>
@@ -891,9 +903,11 @@ function Town({
                           Identify ({IDENTIFY_COST[resolveItem(item).rarity]} gp)
                         </button>
                       )}
-                      <button onClick={() => act({ type: 'EQUIP', characterId: selected.id, instanceId: item.instanceId })}>
-                        Equip
-                      </button>
+                      {itemIsGear(item) && !Object.values(selected.equipment).includes(item.instanceId) && (
+                        <button onClick={() => act({ type: 'EQUIP', characterId: selected.id, instanceId: item.instanceId })}>
+                          Equip
+                        </button>
+                      )}
                       <button
                         onClick={() =>
                           act({ type: 'STORE_SELL', instanceId: item.instanceId, characterId: selected.id })
@@ -924,6 +938,7 @@ function Town({
                       >
                         Level Up
                       </button>
+                      {c.lastHpRoll && <p className="gold hp-roll">{c.lastHpRoll}</p>}
                     </div>
                   );
                 })}
@@ -971,7 +986,6 @@ function DungeonHud({
   viewRef,
   mapRef,
   onOpenSheet,
-  onOpenBook,
   timerPaused,
   onRemainMs,
   allyPick,
@@ -980,13 +994,15 @@ function DungeonHud({
   setEnemySpellId,
   selectedEnemyId,
   setSelectedEnemyId,
+  combatMessageRef,
+  combatViewRef,
+  playbackHoldingRef,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
   viewRef: RefObject<HTMLCanvasElement | null>;
   mapRef: RefObject<HTMLCanvasElement | null>;
   onOpenSheet: () => void;
-  onOpenBook: () => void;
   timerPaused: boolean;
   onRemainMs: (ms: number) => void;
   allyPick: AllyPick | null;
@@ -995,11 +1011,18 @@ function DungeonHud({
   setEnemySpellId: (id: string | null) => void;
   selectedEnemyId: string | null;
   setSelectedEnemyId: (id: string | null) => void;
+  combatMessageRef: RefObject<string | null>;
+  combatViewRef: RefObject<CombatView | null>;
+  playbackHoldingRef: RefObject<boolean>;
 }) {
   const run = state.dungeon;
-  const livingEnemies = state.combat?.enemies.filter((e) => e.hp > 0) ?? [];
+  const [beat, setBeat] = useState<'idle' | 'open' | 'announce' | 'target' | 'result'>('idle');
+  const [played, setPlayed] = useState(0);
+  const [actionMessage, setActionMessage] = useState('');
+  const [shownParty, setShownParty] = useState<Record<string, number>>({});
+  const [shownEnemy, setShownEnemy] = useState<Record<string, number>>({});
+  const livingEnemies = state.combat?.enemies.filter((e) => (shownEnemy[e.id] ?? e.hp) > 0) ?? [];
   const selectedTarget = selectedEnemyId && livingEnemies.some((e) => e.id === selectedEnemyId) ? selectedEnemyId : livingEnemies[0]?.id;
-  const casters = partyMembers(state.party).filter((c) => !c.dead && c.knownSpellIds.length > 0);
   const now = () => Date.now();
   const actingId = state.combat?.waitingActorId;
   const actor = findMember(state.party, actingId ?? null);
@@ -1007,20 +1030,51 @@ function DungeonHud({
   const facingName = useMemo(() => ['North', 'East', 'South', 'West'][run?.facing ?? 0], [run?.facing]);
   const turnRef = state.combat?.queue[state.combat.turnIndex];
   const resolving = state.screen === 'combat' && !!state.combat && !state.combat.result;
-  const actingEnemy = resolving && turnRef?.side === 'enemy'
-    ? state.combat?.enemies.find((e) => e.id === turnRef?.id)
-    : null;
   const actingAlly = resolving && turnRef?.side === 'party' ? findMember(state.party, turnRef.id) : null;
   const actingMerc = !!actingAlly && actingAlly.controller === 'ai';
-  const paceMs = state.playbackSpeed === 'fast' ? 420 : 1100;
-  const mercPaceMs = state.playbackSpeed === 'fast' ? 320 : 780;
-  const [holding, setHolding] = useState(false);
-  const lastImpactSeq = useRef(state.combat?.impactSeq ?? 0);
-  const impactSeq = state.combat?.impactSeq ?? 0;
-  const showCombatHits = holding || impactSeq !== lastImpactSeq.current;
-  const prevHp = useRef<Record<string, number>>({});
-  const [fieldHits, setFieldHits] = useState<Record<string, string>>({});
-  const autoAdvance = resolving && !holding && (turnRef?.side === 'enemy' || actingMerc);
+  const surprisedTurn =
+    resolving && state.combat?.surprise === 'party' && state.combat.round === 1 && turnRef?.side === 'party';
+  const beats = state.playbackSpeed === 'fast' ? PLAYBACK_BEATS.fast : PLAYBACK_BEATS.normal;
+  const encounterRef = useRef<string | null>(null);
+  const beatRef = useRef(beat);
+  beatRef.current = beat;
+  const queue = state.combat?.playbackQueue ?? [];
+  const currentEvent = queue[played] ?? null;
+  const encounterReady = !!state.combat && encounterRef.current === state.combat.encounterId;
+  const playbackDone = encounterReady && beat === 'idle' && played >= queue.length;
+  const holding = state.screen === 'combat' && !!state.combat && !playbackDone;
+  playbackHoldingRef.current = holding;
+  const showCombatHits = beat === 'result';
+  const autoAdvance = resolving && playbackDone && (turnRef?.side === 'enemy' || actingMerc || surprisedTurn);
+  const previousSeq = played > 0 ? queue[played - 1]?.impactSeq ?? 0 : 0;
+  const currentImpacts =
+    showCombatHits && currentEvent
+      ? (state.combat?.impacts ?? []).filter((hit) => hit.seq > previousSeq && hit.seq <= currentEvent.impactSeq)
+      : [];
+  const heroWaiting = !!state.combat?.waitingActorId && playbackDone && !state.combat?.result;
+  const recap = state.combat?.recap ?? [];
+  const displayMessage = (() => {
+    if (!state.combat || state.screen !== 'combat') return '';
+    if (beat !== 'idle') return actionMessage;
+    if (state.combat.result && playbackDone) return state.combat.result.kind === 'victory' ? 'Victory.' : 'The hero falls.';
+    if (heroWaiting) {
+      return recap.length
+        ? `Since your last turn: ${recap.slice(-6).join(' ')}`
+        : `${findMember(state.party, state.combat.waitingActorId)?.name ?? 'The hero'}'s turn.`;
+    }
+    return actionMessage || state.combat.banner;
+  })();
+  combatMessageRef.current = displayMessage || null;
+  combatViewRef.current = state.combat
+    ? {
+        showResult: beat === 'result' || playbackDone,
+        enemyHp: shownEnemy,
+        actorId: beat === 'idle' ? (heroWaiting ? state.combat.waitingActorId : state.combat.lastActorId) : currentEvent?.actorId ?? null,
+        targetId: beat === 'target' || beat === 'result' ? currentEvent?.targetId ?? null : null,
+        impactFrom: beat === 'result' ? previousSeq : Number.POSITIVE_INFINITY,
+        impactTo: beat === 'result' ? currentEvent?.impactSeq ?? 0 : 0,
+      }
+    : null;
   const standingTile = run ? tileAt(run.floorIndex, run.x, run.y) : '';
   const onTransition = !!run && (
     (run.floorIndex === 0 && (standingTile === 'S' || standingTile === 'X')) ||
@@ -1040,44 +1094,140 @@ function DungeonHud({
     if (selectedTarget && selectedTarget !== selectedEnemyId) setSelectedEnemyId(selectedTarget);
   }, [selectedTarget, selectedEnemyId, setSelectedEnemyId]);
 
-  useEffect(() => {
-    if (!state.combat) {
-      lastImpactSeq.current = 0;
-      setHolding(false);
+  const snapshotHp = () => {
+    const partyHp: Record<string, number> = {};
+    for (const member of partyMembers(state.party)) partyHp[member.id] = member.hp;
+    const enemyHp: Record<string, number> = {};
+    for (const enemy of state.combat?.enemies ?? []) enemyHp[enemy.id] = enemy.hp;
+    setShownParty(partyHp);
+    setShownEnemy(enemyHp);
+  };
+
+  const revealEvent = (index: number) => {
+    const event = queue[index];
+    if (!event || !state.combat) return;
+    const previousSeq = index > 0 ? queue[index - 1]?.impactSeq ?? 0 : 0;
+    const hits = state.combat.impacts.filter((hit) => hit.seq > previousSeq && hit.seq <= event.impactSeq);
+    setShownParty((prev) => {
+      const next = { ...prev };
+      for (const hit of hits) {
+        if (hit.side !== 'party') continue;
+        const base = next[hit.targetId] ?? 0;
+        next[hit.targetId] = Math.max(0, base + hit.delta);
+      }
+      return next;
+    });
+    setShownEnemy((prev) => {
+      const next = { ...prev };
+      for (const hit of hits) {
+        if (hit.side !== 'enemy') continue;
+        const base = next[hit.targetId] ?? 0;
+        next[hit.targetId] = Math.max(0, base + hit.delta);
+      }
+      return next;
+    });
+  };
+
+  const advanceBeat = () => {
+    const current = beatRef.current;
+    if (current === 'open') {
+      if (queue.length > played) {
+        setBeat('announce');
+        setActionMessage(`${queue[played].actorName} acts.`);
+      } else {
+        setBeat('idle');
+      }
       return;
     }
-    const seq = state.combat.impactSeq ?? 0;
-    if (seq > lastImpactSeq.current) {
-      lastImpactSeq.current = seq;
-      setHolding(true);
+    if (current === 'announce') {
+      const event = queue[played];
+      setBeat('target');
+      setActionMessage(event?.targetName ? `${event.actorName} turns to ${event.targetName}.` : `${event?.actorName ?? 'Someone'} readies.`);
+      return;
     }
-  }, [state.combat, state.combat?.impactSeq]);
+    if (current === 'target') {
+      revealEvent(played);
+      setBeat('result');
+      setActionMessage(queue[played]?.text ?? state.combat?.lastResultText ?? '');
+      return;
+    }
+    if (current === 'result') {
+      const nextPlayed = played + 1;
+      setPlayed(nextPlayed);
+      if (nextPlayed < queue.length) {
+        setBeat('announce');
+        setActionMessage(`${queue[nextPlayed].actorName} acts.`);
+      } else {
+        snapshotHp();
+        setBeat('idle');
+      }
+    }
+  };
 
   useEffect(() => {
-    if (!holding) return;
-    const id = window.setTimeout(() => setHolding(false), paceMs);
-    return () => window.clearTimeout(id);
-  }, [holding, paceMs, impactSeq]);
+    if (state.screen !== 'combat' || !state.combat) {
+      encounterRef.current = null;
+      combatMessageRef.current = null;
+      combatViewRef.current = null;
+      setBeat('idle');
+      setPlayed(0);
+      return;
+    }
+    if (encounterRef.current === state.combat.encounterId) return;
+    encounterRef.current = state.combat.encounterId;
+    snapshotHp();
+    setPlayed(0);
+    setBeat('open');
+    const opening =
+      state.combat.surprise === 'enemy'
+        ? 'The company surprises the enemy!'
+        : state.combat.surprise === 'party'
+          ? 'The enemy surprises the company!'
+          : state.combat.space === 'hallway'
+            ? 'Hallway. Only the front three can strike in melee.'
+            : 'Room. Anyone can strike.';
+    setActionMessage(opening);
+  }, [state.screen, state.combat?.encounterId]);
 
   useEffect(() => {
-    const nextHits: Record<string, string> = {};
-    for (const member of partyMembers(state.party)) {
-      const before = prevHp.current[member.id];
-      if (before != null && member.hp < before) nextHits[member.id] = `-${before - member.hp}`;
-      prevHp.current[member.id] = member.hp;
+    if (beat !== 'idle' || !state.combat) return;
+    if (played < queue.length) {
+      setBeat('announce');
+      setActionMessage(`${queue[played].actorName} acts.`);
     }
-    if (Object.keys(nextHits).length === 0) return;
-    setFieldHits(nextHits);
-    const id = window.setTimeout(() => setFieldHits({}), paceMs);
+  }, [beat, played, queue.length, state.combat]);
+
+  useEffect(() => {
+    if (beat === 'idle' || state.playbackSpeed === 'step') return;
+    const wait = beat === 'open' ? beats.result : beats[beat];
+    const id = window.setTimeout(() => advanceBeat(), wait);
     return () => window.clearTimeout(id);
-  }, [state.party, paceMs]);
+  }, [beat, played, state.playbackSpeed, beats.announce, beats.target, beats.result]);
+
+  useEffect(() => {
+    if (state.playbackSpeed !== 'step' || beat === 'idle' || state.screen !== 'combat') return;
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key !== ' ' && event.key !== 'Enter') return;
+      event.preventDefault();
+      advanceBeat();
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [state.playbackSpeed, beat, played, queue.length]);
+
+  useEffect(() => {
+    if (!state.combat || state.screen !== 'combat') {
+      combatMessageRef.current = null;
+      combatViewRef.current = null;
+      playbackHoldingRef.current = false;
+    }
+  }, [state.combat, state.screen, combatMessageRef, combatViewRef, playbackHoldingRef]);
 
   useEffect(() => {
     if (!autoAdvance) return;
-    const wait = actingMerc ? mercPaceMs : paceMs;
-    const id = window.setTimeout(() => act({ type: 'COMBAT_ADVANCE' }), wait);
+    const id = window.setTimeout(() => act({ type: 'COMBAT_ADVANCE' }), 40);
     return () => window.clearTimeout(id);
-  }, [autoAdvance, actingMerc, mercPaceMs, paceMs, state.combat?.turnIndex, state.combat?.round, state.combat?.impactSeq, state.combat?.phase]);
+  }, [autoAdvance, state.combat?.turnIndex, state.combat?.round, state.combat?.playbackQueue?.length, state.combat?.phase]);
 
   useEffect(() => {
     const full = timerSeconds * 1000;
@@ -1103,6 +1253,10 @@ function DungeonHud({
   }, [actingAlly?.id, actingAlly?.controller, holding, state.combat?.turnSeq, timerSeconds, timerPaused, state.combat?.result]);
 
   const clickEnemy = (enemyId: string) => {
+    if (holding && state.playbackSpeed === 'step') {
+      advanceBeat();
+      return;
+    }
     setSelectedEnemyId(enemyId);
     if (!actingAlly || actingAlly.controller === 'ai' || holding || allyPick) return;
     if (enemySpellId) {
@@ -1115,6 +1269,10 @@ function DungeonHud({
 
   const onViewClick = (event: { clientX: number; clientY: number; currentTarget: HTMLCanvasElement }) => {
     if (state.screen !== 'combat' || !state.combat || state.combat.result) return;
+    if (holding && state.playbackSpeed === 'step') {
+      advanceBeat();
+      return;
+    }
     const canvas = event.currentTarget;
     const rect = canvas.getBoundingClientRect();
     const x = ((event.clientX - rect.left) / rect.width) * canvas.width;
@@ -1132,7 +1290,7 @@ function DungeonHud({
       <section className="dungeon-main">
         <div className={`view-wrap${state.screen === 'combat' ? ' combat-view' : ''}`}>
           <canvas ref={viewRef} width={960} height={540} onClick={onViewClick} />
-          <div className="compass-banner">Facing {facingName}</div>
+          {state.screen !== 'combat' && <div className="compass-banner">Facing {facingName}</div>}
         </div>
         <div className="row heading-bar">
           <span className="gold">
@@ -1194,11 +1352,10 @@ function DungeonHud({
                   Use stair
                 </button>
               )}
-              <button onClick={onOpenSheet}>Party</button>
-              <button onClick={onOpenBook}>Spell Book</button>
             </div>
+            <MarchingOrder state={state} act={act} />
             <ExploreQuickSlots state={state} act={act} setAllyPick={setAllyPick} />
-            <ExploreMagic state={state} act={act} casters={casters} setAllyPick={setAllyPick} />
+            <ExploreItems state={state} act={act} setAllyPick={setAllyPick} />
           </>
         )}
         {state.pendingTransition && (
@@ -1232,8 +1389,13 @@ function DungeonHud({
           </div>
         )}
         {state.screen === 'combat' && state.combat && (
-          <div className="panel combat-panel">
-            {state.combat.result ? (
+          <div
+            className="panel combat-panel"
+            onClick={() => {
+              if (state.playbackSpeed === 'step' && holding) advanceBeat();
+            }}
+          >
+            {state.combat.result && playbackDone ? (
               <div className="combat-summary">
                 <h3>{state.combat.result.kind === 'victory' ? 'Victory' : 'Defeat'}</h3>
                 {state.combat.result.kind === 'victory' ? (
@@ -1263,11 +1425,16 @@ function DungeonHud({
                 act={act}
                 actor={actor}
                 selectedTarget={selectedTarget}
-                livingEnemies={livingEnemies}
-                actingEnemy={actingEnemy}
+                livingEnemies={livingEnemies.map((enemy) => ({ ...enemy, hp: shownEnemy[enemy.id] ?? enemy.hp }))}
                 actingAlly={actingAlly}
                 holding={holding}
-                onOpenBook={onOpenBook}
+                actionMessage={displayMessage}
+                beat={beat}
+                actorId={beat === 'idle' ? (heroWaiting ? state.combat.waitingActorId : state.combat.lastActorId) : currentEvent?.actorId ?? null}
+                targetId={beat === 'target' || beat === 'result' ? currentEvent?.targetId ?? null : null}
+                onAdvance={() => {
+                  if (state.playbackSpeed === 'step' && holding) advanceBeat();
+                }}
                 allyPick={allyPick}
                 setAllyPick={setAllyPick}
                 enemySpellId={enemySpellId}
@@ -1290,8 +1457,10 @@ function DungeonHud({
         <PartyStrip
           state={state}
           act={act}
-          impacts={showCombatHits ? (state.combat?.impacts ?? []) : []}
-          fieldHits={fieldHits}
+          impacts={currentImpacts}
+          displayHp={state.screen === 'combat' ? shownParty : undefined}
+          highlightActorId={beat === 'idle' ? (heroWaiting ? state.combat?.waitingActorId ?? null : state.combat?.lastActorId ?? null) : currentEvent?.actorId ?? null}
+          highlightTargetId={beat === 'target' || beat === 'result' ? currentEvent?.targetId ?? null : null}
           onOpenSheet={onOpenSheet}
           allyPick={allyPick}
           onPickAlly={(id) => {
@@ -1342,6 +1511,33 @@ function DungeonHud({
           </>
         )}
       </aside>
+    </div>
+  );
+}
+
+function MarchingOrder({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
+  const members = state.party
+    .map((member, index) => ({ member, index }))
+    .filter((entry) => entry.member && entry.index > 0);
+  if (members.length === 0) return null;
+  return (
+    <div className="march-order panel">
+      <p className="muted">Marching order. The hero stays in front. Front three can strike in a hallway.</p>
+      <div className="row">
+        {state.party.map((member, index) =>
+          member ? (
+            <span key={member.id} className="march-slot">
+              {index + 1}. {member.name} {index < 3 ? 'Front' : 'Back'}
+              {index > 0 && index < 5 && (
+                <button onClick={() => act({ type: 'REORDER_PARTY', fromIndex: index, toIndex: index + 1 })}>Back</button>
+              )}
+              {index > 1 && (
+                <button onClick={() => act({ type: 'REORDER_PARTY', fromIndex: index, toIndex: index - 1 })}>Forward</button>
+              )}
+            </span>
+          ) : null,
+        )}
+      </div>
     </div>
   );
 }
@@ -1419,10 +1615,13 @@ function CombatOrders({
   actor,
   selectedTarget,
   livingEnemies,
-  actingEnemy,
   actingAlly,
   holding,
-  onOpenBook,
+  actionMessage,
+  beat,
+  actorId,
+  targetId,
+  onAdvance,
   allyPick,
   setAllyPick,
   enemySpellId,
@@ -1437,10 +1636,13 @@ function CombatOrders({
   actor: Character | null | undefined;
   selectedTarget: string | undefined;
   livingEnemies: { id: string; name: string; hp: number; maxHp: number }[];
-  actingEnemy: { name: string } | null | undefined;
   actingAlly: Character | null | undefined;
   holding: boolean;
-  onOpenBook: () => void;
+  actionMessage: string;
+  beat: 'idle' | 'open' | 'announce' | 'target' | 'result';
+  actorId: string | null;
+  targetId: string | null;
+  onAdvance: () => void;
   allyPick: AllyPick | null;
   setAllyPick: (pick: AllyPick | null) => void;
   enemySpellId: string | null;
@@ -1471,17 +1673,20 @@ function CombatOrders({
     }
     act({ type: 'COMBAT_CAST', spellId, targetId: actor.id, slotA: 0, slotB: 5 });
   };
-  const attackerId = combat.lastActorId;
+  const attackerId = actorId;
+  const markedTargetId = targetId;
+  const slot = actor ? slotOf(state.party, actor.id) : -1;
+  const strikeReason = actor && slot >= 0 ? strikeBlockReason(actor, slot, combat.space ?? 'room') : null;
+  const canStrike = !!actor && slot >= 0 && canStrikeFromSlot(actor, slot, combat.space ?? 'room');
   return (
     <>
-      <h3>
-        {holding || actingEnemy || actingAlly?.controller === 'ai'
-          ? combat.banner || 'Watch the fight.'
-          : actingAlly
-            ? `${actingAlly.name}'s turn`
-            : combat.banner}
-      </h3>
-      <p className="combat-banner">{combat.banner}</p>
+      <p className="fight-space">{combat.space === 'hallway' ? 'Hallway' : 'Room'}</p>
+      {beat !== 'idle' && (
+        <p className="beat-label">{beat === 'open' ? 'Encounter' : beat === 'announce' ? 'Actor' : beat === 'target' ? 'Target' : 'Result'}</p>
+      )}
+      <p className="action-message" onClick={onAdvance}>{actionMessage || combat.banner}</p>
+      {state.playbackSpeed === 'step' && holding && <p className="muted">Press Space or click to continue.</p>}
+      {canAct && strikeReason && <p className="muted">{strikeReason}</p>}
       {actingAlly && actingAlly.controller !== 'ai' && timerSeconds > 0 && !holding && (
         <div className={`turn-timer${remainSec <= 5 ? ' urgent' : ''}`}>
           <span>
@@ -1502,7 +1707,7 @@ function CombatOrders({
         {livingEnemies.map((e) => (
           <button
             key={e.id}
-            className={`${selectedTarget === e.id ? 'primary selected-foe' : ''} ${attackerId === e.id ? 'attacker' : ''}`}
+            className={`${selectedTarget === e.id ? 'primary selected-foe' : ''} ${attackerId === e.id ? 'attacker' : ''} ${markedTargetId === e.id ? 'targeted-foe' : ''}`}
             onClick={() => onAttackEnemy(e.id)}
           >
             {e.name} {e.hp}/{e.maxHp}
@@ -1511,13 +1716,12 @@ function CombatOrders({
       </div>
       {canAct && actor && (
         <div className="combat-actions">
-          <button className="primary" disabled={!selectedTarget} onClick={() => selectedTarget && act({ type: 'COMBAT_ATTACK', targetId: selectedTarget })}>
+          <button className="primary" disabled={!selectedTarget || !canStrike} onClick={() => selectedTarget && act({ type: 'COMBAT_ATTACK', targetId: selectedTarget })}>
             Attack
           </button>
           <button className={panel === 'spells' ? 'primary' : ''} onClick={() => setPanel(panel === 'spells' ? 'none' : 'spells')}>
             Spells
           </button>
-          <button onClick={onOpenBook}>Spell Book</button>
           <button className={panel === 'items' ? 'primary' : ''} onClick={() => setPanel(panel === 'items' ? 'none' : 'items')}>
             Item
           </button>
@@ -1538,7 +1742,6 @@ function CombatOrders({
               {i + 1}. {spellId ? SPELLS[spellId]?.name ?? spellId : '—'}
             </button>
           ))}
-          <button onClick={onOpenBook}>Spell Book</button>
         </div>
       )}
       {canAct && actor && panel === 'items' && (
@@ -1563,14 +1766,6 @@ function CombatOrders({
             ))}
         </div>
       )}
-      <div className="row combat-commit">
-        <button onClick={() => act({ type: 'SET_PLAYBACK_SPEED', speed: state.playbackSpeed === 'fast' ? 'normal' : 'fast' })}>
-          {state.playbackSpeed === 'fast' ? 'Normal pace' : 'Faster pace'}
-        </button>
-      </div>
-      {actingEnemy && <p className="gold">{actingEnemy.name} is acting.</p>}
-      {actingAlly?.controller === 'ai' && <p className="gold">{actingAlly.name} is acting.</p>}
-      {holding && <p className="muted">Watch the result.</p>}
     </>
   );
 }
@@ -1612,7 +1807,11 @@ function OptionsPanel({
           <button className={state.playbackSpeed === 'fast' ? 'primary' : ''} onClick={() => act({ type: 'SET_PLAYBACK_SPEED', speed: 'fast' })}>
             Fast
           </button>
+          <button className={state.playbackSpeed === 'step' ? 'primary' : ''} onClick={() => act({ type: 'SET_PLAYBACK_SPEED', speed: 'step' })}>
+            Step by step
+          </button>
         </div>
+        <p className="muted">Normal play is about 1.9 seconds an action: the actor, then the target, then the result. Fast is under a second. Step by step waits for Space or a click. The turn timer starts after playback finishes.</p>
         <div className="mode-picker">
           <p className="muted">Combat log</p>
           <button className={!state.showCombatDetails ? 'primary' : ''} onClick={() => act({ type: 'SET_COMBAT_DETAILS', show: false })}>
@@ -1674,10 +1873,12 @@ function SpellBook({
     (state.selectedCharacterId && casters.some((c) => c.id === state.selectedCharacterId) ? state.selectedCharacterId : casters[0]?.id ?? '');
   const [casterId, setCasterId] = useState(preferredId);
   const caster = casters.find((c) => c.id === casterId) ?? casters[0];
-  const knownRoles = SPELL_ROLE_ORDER.filter((role) => caster?.knownSpellIds.some((id) => SPELLS[id]?.role === role));
-  const [role, setRole] = useState<(typeof SPELL_ROLE_ORDER)[number]>(knownRoles[0] ?? 'Damage');
-  const activeRole = knownRoles.includes(role) ? role : knownRoles[0] ?? 'Damage';
-  const rows = caster?.knownSpellIds.filter((id) => SPELLS[id]?.role === activeRole) ?? [];
+  const knownTabs = SPELL_BOOK_TABS.filter((tab) =>
+    caster?.knownSpellIds.some((id) => (tab.roles as readonly string[]).includes(SPELLS[id]?.role ?? '')),
+  );
+  const [role, setRole] = useState(knownTabs[0]?.id ?? 'Attack');
+  const activeTab = knownTabs.find((tab) => tab.id === role) ?? knownTabs[0] ?? SPELL_BOOK_TABS[0];
+  const rows = caster?.knownSpellIds.filter((id) => (activeTab.roles as readonly string[]).includes(SPELLS[id]?.role ?? '')) ?? [];
   const canAssign = state.screen !== 'combat';
   const remainSec = Math.ceil(remainMs / 1000);
   const showTimer = state.screen === 'combat' && timerSeconds > 0 && !!state.combat && !state.combat.result;
@@ -1755,22 +1956,22 @@ function SpellBook({
               <p className="muted">Quick slots can be changed outside combat.</p>
             )}
             <div className="spell-role-tabs">
-              {SPELL_ROLE_ORDER.map((tab) => {
-                const count = caster.knownSpellIds.filter((id) => SPELLS[id]?.role === tab).length;
+              {SPELL_BOOK_TABS.map((tab) => {
+                const count = caster.knownSpellIds.filter((id) => (tab.roles as readonly string[]).includes(SPELLS[id]?.role ?? '')).length;
                 return (
                   <button
-                    key={tab}
-                    className={tab === activeRole ? 'primary' : ''}
+                    key={tab.id}
+                    className={tab.id === activeTab.id ? 'primary' : ''}
                     disabled={count === 0}
-                    onClick={() => setRole(tab)}
+                    onClick={() => setRole(tab.id)}
                   >
-                    {tab}
+                    {tab.id}
                   </button>
                 );
               })}
             </div>
             <div className="spell-book-list">
-              <h3>{activeRole}</h3>
+              <h3>{activeTab.id}</h3>
               {rows.length === 0 && <p className="muted">No spells in this section yet.</p>}
               {rows.map((id) => {
                 const spell = SPELLS[id];
@@ -1943,7 +2144,7 @@ function CharacterSheet({
               return (
                 <div className="menu-item" key={slotName}>
                   <span>
-                    {slotName}: <span className="sheet-ink">{item ? itemLabel(item) : '—'}</span>
+                    {slotName === 'mainHand' ? 'Main hand' : slotName === 'offHand' ? 'Off hand' : 'Armor'}: <span className="sheet-ink">{item ? itemLabel(item) : '—'}</span>
                   </span>
                   {item && canManage && (
                     <button onClick={() => act({ type: 'UNEQUIP', characterId: selected.id, slot: slotName })}>Unequip</button>
@@ -1983,7 +2184,9 @@ function CharacterSheet({
                 </span>
                 {canManage && (
                   <span className="row">
-                    <button onClick={() => act({ type: 'EQUIP', characterId: selected.id, instanceId: item.instanceId })}>Equip</button>
+                    {itemIsGear(item) && !Object.values(selected.equipment).includes(item.instanceId) && (
+                      <button onClick={() => act({ type: 'EQUIP', characterId: selected.id, instanceId: item.instanceId })}>Equip</button>
+                    )}
                     {resolveItem(item).usableInExploration && (
                       <button
                         onClick={() =>
@@ -2020,11 +2223,6 @@ function CharacterSheet({
             ))}
             <h3>Spells</h3>
             <p className="sheet-ink">{selected.knownSpellIds.map((id) => SPELLS[id]?.name ?? id).join(', ') || 'None'}</p>
-            {partyKnowsSpells && (
-              <button className="primary" onClick={onOpenBook}>
-                Spell Book
-              </button>
-            )}
           </div>
         </div>
       </div>
@@ -2032,94 +2230,43 @@ function CharacterSheet({
   );
 }
 
-function ExploreMagic({
+function ExploreItems({
   state,
   act,
-  casters,
   setAllyPick,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
-  casters: Character[];
   setAllyPick: (pick: AllyPick | null) => void;
 }) {
-  const [casterId, setCasterId] = useState(casters[0]?.id ?? '');
-  const caster = casters.find((c) => c.id === casterId) ?? casters[0];
-  const spells = caster?.knownSpellIds.filter((id) => SPELLS[id]?.allowInExploration && id !== 'mag_identify') ?? [];
-  const [spellId, setSpellId] = useState(spells[0] ?? '');
   const users = partyMembers(state.party).filter((c) => !c.dead);
-  const chosen = spells.includes(spellId) ? spellId : spells[0];
+  const identifier = users.find((member) => member.knownSpellIds.includes('mag_identify'));
   return (
     <div className="panel explore-tools">
-      {caster && (
-        <div className="row">
-          <label>
-            Caster
-            <select value={caster.id} onChange={(e) => setCasterId(e.target.value)}>
-              {casters.map((c) => (
-                <option key={c.id} value={c.id}>
-                  {c.name}
-                </option>
-              ))}
-            </select>
-          </label>
-          <select value={chosen ?? ''} onChange={(e) => setSpellId(e.target.value)}>
-            {spells.map((id) => (
-              <option key={id} value={id}>
-                {SPELLS[id].name} ({SPELLS[id].manaCost})
-              </option>
-            ))}
-          </select>
-          <button
-            disabled={!spells.length}
-            onClick={() => {
-              if (!chosen) return;
-              if (spellNeedsAlly(chosen)) {
-                setAllyPick({
-                  source: 'explore-cast',
-                  casterId: caster.id,
-                  spellId: chosen,
-                  prompt: `Choose who receives ${SPELLS[chosen].name}`,
-                  heal: spellIsHeal(chosen),
-                });
-                return;
-              }
-              act({
-                type: 'CAST_EXPLORE',
-                casterId: caster.id,
-                spellId: chosen,
-                targetId: caster.id,
-                slotA: 0,
-                slotB: 3,
-              });
-            }}
-          >
-            Cast
-          </button>
-          {caster?.knownSpellIds.includes('mag_identify') &&
-            users.flatMap((user) =>
-              user.inventory
-                .filter((item) => !item.isIdentified)
-                .map((item) => (
-                  <button
-                    key={item.instanceId}
-                    onClick={() =>
-                      act({
-                        type: 'IDENTIFY_ITEM',
-                        characterId: user.id,
-                        instanceId: item.instanceId,
-                        method: 'spell',
-                        casterId: caster.id,
-                      })
-                    }
-                  >
-                    Identify {itemLabel({ ...item, isIdentified: false })} ({user.name})
-                  </button>
-                )),
-            )}
-        </div>
-      )}
-      <div className="row" style={{ marginTop: caster ? '0.45rem' : 0 }}>
+      <div className="row">
+        {identifier &&
+          users.flatMap((user) =>
+            user.inventory
+              .filter((item) => !item.isIdentified)
+              .map((item) => (
+                <button
+                  key={item.instanceId}
+                  onClick={() =>
+                    act({
+                      type: 'IDENTIFY_ITEM',
+                      characterId: user.id,
+                      instanceId: item.instanceId,
+                      method: 'spell',
+                      casterId: identifier.id,
+                    })
+                  }
+                >
+                  Identify {itemLabel({ ...item, isIdentified: false })} ({user.name})
+                </button>
+              )),
+          )}
+      </div>
+      <div className="row" style={{ marginTop: '0.45rem' }}>
         {users.flatMap((user) =>
           user.inventory
             .filter((i) => resolveItem(i).usableInExploration && i.templateId !== 'camp_kit')

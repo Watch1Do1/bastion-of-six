@@ -64,7 +64,7 @@ function playFight(state: GameState, careful = false): GameState {
     const actor = state.combat.queue[state.combat.turnIndex];
     if (actor?.side === 'party') {
       const member = state.party.find((c) => c?.id === actor.id);
-      if (!member || member.controller === 'ai') {
+      if (!member || member.controller === 'ai' || !state.combat.waitingActorId) {
         state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
         continue;
       }

@@ -2,7 +2,7 @@ import { classDef, disciplineDef } from '../data/progression';
 import { itemTemplate } from '../data/items';
 import { resolveItem } from './gear';
 import { SPELLS } from '../data/spells';
-import { maxHpFor, maxMpFor, isCaster, castStatValue } from './resources';
+import { maxMpFor, isCaster, castStatValue, startingHp, storedMaxHp } from './resources';
 import type { Attributes, Character, DisciplineId, HumanClassId, ItemInstance, RaceId } from './types';
 
 export function emptyAura() {
@@ -11,8 +11,8 @@ export function emptyAura() {
 
 export function startingGear(race: RaceId, baseClass?: HumanClassId): string[] {
   if (race === 'elf') return ['wpn_wand', 'arm_robes'];
-  if (baseClass === 'fighter') return ['wpn_short_sword', 'arm_leather', 'off_buckler'];
-  if (baseClass === 'cleric') return ['wpn_mace', 'arm_leather'];
+  if (baseClass === 'fighter') return ['wpn_short_sword', 'arm_leather', 'off_buckler', 'wpn_sling'];
+  if (baseClass === 'cleric') return ['wpn_mace', 'arm_leather', 'wpn_sling'];
   if (baseClass === 'mage') return ['wpn_staff', 'arm_robes'];
   if (baseClass === 'rogue') return ['wpn_dagger', 'arm_leather', 'wpn_shortbow'];
   return ['wpn_dagger', 'arm_robes'];
@@ -43,12 +43,16 @@ export function refreshDerived(character: Character): Character {
       ? disciplineDef(character.disciplines[0])
       : classDef(character.baseClass ?? 'fighter');
   const gearBonus = equippedBonuses(character);
-  const maxHp = maxHpFor(character.level, character.attributes.con, hpInfo.hpPerLevel, hpInfo.baseHp) + gearBonus.hp;
+  const hpBase = character.hpBase ?? startingHp(hpInfo.baseHp, character.attributes.con);
+  const levelHpGains = character.levelHpGains ?? Array.from({ length: Math.max(0, character.level - 1) }, () => hpInfo.hpPerLevel + Math.floor((character.attributes.con - 10) / 2));
+  const maxHp = storedMaxHp(hpBase, levelHpGains, gearBonus.hp);
   const maxMp = (isCaster(character) ? maxMpFor(character.level, castStatValue(character)) : 0) + gearBonus.mp;
   const hpRatio = character.maxHp > 0 ? character.hp / character.maxHp : 1;
   const mpRatio = character.maxMp > 0 ? character.mp / character.maxMp : 1;
   return {
     ...character,
+    hpBase,
+    levelHpGains,
     maxHp,
     maxMp,
     hp: character.dead ? 0 : Math.min(maxHp, Math.max(1, Math.round(hpRatio * maxHp) || maxHp)),
@@ -94,6 +98,11 @@ export function createCharacter(opts: {
     attributes: opts.attributes,
     hp: 1,
     maxHp: 1,
+    hpBase: startingHp(
+      opts.race === 'elf' ? disciplineDef(opts.discipline ?? 'aether').baseHp : classDef(opts.baseClass ?? 'fighter').baseHp,
+      opts.attributes.con,
+    ),
+    levelHpGains: [],
     mp: 0,
     maxMp: 0,
     aura: emptyAura(),

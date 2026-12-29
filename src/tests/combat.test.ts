@@ -143,7 +143,7 @@ describe('combat loop', () => {
     while (current.screen === 'combat' && !current.combat?.result && guard < 40) {
       guard += 1;
       const actor = current.combat!.queue[current.combat!.turnIndex];
-      if (actor?.side === 'party') {
+      if (actor?.side === 'party' && current.combat?.waitingActorId) {
         current = applyAction(current, { type: 'COMBAT_ATTACK', targetId: current.combat!.enemies.find((e) => e.hp > 0)?.id ?? target }).state;
         continue;
       }
@@ -173,9 +173,10 @@ describe('combat loop', () => {
     state = beginCombat(state, ['rat', 'rat'], 'wander', 'test_rats').state;
     expect(state.combat?.phase).toBe('resolve');
     const first = state.combat!.enemies[0].id;
-    const actor = state.combat!.queue[state.combat!.turnIndex];
-    if (actor?.side === 'enemy') {
-      const before = state.combat!.enemies[0].hp;
+    let guard = 0;
+    while (state.combat && !state.combat.waitingActorId && guard < 8) {
+      guard += 1;
+      const before = state.combat.enemies[0].hp;
       state = applyAction(state, { type: 'COMBAT_ATTACK', targetId: first }).state;
       expect(state.combat!.enemies[0].hp).toBe(before);
       state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
@@ -207,7 +208,12 @@ describe('combat loop', () => {
     state.dungeon = createDungeonRun();
     state = beginCombat(state, ['rat'], 'wander', 'timeout_rat').state;
     let guard = 0;
-    while (state.combat && !state.combat.result && state.combat.queue[state.combat.turnIndex]?.side === 'enemy' && guard < 6) {
+    while (
+      state.combat &&
+      !state.combat.result &&
+      !state.combat.waitingActorId &&
+      guard < 8
+    ) {
       guard += 1;
       state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
     }

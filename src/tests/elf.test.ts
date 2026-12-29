@@ -67,7 +67,7 @@ describe('paced combat', () => {
       const actor = state.combat!.queue[state.combat!.turnIndex];
       if (actor?.side === 'party') {
         const member = state.party.find((c) => c?.id === actor.id);
-        if (member?.controller === 'ai') {
+        if (member?.controller === 'ai' || !state.combat?.waitingActorId) {
           state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
         } else {
           const target = state.combat!.enemies.find((e) => e.hp > 0);

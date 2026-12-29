@@ -5,6 +5,15 @@ import { monsterTemplate } from '../data/monsters';
 import type { MonsterCategory } from '../rules/types';
 import { activeLight, isSecretClosed, isWalkable, viewDepth } from '../rules/explore';
 import type { DungeonRun, Facing, GameState } from '../rules/types';
+
+export interface CombatView {
+  showResult: boolean;
+  enemyHp: Record<string, number>;
+  actorId: string | null;
+  targetId: string | null;
+  impactFrom: number;
+  impactTo: number;
+}
 import { FACING_DELTA } from '../rules/types';
 
 function leftOf(facing: Facing): Facing {
@@ -273,7 +282,7 @@ export function combatEnemyLayout(count: number, w: number, h: number): { x: num
   const n = Math.max(1, count);
   const spread = n <= 1 ? 0 : Math.min(0.28, 0.62 / (n - 1));
   const start = 0.5 - ((n - 1) * spread) / 2;
-  const y = h * 0.56;
+  const y = h * 0.62;
   const r = Math.max(34, Math.min(w, h) * 0.16);
   return Array.from({ length: count }, (_, i) => ({
     x: w * (start + i * spread),
@@ -294,6 +303,8 @@ export function drawDungeonView(
   timeMs: number,
   feedback: ViewFeedback = null,
   selectedEnemyId: string | null = null,
+  combatMessage: string | null = null,
+  combatView: CombatView | null = null,
 ): void {
   const ctx = canvas.getContext('2d');
   const run = state.dungeon;
@@ -469,21 +480,13 @@ export function drawDungeonView(
   }
 
   if (state.combat) {
-    drawEnemies(ctx, state, w, h, timeMs, selectedEnemyId);
-    if (state.combat.banner) {
-      ctx.fillStyle = 'rgba(12, 10, 8, 0.82)';
-      ctx.fillRect(w * 0.12, 10, w * 0.76, 28);
-      ctx.strokeStyle = '#c9a227';
-      ctx.strokeRect(w * 0.12, 10, w * 0.76, 28);
-      ctx.fillStyle = '#ffe08a';
-      ctx.font = 'bold 15px Cinzel, serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(state.combat.banner, w / 2, 30);
-    }
+    drawEnemies(ctx, state, w, h, timeMs, selectedEnemyId, combatView);
+    const line = combatMessage || state.combat.banner;
+    if (line) drawCombatBanner(ctx, line, w);
   }
 
   drawCompass(ctx, run.facing, w, feedback, age);
-  if (feedback && age < 420) {
+  if (!state.combat && feedback && age < 420) {
     ctx.fillStyle = feedback.kind === 'bump' ? 'rgba(180, 60, 48, 0.82)' : 'rgba(20, 16, 12, 0.72)';
     const label = feedback.kind === 'bump' ? 'WALL' : feedback.kind === 'turn' ? 'TURNED' : 'STEP';
     ctx.font = 'bold 18px Cinzel, serif';
@@ -492,6 +495,44 @@ export function drawDungeonView(
     ctx.fillStyle = '#f4ead4';
     ctx.fillText(label, w / 2, h - 22);
   }
+  ctx.restore();
+}
+
+function drawCombatBanner(ctx: CanvasRenderingContext2D, line: string, w: number) {
+  ctx.font = 'bold 15px Cinzel, serif';
+  const boxX = w * 0.06;
+  const boxW = w * 0.72;
+  const maxWidth = boxW - 24;
+  const words = line.split(/\s+/);
+  const rows: string[] = [];
+  let current = '';
+  for (const word of words) {
+    const next = current ? `${current} ${word}` : word;
+    if (ctx.measureText(next).width > maxWidth && current) {
+      rows.push(current);
+      current = word;
+    } else {
+      current = next;
+    }
+  }
+  if (current) rows.push(current);
+  const shown = rows.slice(0, 3);
+  if (rows.length > 3) shown[2] = `${shown[2].replace(/[.\s]*$/, '')}…`;
+  const lineH = 18;
+  const boxH = 14 + shown.length * lineH;
+  ctx.fillStyle = 'rgba(12, 10, 8, 0.9)';
+  ctx.fillRect(boxX, 8, boxW, boxH);
+  ctx.strokeStyle = '#c9a227';
+  ctx.strokeRect(boxX, 8, boxW, boxH);
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(boxX, 8, boxW, boxH);
+  ctx.clip();
+  ctx.fillStyle = '#ffe08a';
+  ctx.textAlign = 'center';
+  shown.forEach((row, index) => {
+    ctx.fillText(row, boxX + boxW / 2, 24 + index * lineH);
+  });
   ctx.restore();
 }
 
@@ -680,24 +721,33 @@ function drawEnemies(
   h: number,
   timeMs: number,
   selectedEnemyId: string | null,
+  combatView: CombatView | null = null,
 ) {
-  const enemies = state.combat?.enemies.filter((e) => e.hp > 0) ?? [];
+  const enemies = state.combat?.enemies.filter((e) => (combatView?.enemyHp[e.id] ?? e.hp) > 0) ?? [];
   const slots = combatEnemyLayout(enemies.length, w, h);
   enemies.forEach((enemy, i) => {
-    const impact = [...(state.combat?.impacts ?? [])].reverse().find((hit) => hit.targetId === enemy.id);
-    const fresh = !!(impact && state.combat && impact.seq === state.combat.impactSeq);
+    const shownHp = combatView?.enemyHp[enemy.id] ?? enemy.hp;
+    const impact = !combatView?.showResult
+      ? undefined
+      : [...(state.combat?.impacts ?? [])].reverse().find((hit) => {
+          if (hit.targetId !== enemy.id) return false;
+          if (!combatView) return hit.seq === state.combat?.impactSeq;
+          return hit.seq > combatView.impactFrom && hit.seq <= combatView.impactTo;
+        });
+    const fresh = !!impact;
     const shake = fresh ? Math.sin(timeMs / 28) * 7 : 0;
     const slot = slots[i];
     const x = slot.x + shake;
     const y = slot.y + Math.sin(timeMs / 300 + i) * 3;
     const scale = (enemy.templateId === 'boss_warden' ? 1.55 : 1.35) * Math.max(0.72, Math.min(1.15, h / 240));
     const selected = selectedEnemyId === enemy.id;
-    const attacking = state.combat?.lastActorId === enemy.id && (state.combat.impacts.at(-1)?.side === 'party');
+    const attacking = combatView ? combatView.actorId === enemy.id : state.combat?.lastActorId === enemy.id;
+    const targeted = combatView?.targetId === enemy.id;
     ctx.save();
     ctx.translate(x, y);
-    if (selected || attacking) {
-      ctx.strokeStyle = attacking ? '#ff8a70' : '#ffe08a';
-      ctx.lineWidth = attacking ? 4 : 3;
+    if (selected || attacking || targeted) {
+      ctx.strokeStyle = attacking ? '#ff8a70' : targeted ? '#9ad0ff' : '#ffe08a';
+      ctx.lineWidth = attacking || targeted ? 4 : 3;
       ctx.beginPath();
       ctx.ellipse(0, -6, 34 * scale, 46 * scale, 0, 0, Math.PI * 2);
       ctx.stroke();
@@ -716,15 +766,23 @@ function drawEnemies(
     ctx.textAlign = 'center';
     const labelY = Math.min(h - 22, y + 28 * scale + 14);
     ctx.fillText(enemy.name, x, labelY);
-    ctx.fillText(`${enemy.hp}/${enemy.maxHp}`, x, labelY + 13);
-    const pct = enemy.hp / enemy.maxHp;
+    ctx.fillText(`${shownHp}/${enemy.maxHp}`, x, labelY + 13);
+    const pct = shownHp / enemy.maxHp;
     const barY = Math.min(h - 8, labelY + 18);
     ctx.fillStyle = '#2a1810';
     ctx.fillRect(x - 36, barY, 72, 8);
     ctx.fillStyle = selected ? '#e6c56a' : '#c4453c';
     ctx.fillRect(x - 36, barY, 72 * pct, 8);
     if (fresh && impact) {
-      ctx.fillStyle = impact.text.startsWith('MISS') ? '#f0f0f0' : impact.text.startsWith('CRIT') ? '#ffe08a' : '#ffd0c4';
+      ctx.fillStyle = impact.text.startsWith('MISS')
+        ? '#f4f4f4'
+        : impact.text.startsWith('+')
+          ? '#b6f0b8'
+          : impact.text.startsWith('CRIT')
+            ? '#ffe08a'
+            : /^-?\d/.test(impact.text) || impact.text.startsWith('GLANCE')
+              ? '#ffd0c4'
+              : '#ffe08a';
       ctx.font = 'bold 22px Cinzel, serif';
       ctx.strokeStyle = '#1a1010';
       ctx.lineWidth = 4;

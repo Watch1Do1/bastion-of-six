@@ -145,7 +145,7 @@ Unlit sight reaches 2 tiles. Durations count exploration steps only.
 
 | Source | Reach | Steps | Warning at | Look |
 | --- | --- | --- | --- | --- |
-| Pitch Torch | 3 | 24 | 6 | Warm, a little murky |
+| Pitch Torch | 3 | 40 | 8 | Warm, a little murky |
 | Light | 4 | 48 | 8 | Warm and clear |
 | Lasting Lantern | 5 | 96 | 12 | Warm and clear |
 | Aether Lantern | 5 | 40 | 8 | Cool-warm |
@@ -159,7 +159,17 @@ Floor walls: Ossuary Clay, Barrow Brick, Warden Stone.
 
 ## Spell Book
 
-The book keeps a fixed role order: Damage, Holy, Control, Debuff, Healing, Cure, Protection, Ward, Light, Detection, Lore, Spatial. Combat quick slots are the fast cast. Every other spell is chosen in the book, which then enters the normal targeting flow. Quick slots can be changed only outside combat. Spells that cannot be cast right now stay visible and marked unavailable.
+The book keeps five tabs in a fixed order: Attack, Control, Restore, Guard, Explore. Combat quick slots are the fast cast. Every other spell is chosen in the book, which then enters the normal targeting flow. Quick slots can be changed only outside combat. Spells that cannot be cast right now stay visible and marked unavailable.
+
+## Hit points, hallways, and surprise
+
+Starting HP is the class or discipline base plus the Constitution modifier. Each later level rolls that class die, keeps at least about 40% of the die, adds the Constitution modifier, and never gains less than 1. The roll is stored on the character.
+
+Hallway tiles let only the front three strike in melee. Back ranks can still use a ranged weapon, a spell, an item, or Defend. Rooms allow melee from any slot. The Brass Needle sells a Sling, and martial heroes start with one.
+
+Ordinary fights can surprise either side, about 10% each way before modifiers. A Scout or a Rogue improves the party's odds. Exploring without light makes an enemy surprise more likely. The surprised side loses its first turn. The Warden fight has no surprise.
+
+Combat playback shows one action at a time. Normal is 550 ms to announce the actor, 500 ms to show the target, and 850 ms to hold the result. Fast is 280 / 240 / 420. Step by step waits for Space or a click.
 
 ## Generated gear
 

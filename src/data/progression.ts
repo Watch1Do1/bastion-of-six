@@ -13,6 +13,8 @@ export interface ClassDef {
   blurb: string;
   starterNote: string;
   hpPerLevel: number;
+  /** Hit die rolled on each level after the first. */
+  hpDie: number;
   baseHp: number;
   attackStat: 'str' | 'dex';
   startingSpells: string[];
@@ -29,6 +31,8 @@ export interface DisciplineDef {
   blurb: string;
   starterNote: string;
   hpPerLevel: number;
+  /** Hit die rolled on each level after the first. */
+  hpDie: number;
   baseHp: number;
   attackStat: 'str' | 'dex' | 'int';
   startingSpells: string[];
@@ -43,8 +47,9 @@ export const HUMAN_CLASSES: ClassDef[] = [
     name: 'Fighter',
     role: 'Frontline Martial',
     blurb: 'Steel and a steady shield. Holds the front rank while the company works.',
-    starterNote: 'Starts with a short sword, leather, and buckler. No spells.',
+    starterNote: 'Starts with a short sword, leather, buckler, and a sling for the back rank. No spells.',
     hpPerLevel: 8,
+    hpDie: 12,
     baseHp: 16,
     attackStat: 'str',
     startingSpells: [],
@@ -62,6 +67,7 @@ export const HUMAN_CLASSES: ClassDef[] = [
     blurb: 'A quiet faith and a heavy mace. Mends wounds and draws poison from the blood.',
     starterNote: 'Starts with a mace and leather.',
     hpPerLevel: 6,
+    hpDie: 10,
     baseHp: 12,
     attackStat: 'str',
     startingSpells: ['clr_minor_heal', 'clr_cure_poison'],
@@ -88,6 +94,7 @@ export const HUMAN_CLASSES: ClassDef[] = [
     blurb: 'Lantern, detection, and fire. Reads the dark so the company can walk it.',
     starterNote: 'Starts with a staff and robes.',
     hpPerLevel: 4,
+    hpDie: 6,
     baseHp: 8,
     attackStat: 'dex',
     startingSpells: ['mag_light', 'mag_detect', 'mag_identify', 'mag_firebolt'],
@@ -112,6 +119,7 @@ export const HUMAN_CLASSES: ClassDef[] = [
     blurb: 'A knife, a bow, and patient hands. Finds the trap before the trap finds you.',
     starterNote: 'Starts with a dagger, leather, and shortbow. Best chance to inspect and disarm.',
     hpPerLevel: 5,
+    hpDie: 8,
     baseHp: 10,
     attackStat: 'dex',
     startingSpells: [],
@@ -129,6 +137,7 @@ export const HUMAN_CLASSES: ClassDef[] = [
     blurb: 'A scout who reads ground and distance before the company commits.',
     starterNote: 'Not yet available at creation.',
     hpPerLevel: 6,
+    hpDie: 10,
     baseHp: 12,
     attackStat: 'dex',
     startingSpells: [],
@@ -150,6 +159,7 @@ export const DISCIPLINES: DisciplineDef[] = [
     blurb: 'Kinetic force and lantern-light. Bolts, wards, and a clear corridor.',
     starterNote: 'Starts with Force Bolt, Aether Lantern, and Arcane Ward.',
     hpPerLevel: 5,
+    hpDie: 8,
     baseHp: 10,
     attackStat: 'int',
     startingSpells: ['aet_force_bolt', 'aet_lantern', 'aet_ward'],
@@ -175,6 +185,7 @@ export const DISCIPLINES: DisciplineDef[] = [
     blurb: 'Living growth. Mends allies, lashes with briars, and hardens skin.',
     starterNote: 'Starts with Verdant Bloom, Briar Lash, and Barkskin.',
     hpPerLevel: 5,
+    hpDie: 8,
     baseHp: 11,
     attackStat: 'int',
     startingSpells: ['ver_bloom', 'ver_briar', 'ver_bark'],
@@ -200,6 +211,7 @@ export const DISCIPLINES: DisciplineDef[] = [
     blurb: 'Shadow and quiet minds. Dark bolts, slowed foes, and night sight.',
     starterNote: 'Starts with Shade Bolt, Mind Hush, and Night Eye.',
     hpPerLevel: 5,
+    hpDie: 8,
     baseHp: 10,
     attackStat: 'dex',
     startingSpells: ['umb_shade', 'umb_hush', 'umb_night_eye'],
@@ -225,6 +237,7 @@ export const DISCIPLINES: DisciplineDef[] = [
     blurb: 'Plate, hammer, and a held corridor.',
     starterNote: 'Not yet available at creation.',
     hpPerLevel: 8,
+    hpDie: 12,
     baseHp: 16,
     attackStat: 'str',
     startingSpells: [],
@@ -243,6 +256,7 @@ export const DISCIPLINES: DisciplineDef[] = [
     blurb: 'Marks stone and steel with working runes.',
     starterNote: 'Not yet available at creation.',
     hpPerLevel: 5,
+    hpDie: 8,
     baseHp: 11,
     attackStat: 'int',
     startingSpells: [],
@@ -261,6 +275,7 @@ export const DISCIPLINES: DisciplineDef[] = [
     blurb: 'Watches the dark mouths of a tunnel.',
     starterNote: 'Not yet available at creation.',
     hpPerLevel: 6,
+    hpDie: 10,
     baseHp: 13,
     attackStat: 'dex',
     startingSpells: [],
@@ -279,6 +294,7 @@ export const DISCIPLINES: DisciplineDef[] = [
     blurb: 'A light step and a sudden strike.',
     starterNote: 'Not yet available at creation.',
     hpPerLevel: 5,
+    hpDie: 8,
     baseHp: 10,
     attackStat: 'dex',
     startingSpells: [],
@@ -297,6 +313,7 @@ export const DISCIPLINES: DisciplineDef[] = [
     blurb: 'Quick hands for locks, traps, and misdirection.',
     starterNote: 'Not yet available at creation.',
     hpPerLevel: 5,
+    hpDie: 8,
     baseHp: 10,
     attackStat: 'dex',
     startingSpells: [],
@@ -315,6 +332,7 @@ export const DISCIPLINES: DisciplineDef[] = [
     blurb: 'Keeps the company fed, warm, and willing.',
     starterNote: 'Not yet available at creation.',
     hpPerLevel: 5,
+    hpDie: 8,
     baseHp: 11,
     attackStat: 'dex',
     startingSpells: [],

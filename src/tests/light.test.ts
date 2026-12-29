@@ -95,7 +95,7 @@ describe('dungeon light and sight', () => {
     expect(state.screen).toBe('combat');
     for (let i = 0; i < 6 && state.combat && !state.combat.result; i++) {
       const actor = state.combat.queue[state.combat.turnIndex];
-      if (actor?.side === 'party') state = applyAction(state, { type: 'COMBAT_DEFEND' }).state;
+      if (actor?.side === 'party' && state.combat.waitingActorId) state = applyAction(state, { type: 'COMBAT_DEFEND' }).state;
       else state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
     }
     expect(state.dungeon?.steps).toBe(steps);

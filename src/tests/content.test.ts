@@ -44,8 +44,13 @@ function castNow(state: GameState, casterId: string, spellId: string, targetId?:
   let guard = 0;
   while (state.combat && !state.combat.result && guard < 16) {
     const actor = state.combat.queue[state.combat.turnIndex];
-    if (actor?.side === 'party' && actor.id === casterId) {
+    if (actor?.side === 'party' && actor.id === casterId && state.combat.waitingActorId === casterId) {
       return applyAction(state, { type: 'COMBAT_CAST', spellId, targetId, slotA: 0, slotB: 1 }).state;
+    }
+    if (actor?.side === 'party' && actor.id === casterId) {
+      state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
+      guard += 1;
+      continue;
     }
     if (actor?.side === 'party') {
       const member = state.party.find((c) => c?.id === actor.id);
@@ -189,7 +194,10 @@ describe('monster traits', () => {
       const actor = state.combat.queue[state.combat.turnIndex];
       if (actor?.side === 'party') {
         const member = state.party.find((c) => c?.id === actor.id);
-        state = applyAction(state, member?.controller === 'ai' ? { type: 'COMBAT_ADVANCE' } : { type: 'COMBAT_DEFEND' }).state;
+        state = applyAction(
+          state,
+          member?.controller === 'ai' || !state.combat.waitingActorId ? { type: 'COMBAT_ADVANCE' } : { type: 'COMBAT_DEFEND' },
+        ).state;
       } else {
         state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
       }

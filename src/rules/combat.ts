@@ -1,3 +1,7 @@
+import { spaceAt } from '../data/dungeon';
+import { SURPRISE } from '../data/surprise';
+import { classDef } from '../data/progression';
+import { levelHpGain } from './resources';
 import { monsterTemplate } from '../data/monsters';
 import { equippedBonuses } from './character';
 import { spellDef } from '../data/spells';
@@ -6,7 +10,8 @@ import { resolveAttackRoll, scaledWeaponDamage, statBonus } from './accuracy';
 import { equippedTemplate } from './character';
 import {
   attackStatValue,
-  canMeleeFromSlot,
+  canStrikeFromSlot,
+  strikeBlockReason,
   characterAccuracy,
   characterDefense,
   heroFallen,
@@ -55,6 +60,7 @@ function spawnEnemies(rng: RngState, templateIds: string[]): { rng: RngState; en
       category: tmpl.category,
       special: tmpl.special,
       statuses: [],
+      rank: enemies.length,
     });
   }
   return { rng: cursor, enemies };
@@ -85,7 +91,16 @@ export function beginCombat(
     queue.push({ side: 'enemy', id: enemy.id, initiative: enemy.agility + init.value + slow });
   }
   queue.sort((a, b) => b.initiative - a.initiative);
+  const space = next.dungeon ? spaceAt(next.dungeon.floorIndex, next.dungeon.x, next.dungeon.y) : 'room';
+  const surprise = rollSurprise(next, source, rng);
+  rng = surprise.rng;
   writeRng(next, rng);
+  const surpriseLine =
+    surprise.side === 'enemy'
+      ? 'The company surprises the enemy!'
+      : surprise.side === 'party'
+        ? 'The enemy surprises the company!'
+        : '';
   next.combat = {
     encounterId,
     source,
@@ -96,6 +111,7 @@ export function beginCombat(
     turnIndex: 0,
     round: 1,
     log: [
+      ...(surpriseLine ? [surpriseLine] : []),
       `${spawned.enemies.map((e) => e.name).join(', ')} block the way!`,
       `Turn order: ${queue
         .map((ref) =>
@@ -110,12 +126,19 @@ export function beginCombat(
     impactSeq: 0,
     result: null,
     phase: 'resolve',
-    banner: 'Each companion acts when their turn comes.',
+    banner: surpriseLine || `${space === 'hallway' ? 'Hallway' : 'Room'}. Each companion acts when their turn comes.`,
     turnSeq: 0,
     waitingActorId: null,
     detailLog: [],
     lastActorId: null,
     lastTargetId: null,
+    space,
+    surprise: surprise.side,
+    sinceHeroTurn: surpriseLine ? [surpriseLine] : [],
+    recap: [],
+    lastResultText: surpriseLine,
+    lastTargetName: null,
+    playbackQueue: [],
   };
   next.screen = 'combat';
   next.camp = null;
@@ -191,12 +214,30 @@ function advanceTurn(state: GameState): void {
       if (next.hp < before) {
         combatLog(state, `Poison bites ${c.name} for ${before - next.hp}.`);
         noteImpact(state, c.id, 'party', next.hp - before, `-${before - next.hp}`, undefined, 'Poison');
-        setBanner(state, `Poison bites ${c.name} for ${before - next.hp}.`);
+        noteActor(state, null, c.id, c.name);
+        setBanner(state, `Poison bites ${c.name} for ${before - next.hp}.`, 'Poison');
         if (next.hp <= 0) combatLog(state, `${c.name} falls.`);
+      } else if (next.hp > before) {
+        combatLog(state, `${c.name} recovers ${next.hp - before} from living growth.`);
+        noteImpact(state, c.id, 'party', next.hp - before, `+${next.hp - before}`);
+        noteActor(state, null, c.id, c.name);
+        setBanner(state, `${c.name} recovers ${next.hp - before} from living growth.`, 'Living growth');
       }
       return next;
     });
-    combat.enemies = combat.enemies.map((enemy) => (enemy.hp > 0 ? tickEnemyStatuses(enemy) : enemy));
+    combat.enemies = combat.enemies.map((enemy) => {
+      if (enemy.hp <= 0) return enemy;
+      const before = enemy.hp;
+      const next = tickEnemyStatuses(enemy);
+      if (next.hp < before) {
+        combatLog(state, `Poison bites ${enemy.name} for ${before - next.hp}.`);
+        noteImpact(state, enemy.id, 'enemy', next.hp - before, `-${before - next.hp}`, undefined, 'Poison');
+        noteActor(state, null, enemy.id, enemy.name);
+        setBanner(state, `Poison bites ${enemy.name} for ${before - next.hp}.`, 'Poison');
+        if (next.hp <= 0) combatLog(state, `${enemy.name} falls.`);
+      }
+      return next;
+    });
     if (livingEnemies(combat).length > 0 && !heroFallen(state.party)) {
       openRound(state);
     }
@@ -204,7 +245,10 @@ function advanceTurn(state: GameState): void {
 }
 
 function combatLog(state: GameState, text: string): void {
-  if (state.combat) state.combat.log = [...state.combat.log.slice(-80), text];
+  if (state.combat) {
+    state.combat.log = [...state.combat.log.slice(-80), text];
+    state.combat.sinceHeroTurn = [...(state.combat.sinceHeroTurn ?? []).slice(-11), text];
+  }
   pushLog(state, text);
 }
 
@@ -212,8 +256,36 @@ function combatDetail(state: GameState, text: string): void {
   if (state.combat) state.combat.detailLog = [...state.combat.detailLog.slice(-80), text];
 }
 
-function setBanner(state: GameState, text: string): void {
-  if (state.combat) state.combat.banner = text;
+function actorNameOf(state: GameState, actorId: string | null): string {
+  if (!actorId) return 'The fight';
+  const member = findMember(state.party, actorId);
+  if (member) return member.name;
+  return state.combat?.enemies.find((enemy) => enemy.id === actorId)?.name ?? 'The fight';
+}
+
+function noteActor(state: GameState, actorId: string | null, targetId: string | null, targetName: string | null): void {
+  if (!state.combat) return;
+  state.combat.lastActorId = actorId;
+  state.combat.lastTargetId = targetId;
+  state.combat.lastTargetName = targetName;
+}
+
+function setBanner(state: GameState, text: string, actorName?: string): void {
+  if (!state.combat) return;
+  state.combat.banner = text;
+  state.combat.lastResultText = text;
+  const actorId = state.combat.lastActorId;
+  state.combat.playbackQueue = [
+    ...(state.combat.playbackQueue ?? []).slice(-24),
+    {
+      actorId,
+      actorName: actorName ?? actorNameOf(state, actorId),
+      targetId: state.combat.lastTargetId,
+      targetName: state.combat.lastTargetName,
+      text,
+      impactSeq: state.combat.impactSeq,
+    },
+  ];
 }
 
 function hitFloat(outcome: string, dmg: number): string {
@@ -257,6 +329,29 @@ function rollPhrase(
   return `d20 ${die} + ${Math.round(accuracy)} = ${total} vs Defense ${defense}. Hit.`;
 }
 
+function rollSurprise(
+  state: GameState,
+  source: CombatState['source'],
+  rng: ReturnType<typeof rngOf>,
+): { rng: ReturnType<typeof rngOf>; side: CombatState['surprise'] } {
+  if (source === 'boss' || SURPRISE.preventSurprise) return { rng, side: null };
+  const members = partyMembers(state.party).filter((c) => !c.dead && c.hp > 0);
+  const scout = members.some((c) => c.mercRole === 'scout');
+  const rogue = state.party[0]?.baseClass === 'rogue';
+  const lit = !!state.dungeon && !!state.dungeon.lightKind && state.dungeon.lightUntilStep >= state.dungeon.steps;
+  let partyChance = SURPRISE.partyChance + (scout ? SURPRISE.scoutPartyBonus : 0) + (rogue ? SURPRISE.roguePartyBonus : 0);
+  let enemyChance = SURPRISE.enemyChance - (scout ? SURPRISE.scoutAvoidBonus : 0) - (rogue ? SURPRISE.rogueAvoidBonus : 0);
+  if (!lit) enemyChance += SURPRISE.darkEnemyBonus;
+  if (source === 'ambush') enemyChance += SURPRISE.ambushEnemyBonus;
+  partyChance = Math.max(0.02, Math.min(0.32, partyChance));
+  enemyChance = Math.max(0.02, Math.min(0.4, enemyChance));
+  const roll = chance(rng, partyChance);
+  if (roll.hit) return { rng: roll.rng, side: 'enemy' };
+  const caught = chance(roll.rng, enemyChance / Math.max(0.01, 1 - partyChance));
+  if (caught.hit) return { rng: caught.rng, side: 'party' };
+  return { rng: caught.rng, side: null };
+}
+
 function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
   const combat = state.combat;
   if (!combat) return { state, events };
@@ -270,7 +365,19 @@ function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
     if (!c.mercRole || c.dead || c.hp <= 0) return c;
     let grown = c;
     while (grown.level < 9 && grown.xp >= xpToReach(grown.level + 1)) {
-      grown = refreshDerived({ ...grown, level: grown.level + 1 });
+      const nextLevel = grown.level + 1;
+      const hpInfo = classDef(grown.baseClass ?? 'fighter');
+      let rng = rngOf(state);
+      const die = rollDie(rng, hpInfo.hpDie);
+      rng = die.rng;
+      writeRng(state, rng);
+      const rolled = levelHpGain(die.value, hpInfo.hpDie, grown.attributes.con);
+      grown = refreshDerived({
+        ...grown,
+        level: nextLevel,
+        levelHpGains: [...(grown.levelHpGains ?? []), rolled.gain],
+        lastHpRoll: `Rolled ${rolled.roll} on d${hpInfo.hpDie}, ${rolled.conMod >= 0 ? '+' : ''}${rolled.conMod} CON = +${rolled.gain} HP`,
+      });
       grown.hp = grown.maxHp;
       grown.controller = 'ai';
       grown.mercRole = c.mercRole;
@@ -286,7 +393,7 @@ function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
         grown.maxMp = 0;
         grown.mp = 0;
       }
-      combatLog(state, `${grown.name} reaches level ${grown.level}.`);
+      combatLog(state, `${grown.name} reaches level ${grown.level}. ${grown.lastHpRoll}.`);
     }
     return grown;
   });
@@ -367,8 +474,18 @@ export function settleCombat(state: GameState, events: GameEvent[]): ActionResul
         advanceTurn(state);
         continue;
       }
+      if (state.combat.surprise === 'party' && state.combat.round === 1) {
+        state.combat.waitingActorId = null;
+        noteActor(state, c.id, null, null);
+        state.combat.banner = `${c.name} is surprised and loses this turn.`;
+        state.combat.lastResultText = state.combat.banner;
+        return { state, events };
+      }
       if (c.statuses.some((s) => s.id === 'sleep' || s.id === 'hold')) {
         combatLog(state, `${c.name} cannot act.`);
+        noteImpact(state, c.id, 'party', 0, 'HELD');
+        noteActor(state, c.id, c.id, c.name);
+        setBanner(state, `${c.name} cannot act.`);
         advanceTurn(state);
         continue;
       }
@@ -380,6 +497,8 @@ export function settleCombat(state: GameState, events: GameEvent[]): ActionResul
       if (state.combat.waitingActorId !== c.id) {
         state.combat.waitingActorId = c.id;
         state.combat.turnSeq += 1;
+        state.combat.recap = [...(state.combat.sinceHeroTurn ?? [])];
+        state.combat.sinceHeroTurn = [];
       }
       state.selectedCharacterId = c.id;
       state.combat.banner = `${c.name}'s turn.`;
@@ -419,6 +538,13 @@ export function combatAdvance(state: GameState): ActionResult {
       advanceTurn(settled.state);
       return settleCombat(settled.state, events);
     }
+    if (settled.state.combat.surprise === 'party' && settled.state.combat.round === 1) {
+      combatLog(settled.state, `${member.name} is surprised and loses this turn.`);
+      noteActor(settled.state, member.id, null, null);
+      setBanner(settled.state, `${member.name} is surprised and loses this turn.`);
+      advanceTurn(settled.state);
+      return settleCombat(settled.state, events);
+    }
     if (member.controller === 'ai') {
       resolveMercTurn(settled.state, member);
       advanceTurn(settled.state);
@@ -431,8 +557,17 @@ export function combatAdvance(state: GameState): ActionResult {
     advanceTurn(settled.state);
     return settleCombat(settled.state, events);
   }
+  if (settled.state.combat.surprise === 'enemy' && settled.state.combat.round === 1) {
+    combatLog(settled.state, `${enemy.name} is surprised and loses this turn.`);
+    noteActor(settled.state, enemy.id, null, null);
+    setBanner(settled.state, `${enemy.name} is surprised and loses this turn.`);
+    advanceTurn(settled.state);
+    return settleCombat(settled.state, events);
+  }
   if (enemy.statuses.some((s) => s.id === 'sleep' || s.id === 'hold')) {
     combatLog(settled.state, `${enemy.name} cannot act.`);
+    noteImpact(settled.state, enemy.id, 'enemy', 0, 'HELD');
+    noteActor(settled.state, enemy.id, enemy.id, enemy.name);
     setBanner(settled.state, `${enemy.name} cannot act.`);
     advanceTurn(settled.state);
     return settleCombat(settled.state, events);
@@ -497,7 +632,20 @@ export function acknowledgeCombat(state: GameState): ActionResult {
   return { state: next, events: [event('combat_ack')] };
 }
 
+function enemyCanMelee(state: GameState, enemy: EnemyInstance): boolean {
+  if (!state.combat || state.combat.space !== 'hallway') return true;
+  if (enemy.special === 'bolt') return true;
+  const living = livingEnemies(state.combat).slice().sort((a, b) => a.rank - b.rank);
+  return living.findIndex((entry) => entry.id === enemy.id) < 3;
+}
+
 function resolveEnemyTurn(state: GameState, enemy: EnemyInstance): void {
+  if (!enemyCanMelee(state, enemy)) {
+    combatLog(state, `${enemy.name} hangs back. The hallway is too narrow to strike.`);
+    noteActor(state, enemy.id, null, null);
+    setBanner(state, `${enemy.name} hangs back. The hallway is too narrow to strike.`);
+    return;
+  }
   let rng = rngOf(state);
   const living = livingParty(state.party);
   if (living.length === 0) return;
@@ -559,13 +707,16 @@ function resolveEnemyTurn(state: GameState, enemy: EnemyInstance): void {
     }
   }
   combatDetail(state, rollPhrase(die.value, accuracy, def, casting.hit ? 'hit' : result.outcome));
-  if (state.combat) {
-    state.combat.lastActorId = enemy.id;
-    state.combat.lastTargetId = target.id;
+  noteActor(state, enemy.id, target.id, target.name);
+  if (dmg > 0 && enemy.special === 'poison') {
+    combatLog(state, `${target.name} may be poisoned.`);
+    noteImpact(state, target.id, 'party', 0, 'POISON');
   }
-  if (dmg > 0 && enemy.special === 'poison') combatLog(state, `${target.name} may be poisoned.`);
   if (dmg > 0 && enemy.special === 'drain') combatLog(state, `${enemy.name} drinks a little life from the wound.`);
-  if (dmg > 0 && enemy.special === 'chill') combatLog(state, `${target.name} is chilled and slowed.`);
+  if (dmg > 0 && enemy.special === 'chill') {
+    combatLog(state, `${target.name} is chilled and slowed.`);
+    noteImpact(state, target.id, 'party', 0, 'SLOW');
+  }
   if (dmg > 0 && enemy.special === 'shock') combatLog(state, `The shock rides the hit.`);
   if (dmg > 0) {
     const after = Math.max(0, before - dmg);
@@ -613,8 +764,34 @@ function resolveMercTurn(state: GameState, merc: Character): void {
       return;
     }
   }
+  const slot = slotOf(state.party, merc.id);
+  const space = state.combat.space ?? 'room';
+  if (!canStrikeFromSlot(merc, slot, space)) {
+    const sling = merc.inventory.find((item) => resolveItemSafe(item) === 'ranged');
+    if (sling && merc.equipment.mainHand !== sling.instanceId) {
+      merc.equipment = { ...merc.equipment, mainHand: sling.instanceId };
+      state.party = state.party.map((member) => (member?.id === merc.id ? merc : member)) as typeof state.party;
+    }
+  }
+  const ready = findMember(state.party, merc.id) ?? merc;
+  if (!canStrikeFromSlot(ready, slot, space)) {
+    applyDefend(state, ready);
+    return;
+  }
   const target = [...foes].sort((a, b) => a.hp - b.hp)[0];
-  applyAttack(state, merc, target.id);
+  applyAttack(state, ready, target.id);
+}
+
+function resolveItemSafe(item: { templateId: string; isIdentified: boolean; generated?: unknown }): string {
+  try {
+    return equippedReach(item.templateId);
+  } catch {
+    return 'frontOnly';
+  }
+}
+
+function equippedReach(templateId: string): string {
+  return itemTemplate(templateId).reach;
 }
 
 export function carryHeroHome(state: GameState): void {
@@ -656,13 +833,22 @@ function requirePlayerTurn(state: GameState): Character | null {
   if (!actor || actor.side !== 'party') return null;
   const member = findMember(state.party, actor.id) ?? null;
   if (!member || member.controller === 'ai') return null;
+  if (state.combat.surprise === 'party' && state.combat.round === 1) return null;
   return member;
 }
 
 function applyAttack(state: GameState, actor: Character, targetId: string): void {
   if (!state.combat) return;
   const slot = slotOf(state.party, actor.id);
-  const awkwardReach = !canMeleeFromSlot(actor, slot);
+  const space = state.combat.space ?? 'room';
+  if (!canStrikeFromSlot(actor, slot, space)) {
+    const reason = strikeBlockReason(actor, slot, space) ?? `${actor.name} cannot strike from here.`;
+    combatLog(state, reason);
+    noteActor(state, actor.id, null, null);
+    setBanner(state, reason);
+    applyDefend(state, actor);
+    return;
+  }
   const enemy = state.combat.enemies.find((e) => e.id === targetId && e.hp > 0);
   if (!enemy) {
     applyDefend(state, actor);
@@ -671,7 +857,7 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
   let rng = rngOf(state);
   const die = rollDie(rng, 20);
   rng = die.rng;
-  const acc = characterAccuracy(actor) + (awkwardReach ? -4 : 0);
+  const acc = characterAccuracy(actor);
   const result = resolveAttackRoll(die.value, acc, enemy.defense, true);
   let dmg = 0;
   if (result.damageMultiplier > 0) {
@@ -680,11 +866,7 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
     const scaled = scaledWeaponDamage(base, actor.level, statBonus(attackStatValue(actor)));
     const variance = nextInt(rng, 85, 115);
     rng = variance.rng;
-    const reachScale = awkwardReach ? 0.5 : 1;
-    dmg = Math.max(1, Math.round(scaled * (variance.value / 100) * result.damageMultiplier * reachScale));
-  }
-  if (awkwardReach) {
-    combatLog(state, `${actor.name} strikes awkwardly from the back row.`);
+    dmg = Math.max(1, Math.round(scaled * (variance.value / 100) * result.damageMultiplier));
   }
   writeRng(state, rng);
   const before = enemy.hp;
@@ -704,10 +886,7 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
           ? 'hits'
           : 'misses';
   combatDetail(state, rollPhrase(die.value, acc, enemy.defense, result.outcome));
-  if (state.combat) {
-    state.combat.lastActorId = actor.id;
-    state.combat.lastTargetId = enemy.id;
-  }
+  noteActor(state, actor.id, enemy.id, enemy.name);
   if (dmg > 0) {
     const after = Math.max(0, before - dmg);
     combatLog(state, `${actor.name} ${verb} ${enemy.name} for ${dmg}.`);
@@ -758,6 +937,7 @@ function applyCast(
   }
   state.party = mapParty(state.party, (c) => (c.id === actor.id ? { ...c, mp: c.mp - spell.manaCost } : c));
   const caster = findMember(state.party, actor.id)!;
+  noteActor(state, caster.id, targetId ?? null, targetId ? actorNameOf(state, targetId) : null);
   const castStat = spell.castingStat === 'faith' ? caster.attributes.faith : caster.attributes.int;
   const powerFor = (base: number) => Math.round(base + castStat * spell.scalingRatio + caster.level * 0.6);
   const holy = spell.effectKinds.includes('holy');
@@ -775,6 +955,7 @@ function applyCast(
     const after = Math.max(0, before - dmg);
     combatLog(state, `${caster.name} casts ${spell.name} on ${enemy.name} for ${dmg}.`);
     noteImpact(state, enemy.id, 'enemy', -dmg, `-${dmg}`, caster.id, caster.name);
+    noteActor(state, caster.id, enemy.id, enemy.name);
     setBanner(state, `${caster.name} casts ${spell.name} on ${enemy.name} for ${dmg}.`);
     if (after <= 0) combatLog(state, `${enemy.name} falls.`);
   };
@@ -791,7 +972,11 @@ function applyCast(
         ? { ...e, statuses: [...e.statuses.filter((s) => s.id !== status), { id: status, remaining: duration, potency }] }
         : e,
     );
+    const label = status === 'hex' ? 'HEX' : status === 'fear' ? 'FEAR' : status === 'hold' ? 'HOLD' : status === 'sleep' ? 'SLEEP' : status === 'poison' ? 'POISON' : 'SLOW';
     combatLog(state, `${enemy.name} is ${status === 'hex' ? 'hexed' : status === 'fear' ? 'afraid' : status === 'hold' ? 'held' : status === 'sleep' ? 'asleep' : status === 'poison' ? 'poisoned' : 'slowed'}.`);
+    noteImpact(state, enemy.id, 'enemy', 0, label);
+    noteActor(state, caster.id, enemy.id, enemy.name);
+    setBanner(state, `${enemy.name} is ${label.toLowerCase()}.`);
   };
 
   for (const effect of spell.effects) {
@@ -804,8 +989,15 @@ function applyCast(
     } else if (effect.type === 'heal') {
       const power = powerFor(effect.baseValue);
       if (spell.targetType === 'party') {
-        state.party = mapParty(state.party, (c) => (c.dead ? c : applyHeal(c, power)));
+        for (const ally of livingParty(state.party)) {
+          const before = ally.hp;
+          const healed = applyHeal(ally, power);
+          state.party = mapParty(state.party, (c) => (c.id === ally.id ? healed : c));
+          const gained = healed.hp - before;
+          if (gained > 0) noteImpact(state, ally.id, 'party', gained, `+${gained}`);
+        }
         combatLog(state, `${caster.name} casts ${spell.name} over the company.`);
+        noteActor(state, caster.id, null, 'the company');
         setBanner(state, `${caster.name} mends the company.`);
       } else {
         const tid = spell.targetType === 'self' ? caster.id : (targetId ?? caster.id);
@@ -815,6 +1007,7 @@ function applyCast(
         const after = findMember(state.party, tid)?.hp ?? before;
         combatLog(state, `${caster.name} heals ${target?.name ?? 'an ally'} for ${after - before}.`);
         noteImpact(state, tid, 'party', after - before, `+${after - before}`);
+        noteActor(state, caster.id, tid, target?.name ?? 'an ally');
         setBanner(state, `${caster.name} heals ${target?.name ?? 'an ally'} for ${after - before}.`);
       }
     } else if (effect.type === 'curePoison') {
@@ -823,6 +1016,8 @@ function applyCast(
         c.id === tid ? { ...c, statuses: c.statuses.filter((s) => s.id !== 'poison') } : c,
       );
       combatLog(state, `${caster.name} draws the poison from an ally.`);
+      noteImpact(state, tid, 'party', 0, 'CURED');
+      noteActor(state, caster.id, tid, findMember(state.party, tid)?.name ?? 'an ally');
       setBanner(state, `${caster.name} draws the poison from an ally.`);
     } else if (effect.type === 'buff' && (effect.statusId === 'bless' || effect.statusId === 'sanctuary' || effect.statusId === 'resist')) {
       const status = effect.statusId;
@@ -835,6 +1030,8 @@ function applyCast(
             },
       );
       combatLog(state, `${caster.name} casts ${spell.name}.`);
+      for (const ally of livingParty(state.party)) noteImpact(state, ally.id, 'party', 0, status.toUpperCase());
+      noteActor(state, caster.id, null, 'the company');
       setBanner(state, `${caster.name} casts ${spell.name}.`);
     } else if (effect.type === 'buff' && effect.statusId === 'ward') {
       const tid = spell.targetType === 'self' ? caster.id : (targetId ?? caster.id);
@@ -847,6 +1044,8 @@ function applyCast(
           : c,
       );
       combatLog(state, `${caster.name} casts ${spell.name} on ${findMember(state.party, tid)?.name ?? 'an ally'}. Defense rises.`);
+      noteImpact(state, tid, 'party', 0, 'WARD');
+      noteActor(state, caster.id, tid, findMember(state.party, tid)?.name ?? 'an ally');
       setBanner(state, `${caster.name} wards ${findMember(state.party, tid)?.name ?? 'an ally'}.`);
     } else if (effect.type === 'regen') {
       const tid = targetId ?? caster.id;
@@ -859,7 +1058,9 @@ function applyCast(
           : c,
       );
       combatLog(state, `${caster.name} sets living growth on ${findMember(state.party, tid)?.name ?? 'an ally'}.`);
-      setBanner(state, `${caster.name} casts ${spell.name}.`);
+      noteImpact(state, tid, 'party', 0, 'REGEN');
+      noteActor(state, caster.id, tid, findMember(state.party, tid)?.name ?? 'an ally');
+      setBanner(state, `${caster.name} sets living growth on ${findMember(state.party, tid)?.name ?? 'an ally'}.`);
     } else if (effect.type === 'resist') {
       state.party = mapParty(state.party, (c) =>
         c.dead
@@ -870,6 +1071,8 @@ function applyCast(
             },
       );
       combatLog(state, `${caster.name} wards the company against venom.`);
+      for (const ally of livingParty(state.party)) noteImpact(state, ally.id, 'party', 0, 'RESIST');
+      noteActor(state, caster.id, null, 'the company');
       setBanner(state, `${caster.name} wards the company against venom.`);
     } else if ((effect.type === 'slow' || effect.type === 'sleep' || effect.type === 'hold' || effect.type === 'fear' || effect.type === 'hex' || effect.type === 'poison') && (targetId || spell.targetType === 'enemyGroup')) {
       const status = effect.type === 'slow' ? 'slow' : effect.type;
@@ -878,6 +1081,7 @@ function applyCast(
     } else if (effect.type === 'swapSlots' && slotA !== undefined && slotB !== undefined) {
       state.party = swapSlots(state.party, slotA, slotB);
       combatLog(state, `${caster.name} shifts slots ${slotA + 1} and ${slotB + 1}.`);
+      noteActor(state, caster.id, null, null);
       setBanner(state, `${caster.name} shifts two companions.`);
     }
   }
@@ -923,8 +1127,15 @@ function applyItem(state: GameState, actor: Character, instanceId: string, targe
     state,
     `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name}${tmpl.healAmount ? ` and restores ${hpAfter - hpBefore}` : ''}.`,
   );
-  setBanner(state, `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name}.`);
   if (tmpl.healAmount && healed) noteImpact(state, healed.id, 'party', hpAfter - hpBefore, `+${hpAfter - hpBefore}`);
+  else if (tmpl.curePoison && healed) noteImpact(state, healed.id, 'party', 0, 'CURED');
+  noteActor(state, actor.id, tid, healed?.name ?? actor.name);
+  setBanner(
+    state,
+    tmpl.healAmount
+      ? `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name} and restores ${hpAfter - hpBefore}.`
+      : `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name}.`,
+  );
 }
 
 function applyDefend(state: GameState, actor: Character): void {
@@ -934,6 +1145,8 @@ function applyDefend(state: GameState, actor: Character): void {
       : c,
   );
   combatLog(state, `${actor.name} braces behind a guard.`);
+  noteImpact(state, actor.id, 'party', 0, 'GUARD');
+  noteActor(state, actor.id, actor.id, actor.name);
   setBanner(state, `${actor.name} braces behind a guard.`);
 }
 
@@ -1015,6 +1228,8 @@ export function combatFlee(state: GameState): ActionResult {
     return { state: next, events };
   }
   combatLog(next, 'The retreat fails! The round must still be fought.');
-  next.combat.banner = 'The retreat fails!';
+  const fleer = requirePlayerTurn(next);
+  noteActor(next, fleer?.id ?? next.combat.waitingActorId, null, null);
+  setBanner(next, 'The retreat fails!');
   return { state: next, events };
 }

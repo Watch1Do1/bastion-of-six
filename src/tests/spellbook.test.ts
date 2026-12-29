@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { SPELL_ROLE_ORDER, SPELLS, playableSpells } from '../data/spells';
+import { SPELL_BOOK_TABS, SPELL_ROLE_ORDER, SPELLS, playableSpells } from '../data/spells';
 import { applyAction } from '../rules/reducer';
 import { createNewGame } from '../rules/newGame';
 import { createCharacter } from '../rules/character';
@@ -45,6 +45,9 @@ describe('spell book roles and quick slots', () => {
       expect(SPELL_ROLE_ORDER).toContain(spell.role);
     }
     expect(playableSpells().every((spell) => SPELL_ROLE_ORDER.includes(spell.role as (typeof SPELL_ROLE_ORDER)[number]))).toBe(true);
+    expect(SPELL_BOOK_TABS.map((tab) => tab.id)).toEqual(['Attack', 'Control', 'Restore', 'Guard', 'Explore']);
+    const grouped = SPELL_BOOK_TABS.flatMap((tab) => [...tab.roles]);
+    expect([...grouped].sort()).toEqual([...SPELL_ROLE_ORDER].sort());
   });
 
   it('lets quick slots change in the dungeon and refuses the same change in combat', () => {

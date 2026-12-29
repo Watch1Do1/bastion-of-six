@@ -27,7 +27,9 @@ export type Screen =
 export type MercRole = 'guardian' | 'striker' | 'mender' | 'scout';
 export type MercStance = 'aggressive' | 'balanced' | 'cautious';
 export type ControllerKind = 'player' | 'ai';
-export type PlaybackSpeed = 'normal' | 'fast';
+export type PlaybackSpeed = 'normal' | 'fast' | 'step';
+export type FightSpace = 'hallway' | 'room';
+export type SurpriseSide = 'party' | 'enemy' | null;
 export type TownBuilding = 'square' | 'inn' | 'temple' | 'store' | 'training' | 'tavern';
 export type CapMode = 'soft' | 'hard' | 'uncapped';
 export type WeaponReach = 'frontOnly' | 'frontOrPolearm' | 'ranged';
@@ -163,6 +165,12 @@ export interface Character {
   attributes: Attributes;
   hp: number;
   maxHp: number;
+  /** Level-1 hit points before gear: class or discipline base plus CON. */
+  hpBase?: number;
+  /** Stored gains for each level after the first. */
+  levelHpGains?: number[];
+  /** Last level-up roll, kept so the Mentors' Hall can show it. */
+  lastHpRoll?: string;
   mp: number;
   maxMp: number;
   /** Linear 1–6 adjacency aura. Unlocks around Lv 16. */
@@ -207,6 +215,8 @@ export interface EnemyInstance {
   category: MonsterCategory;
   special: MonsterSpecial;
   statuses: StatusEffect[];
+  /** Spawn order. In a hallway only the first few living foes can melee. */
+  rank: number;
 }
 
 export interface CombatantRef {
@@ -289,6 +299,27 @@ export interface CombatState {
   detailLog: string[];
   lastActorId: string | null;
   lastTargetId: string | null;
+  /** Hallway or room for this fight, taken from the tile where it started. */
+  space: FightSpace;
+  surprise: SurpriseSide;
+  /** Lines logged since the hero last finished a turn. */
+  sinceHeroTurn: string[];
+  /** Snapshot shown before the hero acts. */
+  recap: string[];
+  /** Result text of the latest resolved action, kept after the turn banner changes. */
+  lastResultText: string;
+  lastTargetName: string | null;
+  /** Resolved actions waiting to be shown, so a hit and a later poison tick can play separately. */
+  playbackQueue: CombatPlaybackEvent[];
+}
+
+export interface CombatPlaybackEvent {
+  actorId: string | null;
+  actorName: string;
+  targetId: string | null;
+  targetName: string | null;
+  text: string;
+  impactSeq: number;
 }
 
 export interface PendingTransition {

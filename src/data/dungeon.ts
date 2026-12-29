@@ -123,6 +123,72 @@ export const FIXED_ENCOUNTERS: FixedEncounter[] = [
 
 export const BOSS_TILE = { floor: 2, x: 8, y: 13, monsters: ['boss_warden', 'skeleton'] };
 
+/**
+ * Hallway or room for each walkable tile. A tile is a room when at least five
+ * of its eight neighbors are open; narrower passages are hallways.
+ */
+export const SPACE_MAPS: string[][] = [
+  [
+    '################',
+    '#HRRRH##HRRRRH##',
+    '#RRRRRHHRRRRRR##',
+    '#RRRRR##RRRRRH##',
+    '#HRRRH###H######',
+    '##H######H######',
+    '##H####HRRRH####',
+    '#HRRH##RRRRR####',
+    '#RRRRHHRRRRRRRH#',
+    '#RRRR##RRRRRRRR#',
+    '#HRRH###H##RRRR#',
+    '###H####H##RRRR#',
+    '###H##HRRH#HRRH#',
+    '###HHHRRRH######',
+    '######HRH#######',
+    '################',
+  ],
+  [
+    '################',
+    '#HRRH##HRRRRRH##',
+    '#RRRRHHRRRRRRR##',
+    '#HRRH##RRRRRRR##',
+    '##H####HRRRRRH##',
+    '##H########H####',
+    '#HRRRH#####H####',
+    '#RRRRR##HRRRRH##',
+    '#RRRRRHHRRRRRR##',
+    '#RRRRR##RRRRRR##',
+    '#HRRRH##HRRRRH##',
+    '####R######R####',
+    '##HRRRRRRRRRRH##',
+    '##RRRRRRRRRRRR##',
+    '##HRRRRRRRRRRH##',
+    '################',
+  ],
+  [
+    '################',
+    '#HRRH#HRRH#HRRH#',
+    '#RRRRRRRRRRRRRR#',
+    '#HRRH#HRRH#RRRR#',
+    '##H########HRRH#',
+    '##H##########R##',
+    '#HRRRRH##HRRRRH#',
+    '#RRRRRR##RRRRRR#',
+    '#RRRRRRHHRRRRRR#',
+    '#HRRRRH##HRRRRH#',
+    '####R#######R###',
+    '####HRRRRRRRH###',
+    '####RRRRRRRR####',
+    '####RRRRRRRR####',
+    '####HRRRRRRH####',
+    '################',
+  ],
+];
+
+export function spaceAt(floor: number, x: number, y: number): 'hallway' | 'room' {
+  const mark = SPACE_MAPS[floor]?.[y]?.[x];
+  return mark === 'H' ? 'hallway' : 'room';
+}
+
 export function tileAt(floor: number, x: number, y: number): string {
   if (x < 0 || y < 0 || x >= 16 || y >= 16) return '#';
   return FLOOR_MAPS[floor][y][x];

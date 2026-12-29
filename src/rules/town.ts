@@ -7,7 +7,9 @@ import {
   TEMPLE_REVIVE_COST,
   menuItemById,
 } from '../data/town';
-import { xpToReach } from '../data/progression';
+import { classDef, disciplineDef, xpToReach } from '../data/progression';
+import { levelHpGain } from './resources';
+import { rollDie } from './rng';
 import { defaultQuickSlots, refreshDerived } from './character';
 import { spellDef } from '../data/spells';
 import { makeId } from './ids';
@@ -249,10 +251,20 @@ export function trainLevelUp(state: GameState, characterId: string): ActionResul
   const pick = stats[rng.cursor % stats.length];
   rng = { seed: rng.seed, cursor: rng.cursor + 1 };
   if (bumped.attributes[pick] < 18) bumped.attributes[pick] += 1;
+  const hpInfo =
+    bumped.race === 'elf' && bumped.disciplines[0] ? disciplineDef(bumped.disciplines[0]) : classDef(bumped.baseClass ?? 'fighter');
+  const die = rollDie(rng, hpInfo.hpDie);
+  rng = die.rng;
+  const rolled = levelHpGain(die.value, hpInfo.hpDie, bumped.attributes.con);
+  const conText = `${rolled.conMod >= 0 ? '+' : ''}${rolled.conMod} CON`;
+  const floorText = rolled.floored !== rolled.roll ? `, counted as ${rolled.floored}` : '';
+  bumped.levelHpGains = [...(character.levelHpGains ?? []), rolled.gain];
+  bumped.lastHpRoll = `Rolled ${rolled.roll} on d${hpInfo.hpDie}${floorText}, ${conText} = +${rolled.gain} HP`;
   writeRng(next, rng);
   const grown = refreshDerived(bumped);
   grown.hp = grown.maxHp;
   grown.mp = grown.maxMp;
+  grown.lastHpRoll = bumped.lastHpRoll;
   if (character.mercRole) {
     grown.controller = 'ai';
     grown.mercRole = character.mercRole;
@@ -272,8 +284,8 @@ export function trainLevelUp(state: GameState, characterId: string): ActionResul
   grown.combatQuickSlots = grown.combatQuickSlots.map((id, i) => id ?? defaults.combatQuickSlots[i]) as Character['combatQuickSlots'];
   grown.exploreQuickSlots = grown.exploreQuickSlots.map((id, i) => id ?? defaults.exploreQuickSlots[i]) as Character['exploreQuickSlots'];
   next.party = replaceMember(next.party, grown);
-  pushLog(next, `${grown.name} reaches level ${grown.level}.`);
-  return { state: next, events: [event('level_up', grown.name)] };
+  pushLog(next, `${grown.name} reaches level ${grown.level}. ${grown.lastHpRoll}.`);
+  return { state: next, events: [event('level_up', grown.lastHpRoll ?? grown.name)] };
 }
 
 export function tavernMeal(state: GameState, mealId: string): ActionResult {

@@ -48,6 +48,18 @@ export function canMeleeFromSlot(character: Character, slotIndex: number): boole
   return false;
 }
 
+/** Hallways limit melee to the front three. Rooms let every slot strike. Ranged weapons work from any slot. */
+export function canStrikeFromSlot(character: Character, slotIndex: number, space: 'hallway' | 'room'): boolean {
+  if (weaponReach(character) === 'ranged') return true;
+  if (space === 'room') return true;
+  return FRONT_SLOTS.includes(slotIndex);
+}
+
+export function strikeBlockReason(character: Character, slotIndex: number, space: 'hallway' | 'room'): string | null {
+  if (canStrikeFromSlot(character, slotIndex, space)) return null;
+  return `${character.name} is in the back rank. In a hallway only the front three can strike in melee. Use a ranged weapon, a spell, an item, or Defend.`;
+}
+
 export function livingParty(party: PartySlots): Character[] {
   return partyMembers(party).filter((c) => !c.dead && c.hp > 0);
 }
