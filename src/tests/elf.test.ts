@@ -61,21 +61,17 @@ describe('paced combat', () => {
     state = beginCombat(state, ['rat'], 'wander', 'test_rat').state;
     expect(state.combat?.log.some((line) => line.startsWith('Turn order:'))).toBe(true);
     let guard = 0;
-    while (state.screen === 'combat' && !state.combat?.result && guard < 40) {
+    let sawRoll = false;
+    while (state.screen === 'combat' && !state.combat?.result && guard < 50) {
       guard += 1;
-      const turn = state.combat!.queue[state.combat!.turnIndex];
-      if (turn.side === 'party') {
-        const living = state.combat!.enemies.find((e) => e.hp > 0);
-        state = applyAction(state, { type: 'COMBAT_ATTACK', targetId: living!.id }).state;
-        if (state.combat && !state.combat.result) {
-          expect(state.combat.log.some((line) => line.includes('d20') || line.includes('Natural'))).toBe(true);
-        }
-      } else {
-        const before = state.combat!.turnIndex;
-        state = applyAction(state, { type: 'COMBAT_ADVANCE_ENEMY' }).state;
-        if (state.combat && !state.combat.result) expect(state.combat.turnIndex).not.toBe(before);
+      if (state.combat!.phase === 'command') {
+        state = applyAction(state, { type: 'COMBAT_RESOLVE_ROUND' }).state;
+        continue;
       }
+      state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
+      if (state.combat?.log.some((line) => line.includes('d20') || line.includes('Natural'))) sawRoll = true;
     }
+    expect(sawRoll).toBe(true);
     expect(state.combat?.result?.kind === 'victory' || state.combat?.result?.kind === 'defeat').toBe(true);
     if (state.combat?.result?.kind === 'victory') {
       expect(state.combat.result.gold).toBeGreaterThan(0);

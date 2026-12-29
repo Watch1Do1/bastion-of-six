@@ -1,3 +1,4 @@
+import { defaultQuickSlots } from './character';
 import { normalizeParty } from './party';
 import { SAVE_KEY, type Character, type GameState } from './types';
 
@@ -19,12 +20,19 @@ export function deserializeState(raw: string): GameState {
       attrs.faith = attrs.pie;
       delete attrs.pie;
     }
+    if (!member.combatQuickSlots || !member.exploreQuickSlots) {
+      const defaults = defaultQuickSlots(member.knownSpellIds ?? []);
+      member.combatQuickSlots = member.combatQuickSlots ?? defaults.combatQuickSlots;
+      member.exploreQuickSlots = member.exploreQuickSlots ?? defaults.exploreQuickSlots;
+    }
     return member;
   }) as GameState['party'];
   if (parsed.tavernGuestId === undefined) parsed.tavernGuestId = null;
   if (parsed.lastCombatResult === undefined) parsed.lastCombatResult = null;
   if (parsed.chest === undefined) parsed.chest = null;
   if (parsed.loot === undefined) parsed.loot = null;
+  if (parsed.pendingTransition === undefined) parsed.pendingTransition = null;
+  if (parsed.combatCommandMode !== 'onYourTurn') parsed.combatCommandMode = 'planAhead';
   if (parsed.pendingBossVictory === undefined) parsed.pendingBossVictory = false;
   if (parsed.lastCombatResult && parsed.lastCombatResult.coffer === undefined) {
     parsed.lastCombatResult.coffer = false;
@@ -34,6 +42,11 @@ export function deserializeState(raw: string): GameState {
     parsed.combat.impacts = parsed.combat.impacts ?? [];
     parsed.combat.impactSeq = parsed.combat.impactSeq ?? 0;
     parsed.combat.result = parsed.combat.result ?? null;
+    parsed.combat.phase = parsed.combat.phase ?? 'command';
+    parsed.combat.commands = parsed.combat.commands ?? {};
+    parsed.combat.banner = parsed.combat.banner ?? '';
+    parsed.combat.commandMode = parsed.combat.commandMode ?? parsed.combatCommandMode ?? 'planAhead';
+    parsed.combat.actedThisRound = parsed.combat.actedThisRound ?? [];
   }
   return parsed;
 }

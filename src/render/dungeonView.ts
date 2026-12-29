@@ -202,18 +202,11 @@ export function drawDungeonView(
     }
 
     const tile = tileAt(run.floorIndex, cellX, cellY);
-    if (tile === '>' || tile === '<') {
-      ctx.fillStyle = shade(d, light, [196, 164, 72]);
-      const sw = (far.r - far.l) * 0.42;
-      ctx.fillRect(cx - sw / 2, far.b - 16 * far.scale * 2, sw, 10);
-      ctx.fillStyle = '#2a2010';
-      ctx.font = `${Math.max(11, 16 * far.scale * 2)}px Cinzel, serif`;
-      ctx.textAlign = 'center';
-      ctx.fillText(tile === '>' ? 'STAIRS DOWN' : 'STAIRS UP', cx, far.b - 20);
+    if (d > 0 && (tile === '>' || tile === '<')) {
+      drawStairs(ctx, tile === '>', cx, far, light, d);
     }
-    if (tile === 'X') {
-      ctx.fillStyle = '#e0c060';
-      ctx.fillRect(cx - 14, far.t + 12, 28, far.b - far.t - 28);
+    if (d > 0 && (tile === 'S' || tile === 'X')) {
+      drawExitDoor(ctx, cx, far, light, d);
     }
     const chest = CHESTS.find((c) => c.floor === run.floorIndex && c.x === cellX && c.y === cellY);
     const cacheVisible = chest && (!chest.hidden || run.revealedCaches.includes(chest.id) || run.detectUntilStep >= run.steps);
@@ -270,8 +263,23 @@ export function drawDungeonView(
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, w, h);
 
+  const standing = tileAt(run.floorIndex, run.x, run.y);
+  if (!state.combat && (standing === '>' || standing === '<' || standing === 'S' || standing === 'X')) {
+    drawStandingFeature(ctx, standing, w, h, run.floorIndex);
+  }
+
   if (state.combat) {
     drawEnemies(ctx, state, w, h, timeMs);
+    if (state.combat.banner) {
+      ctx.fillStyle = 'rgba(12, 10, 8, 0.82)';
+      ctx.fillRect(w * 0.12, 10, w * 0.76, 28);
+      ctx.strokeStyle = '#c9a227';
+      ctx.strokeRect(w * 0.12, 10, w * 0.76, 28);
+      ctx.fillStyle = '#ffe08a';
+      ctx.font = 'bold 15px Cinzel, serif';
+      ctx.textAlign = 'center';
+      ctx.fillText(state.combat.banner, w / 2, 30);
+    }
   }
 
   drawCompass(ctx, run.facing, w, feedback, age);
@@ -327,6 +335,106 @@ function drawCompass(
   ctx.fill();
 }
 
+function drawStandingFeature(
+  ctx: CanvasRenderingContext2D,
+  tile: string,
+  w: number,
+  h: number,
+  floorIndex: number,
+) {
+  const cx = w / 2;
+  if (tile === '>' || tile === '<') {
+    const down = tile === '>';
+    const width = Math.min(280, w * 0.34);
+    const left = cx - width / 2;
+    const steps = 6;
+    const stepH = 16;
+    const top = h * 0.58;
+    for (let i = 0; i < steps; i++) {
+      const inset = down ? i * 10 : (steps - 1 - i) * 10;
+      const y = top + i * stepH;
+      ctx.fillStyle = down ? '#8a6230' : '#c4b07a';
+      ctx.fillRect(left + inset, y, width - inset * 2, stepH - 2);
+      ctx.strokeStyle = '#2a2010';
+      ctx.strokeRect(left + inset, y, width - inset * 2, stepH - 2);
+    }
+    ctx.fillStyle = down ? '#ffe08a' : '#d8f0ff';
+    ctx.font = 'bold 20px Cinzel, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText(down ? 'STAIRS DOWN' : 'STAIRS UP', cx, top - 12);
+  } else if (floorIndex === 0) {
+    const dw = 120;
+    const dh = 150;
+    const x = cx - dw / 2;
+    const y = h * 0.52;
+    ctx.fillStyle = '#6a431c';
+    ctx.fillRect(x, y, dw, dh);
+    ctx.strokeStyle = '#e0c070';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(x, y, dw, dh);
+    ctx.fillStyle = 'rgba(255, 220, 140, 0.4)';
+    ctx.fillRect(x + 10, y + 10, dw - 20, 40);
+    ctx.fillStyle = '#ffe08a';
+    ctx.font = 'bold 16px Cinzel, serif';
+    ctx.textAlign = 'center';
+    ctx.fillText('EXIT TO HEARTHWATCH', cx, y - 10);
+  }
+}
+
+function drawStairs(
+  ctx: CanvasRenderingContext2D,
+  down: boolean,
+  cx: number,
+  far: { l: number; r: number; t: number; b: number; scale: number },
+  light: number,
+  d: number,
+) {
+  const width = Math.max(36, (far.r - far.l) * 0.46);
+  const left = cx - width / 2;
+  const steps = 5;
+  const stepH = Math.max(5, 9 * far.scale * 2);
+  const base = down ? far.b - 8 : far.b - 8 - steps * stepH;
+  for (let i = 0; i < steps; i++) {
+    const y = down ? far.b - 10 - i * stepH : base + i * stepH;
+    const inset = down ? i * 3 : (steps - 1 - i) * 3;
+    ctx.fillStyle = shade(d, light, down ? [92, 74, 42] : [168, 148, 92]);
+    ctx.fillRect(left + inset, y, width - inset * 2, stepH - 1);
+    ctx.strokeStyle = shade(d, light, [40, 32, 20]);
+    ctx.strokeRect(left + inset, y, width - inset * 2, stepH - 1);
+  }
+  ctx.fillStyle = down ? '#f0d080' : '#d8f0ff';
+  ctx.font = `${Math.max(11, 15 * far.scale * 2)}px Cinzel, serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText(down ? 'STAIRS DOWN' : 'STAIRS UP', cx, far.t + 18);
+}
+
+function drawExitDoor(
+  ctx: CanvasRenderingContext2D,
+  cx: number,
+  far: { l: number; r: number; t: number; b: number; scale: number },
+  light: number,
+  d: number,
+) {
+  const dw = Math.max(28, (far.r - far.l) * 0.28);
+  const dh = Math.max(40, (far.b - far.t) * 0.62);
+  const x = cx - dw / 2;
+  const y = far.b - dh - 6;
+  ctx.fillStyle = shade(d, light, [92, 64, 36]);
+  ctx.fillRect(x, y, dw, dh);
+  ctx.strokeStyle = '#e0c070';
+  ctx.lineWidth = 2;
+  ctx.strokeRect(x, y, dw, dh);
+  ctx.fillStyle = 'rgba(255, 220, 140, 0.35)';
+  ctx.fillRect(x + 4, y + 4, dw - 8, dh * 0.35);
+  ctx.fillStyle = '#ffe08a';
+  ctx.beginPath();
+  ctx.arc(x + dw - 8, y + dh * 0.55, 2.4, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.font = `${Math.max(11, 14 * far.scale * 2)}px Cinzel, serif`;
+  ctx.textAlign = 'center';
+  ctx.fillText('EXIT TO HEARTHWATCH', cx, y - 6);
+}
+
 function drawEnemies(
   ctx: CanvasRenderingContext2D,
   state: GameState,
@@ -336,12 +444,21 @@ function drawEnemies(
 ) {
   const enemies = state.combat?.enemies.filter((e) => e.hp > 0) ?? [];
   enemies.forEach((enemy, i) => {
-    const x = w * (0.32 + i * 0.18);
+    const impact = [...(state.combat?.impacts ?? [])].reverse().find((hit) => hit.targetId === enemy.id);
+    const fresh = !!(impact && state.combat && impact.seq === state.combat.impactSeq);
+    const shake = fresh ? Math.sin(timeMs / 28) * 7 : 0;
+    const x = w * (0.32 + i * 0.18) + shake;
     const y = h * 0.54 + Math.sin(timeMs / 300 + i) * 4;
     const scale = enemy.templateId === 'boss_warden' ? 1.4 : 1.1;
     ctx.save();
     ctx.translate(x, y);
     ctx.scale(scale, scale);
+    if (fresh) {
+      ctx.fillStyle = 'rgba(255, 210, 120, 0.28)';
+      ctx.beginPath();
+      ctx.ellipse(0, -8, 28, 40, 0, 0, Math.PI * 2);
+      ctx.fill();
+    }
     ctx.fillStyle = enemy.undead ? '#ddd6c4' : '#b45a38';
     ctx.beginPath();
     ctx.ellipse(0, -28, 16, 18, 0, 0, Math.PI * 2);
@@ -361,11 +478,13 @@ function drawEnemies(
     ctx.fillRect(x - 36, y + 58, 72, 9);
     ctx.fillStyle = '#c4453c';
     ctx.fillRect(x - 36, y + 58, 72 * pct, 9);
-    const impact = [...(state.combat?.impacts ?? [])].reverse().find((hit) => hit.targetId === enemy.id);
-    if (impact && state.combat && impact.seq >= state.combat.impactSeq - 1) {
-      ctx.fillStyle = impact.delta < 0 ? '#ffb0a0' : '#d0d0d0';
-      ctx.font = 'bold 22px Cinzel, serif';
-      ctx.fillText(impact.text, x, y - 62);
+    if (fresh && impact) {
+      ctx.fillStyle = impact.text.startsWith('MISS') ? '#f0f0f0' : impact.text.startsWith('CRIT') ? '#ffe08a' : '#ffd0c4';
+      ctx.font = 'bold 28px Cinzel, serif';
+      ctx.strokeStyle = '#1a1010';
+      ctx.lineWidth = 4;
+      ctx.strokeText(impact.text, x, y - 70);
+      ctx.fillText(impact.text, x, y - 70);
     }
   });
 }
@@ -391,14 +510,9 @@ export function drawAutomap(canvas: HTMLCanvasElement, run: DungeonRun): void {
       ctx.fillStyle = walk ? '#8a7350' : '#3a3024';
       ctx.fillRect(vx * cell, vy * cell, cell - 1, cell - 1);
       const tile = tileAt(run.floorIndex, x, y);
-      if (tile === '>' || tile === '<') {
-        ctx.fillStyle = '#e0c060';
-        ctx.fillRect(vx * cell + 4, vy * cell + 4, cell - 9, cell - 9);
-      }
-      if (tile === 'X') {
-        ctx.fillStyle = '#6ab0c9';
-        ctx.fillRect(vx * cell + 4, vy * cell + 4, cell - 9, cell - 9);
-      }
+      if (tile === '>') drawMapGlyph(ctx, vx * cell, vy * cell, cell, 'down');
+      if (tile === '<') drawMapGlyph(ctx, vx * cell, vy * cell, cell, 'up');
+      if (tile === 'S' || tile === 'X') drawMapGlyph(ctx, vx * cell, vy * cell, cell, 'exit');
       const secret = SECRET_DOORS.find((d) => d.floor === run.floorIndex && d.x === x && d.y === y);
       if (secret && run.detectUntilStep >= run.steps && !run.openedSecrets.includes(secret.id)) {
         ctx.strokeStyle = '#f0d080';
@@ -441,4 +555,38 @@ export function drawAutomap(canvas: HTMLCanvasElement, run: DungeonRun): void {
   ctx.fillStyle = '#ffe08a';
   ctx.font = 'bold 12px Cinzel, serif';
   ctx.fillText(['N', 'E', 'S', 'W'][run.facing], px + dir.dx * cell * 0.72, py + dir.dy * cell * 0.72 + 4);
+}
+
+function drawMapGlyph(
+  ctx: CanvasRenderingContext2D,
+  x: number,
+  y: number,
+  cell: number,
+  kind: 'down' | 'up' | 'exit',
+) {
+  const cx = x + cell / 2;
+  ctx.save();
+  if (kind === 'down') {
+    ctx.fillStyle = '#e0a040';
+    ctx.beginPath();
+    ctx.moveTo(cx, y + cell - 5);
+    ctx.lineTo(x + 5, y + 6);
+    ctx.lineTo(x + cell - 5, y + 6);
+    ctx.closePath();
+    ctx.fill();
+  } else if (kind === 'up') {
+    ctx.fillStyle = '#7ec8e0';
+    ctx.beginPath();
+    ctx.moveTo(cx, y + 5);
+    ctx.lineTo(x + 5, y + cell - 6);
+    ctx.lineTo(x + cell - 5, y + cell - 6);
+    ctx.closePath();
+    ctx.fill();
+  } else {
+    ctx.fillStyle = '#d8c070';
+    ctx.fillRect(x + 6, y + 5, cell - 12, cell - 10);
+    ctx.fillStyle = '#3a2a18';
+    ctx.fillRect(x + cell / 2 - 1, y + 8, 2, cell - 16);
+  }
+  ctx.restore();
 }

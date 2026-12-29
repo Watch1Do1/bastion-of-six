@@ -12,7 +12,8 @@ import { hasSave, loadFromLocalStorage, saveToLocalStorage } from '../rules/save
 import { characterAccuracy, characterDefense, slotOf } from '../rules/derived';
 import { campAmbushChance } from '../rules/resources';
 import { gearCompare } from '../rules/loot';
-import type { Character, CombatImpact, DisciplineId, GameAction, GameState, HumanClassId, ItemInstance, RaceId } from '../rules/types';
+import type { Character, CombatImpact, DisciplineId, GameAction, GameState, HumanClassId, ItemInstance, PartyCommand, RaceId } from '../rules/types';
+import { tileAt } from '../data/dungeon';
 import { drawAutomap, drawDungeonView, type ViewFeedback } from '../render/dungeonView';
 import tavernArt from '../assets/images/tavern_social_hub_1798498023821.jpg';
 import mapArt from '../assets/images/overworld_region_map_1798498023731.jpg';
@@ -27,6 +28,67 @@ import umbralArt from '../assets/images/disc_umbral_emblem.jpg';
 
 function dispatch(state: GameState, action: GameAction): GameState {
   return applyAction(state, action).state;
+}
+
+function livingCaster(state: GameState): Character | undefined {
+  const selected = findMember(state.party, state.selectedCharacterId);
+  if (selected && !selected.dead && selected.knownSpellIds.length > 0) return selected;
+  return partyMembers(state.party).find((c) => !c.dead && c.knownSpellIds.length > 0);
+}
+
+function castExploreQuick(state: GameState, act: (a: GameAction) => void, index: number) {
+  const caster = livingCaster(state);
+  const spellId = caster?.exploreQuickSlots[index];
+  if (!caster || !spellId) return;
+  const spell = SPELLS[spellId];
+  if (!spell) return;
+  if (spellId === 'mag_identify') {
+    const owner = partyMembers(state.party).find((c) => c.inventory.some((i) => !i.isIdentified));
+    const item = owner?.inventory.find((i) => !i.isIdentified);
+    if (owner && item) {
+      act({ type: 'IDENTIFY_ITEM', characterId: owner.id, instanceId: item.instanceId, method: 'spell', casterId: caster.id });
+    }
+    return;
+  }
+  act({
+    type: 'CAST_EXPLORE',
+    casterId: caster.id,
+    spellId,
+    targetId: state.selectedCharacterId ?? caster.id,
+    slotA: 0,
+    slotB: 3,
+  });
+}
+
+function assignCombatQuick(state: GameState, act: (a: GameAction) => void, index: number) {
+  const selected = findMember(state.party, state.selectedCharacterId);
+  const caster = selected && !selected.dead && selected.combatQuickSlots[index] ? selected : livingCaster(state);
+  const spellId = caster?.combatQuickSlots[index];
+  if (!caster || !spellId || !state.combat) return;
+  const spell = SPELLS[spellId];
+  const enemy = state.combat.enemies.find((e) => e.hp > 0);
+  act({
+    type: 'COMBAT_SET_COMMAND',
+    characterId: caster.id,
+    command: {
+      kind: 'cast',
+      spellId,
+      targetId: spell?.targetType === 'singleEnemy' ? enemy?.id : state.selectedCharacterId ?? caster.id,
+      slotA: 0,
+      slotB: 5,
+    },
+  });
+}
+
+function commandLabel(state: GameState, command: PartyCommand | undefined): string {
+  if (!command) return 'No order';
+  if (command.kind === 'defend') return 'Defend';
+  if (command.kind === 'attack') {
+    const foe = state.combat?.enemies.find((e) => e.id === command.targetId);
+    return `Attack ${foe?.name ?? 'foe'}`;
+  }
+  if (command.kind === 'cast') return `Cast ${SPELLS[command.spellId]?.name ?? command.spellId}`;
+  return 'Use item';
 }
 
 const CLASS_ART: Record<string, string> = {
@@ -86,6 +148,9 @@ export function App() {
   const [state, setState] = useState<GameState>(() => createTitleState(Date.now() % 100000, Date.now()));
   const [saveExists, setSaveExists] = useState(() => hasSave());
   const [feedback, setFeedback] = useState<ViewFeedback>(null);
+  const [sheetOpen, setSheetOpen] = useState(false);
+  const [bookOpen, setBookOpen] = useState(false);
+  const [optionsOpen, setOptionsOpen] = useState(false);
   const feedbackRef = useRef<ViewFeedback>(null);
   const prevRef = useRef(state);
   const viewRef = useRef<HTMLCanvasElement>(null);
@@ -95,7 +160,12 @@ export function App() {
   const act = (action: GameAction) => {
     setState((prev) => {
       const next = dispatch(prev, action);
-      if (action.type === 'INN_SAVE' || action.type === 'INN_REST' || action.type === 'RETURN_TO_TOWN') {
+      if (
+        action.type === 'INN_SAVE' ||
+        action.type === 'INN_REST' ||
+        action.type === 'RETURN_TO_TOWN' ||
+        (action.type === 'CONFIRM_TRANSITION' && next.screen === 'town')
+      ) {
         saveToLocalStorage(next);
         setSaveExists(true);
       }
@@ -105,20 +175,61 @@ export function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (state.screen !== 'dungeon') return;
-      const now = Date.now();
-      if (e.key === 'w' || e.key === 'ArrowUp') act({ type: 'MOVE', dir: 'forward', now });
-      if (e.key === 's' || e.key === 'ArrowDown') act({ type: 'MOVE', dir: 'back', now });
-      if (e.key === 'a' || e.key === 'ArrowLeft') act({ type: 'TURN', dir: 'left' });
-      if (e.key === 'd' || e.key === 'ArrowRight') act({ type: 'TURN', dir: 'right' });
-      if (e.key === 'q') act({ type: 'MOVE', dir: 'strafeLeft', now });
-      if (e.key === 'e') act({ type: 'MOVE', dir: 'strafeRight', now });
-      if (e.key === 'c') act({ type: 'START_CAMP' });
-      if (e.key === 'f') act({ type: 'SEARCH' });
+      const tag = (e.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'SELECT' || tag === 'TEXTAREA') return;
+      if (e.key === 'Escape') {
+        setSheetOpen(false);
+        setBookOpen(false);
+        setOptionsOpen(false);
+        if (state.pendingTransition) act({ type: 'CANCEL_TRANSITION' });
+        return;
+      }
+      if (e.key === 'p' || e.key === 'P') {
+        if (state.screen === 'town' || state.screen === 'dungeon' || state.screen === 'combat') {
+          setSheetOpen(true);
+        }
+        return;
+      }
+      if (e.key === 'b' || e.key === 'B') {
+        if (state.screen === 'town' || state.screen === 'dungeon' || state.screen === 'combat') {
+          setBookOpen(true);
+        }
+        return;
+      }
+      if (state.pendingTransition) {
+        if (e.key === 'y' || e.key === 'Y' || e.key === 'Enter') act({ type: 'CONFIRM_TRANSITION', now: Date.now() });
+        if (e.key === 'n' || e.key === 'N') act({ type: 'CANCEL_TRANSITION' });
+        return;
+      }
+      if (state.screen === 'dungeon' && !sheetOpen && !bookOpen) {
+        const now = Date.now();
+        if (e.key === 'w' || e.key === 'ArrowUp') act({ type: 'MOVE', dir: 'forward', now });
+        if (e.key === 's' || e.key === 'ArrowDown') act({ type: 'MOVE', dir: 'back', now });
+        if (e.key === 'a' || e.key === 'ArrowLeft') act({ type: 'TURN', dir: 'left' });
+        if (e.key === 'd' || e.key === 'ArrowRight') act({ type: 'TURN', dir: 'right' });
+        if (e.key === 'q') act({ type: 'MOVE', dir: 'strafeLeft', now });
+        if (e.key === 'e') act({ type: 'MOVE', dir: 'strafeRight', now });
+        if (e.key === 'c') act({ type: 'START_CAMP' });
+        if (e.key === 'f') act({ type: 'SEARCH' });
+        if (e.key === '1' || e.key === '2' || e.key === '3') {
+          castExploreQuick(state, act, Number(e.key) - 1);
+        }
+      }
+      if (state.screen === 'combat' && state.combat && !state.combat.result) {
+        if (e.key === 'Enter' && state.combat.commandMode === 'planAhead' && state.combat.phase === 'command') {
+          act({ type: 'COMBAT_RESOLVE_ROUND' });
+        }
+        if (e.key === 'Enter' && state.combat.commandMode === 'onYourTurn') {
+          act({ type: 'COMBAT_CONFIRM_TURN' });
+        }
+        if (e.key === '1' || e.key === '2' || e.key === '3') {
+          assignCombatQuick(state, act, Number(e.key) - 1);
+        }
+      }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [state.screen]);
+  }, [state, sheetOpen, bookOpen]);
 
   useEffect(() => {
     if (state.screen !== 'camp') return;
@@ -176,13 +287,29 @@ export function App() {
             <span className="gold">{state.gold} gp</span>
             <span className="muted">{CITY_NAME}</span>
             {state.lastSaveAt && <span className="muted">Saved</span>}
+            {(state.screen === 'town' || state.screen === 'dungeon' || state.screen === 'combat' || state.screen === 'camp') && (
+              <>
+                <button onClick={() => setSheetOpen(true)}>Party (P)</button>
+                <button onClick={() => setBookOpen(true)}>Spell Book (B)</button>
+                <button onClick={() => setOptionsOpen(true)}>Options</button>
+              </>
+            )}
           </div>
         </header>
       )}
       {state.screen === 'title' && (
         <Title
           saveExists={saveExists}
-          onNew={() => act({ type: 'NEW_GAME', seed: Date.now() % 1000000, now: Date.now() })}
+          commandMode={state.combatCommandMode}
+          onMode={(mode) => act({ type: 'SET_COMBAT_COMMAND_MODE', mode })}
+          onNew={() => {
+            const mode = state.combatCommandMode;
+            setState((prev) => {
+              let next = dispatch(prev, { type: 'NEW_GAME', seed: Date.now() % 1000000, now: Date.now() });
+              next = dispatch(next, { type: 'SET_COMBAT_COMMAND_MODE', mode });
+              return next;
+            });
+          }}
           onContinue={() => {
             const loaded = loadFromLocalStorage();
             if (loaded) setState(loaded);
@@ -190,10 +317,30 @@ export function App() {
         />
       )}
       {state.screen === 'create' && <CreateParty state={state} act={act} setState={setState} />}
-      {state.screen === 'town' && <Town state={state} act={act} />}
+      {state.screen === 'town' && <Town state={state} act={act} onOpenSheet={() => setSheetOpen(true)} />}
       {(state.screen === 'dungeon' || state.screen === 'combat' || state.screen === 'camp') && (
-        <DungeonHud state={state} act={act} viewRef={viewRef} mapRef={mapRef} />
+        <DungeonHud
+          state={state}
+          act={act}
+          viewRef={viewRef}
+          mapRef={mapRef}
+          onOpenSheet={() => setSheetOpen(true)}
+          onOpenBook={() => setBookOpen(true)}
+        />
       )}
+      {sheetOpen && (
+        <CharacterSheet
+          state={state}
+          act={act}
+          onClose={() => setSheetOpen(false)}
+          onOpenBook={() => {
+            setSheetOpen(false);
+            setBookOpen(true);
+          }}
+        />
+      )}
+      {bookOpen && <SpellBook state={state} act={act} onClose={() => setBookOpen(false)} />}
+      {optionsOpen && <OptionsPanel state={state} act={act} onClose={() => setOptionsOpen(false)} />}
       {state.screen === 'chest' && state.chest && <ChestScreen state={state} act={act} />}
       {state.screen === 'loot' && state.loot && <LootScreen state={state} act={act} />}
       {(state.screen === 'defeat' || state.screen === 'victory') && (
@@ -205,10 +352,14 @@ export function App() {
 
 function Title({
   saveExists,
+  commandMode,
+  onMode,
   onNew,
   onContinue,
 }: {
   saveExists: boolean;
+  commandMode: GameState['combatCommandMode'];
+  onMode: (mode: GameState['combatCommandMode']) => void;
   onNew: () => void;
   onContinue: () => void;
 }) {
@@ -226,7 +377,33 @@ function Title({
             Continue Saved Company
           </button>
         </div>
+        <CombatModePicker mode={commandMode} onMode={onMode} />
       </div>
+    </div>
+  );
+}
+
+function CombatModePicker({
+  mode,
+  onMode,
+}: {
+  mode: GameState['combatCommandMode'];
+  onMode: (mode: GameState['combatCommandMode']) => void;
+}) {
+  return (
+    <div className="mode-picker">
+      <p className="muted">Combat commands</p>
+      <button className={mode === 'planAhead' ? 'primary' : ''} onClick={() => onMode('planAhead')}>
+        Plan ahead
+      </button>
+      <button className={mode === 'onYourTurn' ? 'primary' : ''} onClick={() => onMode('onYourTurn')}>
+        On your turn
+      </button>
+      <p className="muted">
+        {mode === 'planAhead'
+          ? 'Choose every companion’s action, then watch the round resolve.'
+          : 'Each companion acts when their turn comes. Tentative orders stay editable until then.'}
+      </p>
     </div>
   );
 }
@@ -395,10 +572,14 @@ function PartyStrip({
   state,
   act,
   impacts = [],
+  onOpenSheet,
+  openOnClick = false,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
   impacts?: CombatImpact[];
+  onOpenSheet?: () => void;
+  openOnClick?: boolean;
 }) {
   return (
     <div className="party-strip">
@@ -417,8 +598,23 @@ function PartyStrip({
           <button
             key={c.id}
             className={`slot-card ${state.selectedCharacterId === c.id ? 'active' : ''} ${c.dead ? 'dead' : ''} ${impact ? 'struck' : ''}`}
-            onClick={() => act({ type: 'SELECT_CHARACTER', characterId: c.id })}
+            onClick={() => {
+              act({ type: 'SELECT_CHARACTER', characterId: c.id });
+              if (openOnClick) onOpenSheet?.();
+            }}
           >
+            {onOpenSheet && (
+              <span
+                className="sheet-link"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  act({ type: 'SELECT_CHARACTER', characterId: c.id });
+                  onOpenSheet();
+                }}
+              >
+                Sheet
+              </span>
+            )}
             {impact && <div className={`float-num ${impact.delta < 0 ? 'hurt' : impact.delta > 0 ? 'heal' : ''}`}>{impact.text}</div>}
             <div className="who">
               {i + 1}. {c.name}
@@ -449,7 +645,15 @@ function PartyStrip({
   );
 }
 
-function Town({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
+function Town({
+  state,
+  act,
+  onOpenSheet,
+}: {
+  state: GameState;
+  act: (a: GameAction) => void;
+  onOpenSheet: () => void;
+}) {
   const selected = findMember(state.party, state.selectedCharacterId) ?? partyMembers(state.party)[0];
   return (
     <div className="town-layout">
@@ -619,7 +823,8 @@ function Town({ state, act }: { state: GameState; act: (a: GameAction) => void }
       </section>
       <aside className="panel">
         <h3>Company</h3>
-        <PartyStrip state={state} act={act} />
+        <button className="primary" onClick={onOpenSheet}>Open Character Sheet</button>
+        <PartyStrip state={state} act={act} onOpenSheet={onOpenSheet} openOnClick />
         {selected && (
           <div style={{ marginTop: '0.8rem' }}>
             <h3>{selected.name}</h3>
@@ -651,34 +856,46 @@ function DungeonHud({
   act,
   viewRef,
   mapRef,
+  onOpenSheet,
+  onOpenBook,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
   viewRef: RefObject<HTMLCanvasElement | null>;
   mapRef: RefObject<HTMLCanvasElement | null>;
+  onOpenSheet: () => void;
+  onOpenBook: () => void;
 }) {
   const run = state.dungeon;
-  const actorId = state.combat?.queue[state.combat.turnIndex]?.side === 'party'
-    ? state.combat.queue[state.combat.turnIndex].id
-    : null;
-  const actor = findMember(state.party, actorId);
   const livingEnemies = state.combat?.enemies.filter((e) => e.hp > 0) ?? [];
   const [targetId, setTargetId] = useState<string | null>(null);
   const selectedTarget = targetId && livingEnemies.some((e) => e.id === targetId) ? targetId : livingEnemies[0]?.id;
   const casters = partyMembers(state.party).filter((c) => !c.dead && c.knownSpellIds.length > 0);
   const now = () => Date.now();
+  const planner = findMember(state.party, state.selectedCharacterId) ?? partyMembers(state.party).find((c) => !c.dead);
 
   const facingName = useMemo(() => ['North', 'East', 'South', 'West'][run?.facing ?? 0], [run?.facing]);
   const turnRef = state.combat?.queue[state.combat.turnIndex];
-  const enemyActing =
-    state.screen === 'combat' && !!state.combat && !state.combat.result && turnRef?.side === 'enemy';
-  const actingEnemy = enemyActing ? state.combat?.enemies.find((e) => e.id === turnRef?.id) : null;
+  const resolving =
+    state.screen === 'combat' && !!state.combat && !state.combat.result && state.combat.phase === 'resolve';
+  const actingEnemy = resolving && turnRef?.side === 'enemy'
+    ? state.combat?.enemies.find((e) => e.id === turnRef?.id)
+    : null;
+  const actingAlly = resolving && turnRef?.side === 'party' ? findMember(state.party, turnRef.id) : null;
+  const autoAdvance =
+    resolving && (turnRef?.side === 'enemy' || state.combat?.commandMode === 'planAhead');
+  const standingTile = run ? tileAt(run.floorIndex, run.x, run.y) : '';
+  const onTransition = !!run && (
+    (run.floorIndex === 0 && (standingTile === 'S' || standingTile === 'X')) ||
+    standingTile === '>' ||
+    standingTile === '<'
+  );
 
   useEffect(() => {
-    if (!enemyActing) return;
-    const id = window.setTimeout(() => act({ type: 'COMBAT_ADVANCE_ENEMY' }), 700);
+    if (!autoAdvance) return;
+    const id = window.setTimeout(() => act({ type: 'COMBAT_ADVANCE' }), 700);
     return () => window.clearTimeout(id);
-  }, [enemyActing, state.combat?.turnIndex, state.combat?.round, state.combat?.impactSeq]);
+  }, [autoAdvance, state.combat?.turnIndex, state.combat?.round, state.combat?.impactSeq, state.combat?.phase]);
 
   return (
     <div className="dungeon-layout">
@@ -714,9 +931,29 @@ function DungeonHud({
               <button onClick={() => act({ type: 'DISARM' })}>Disarm</button>
               <button onClick={() => act({ type: 'OPEN_CHEST' })}>Open Chest</button>
               <button onClick={() => act({ type: 'START_CAMP' })}>Camp</button>
+              {onTransition && !state.pendingTransition && (
+                <button className="primary" onClick={() => act({ type: 'REOPEN_TRANSITION' })}>
+                  Use stair
+                </button>
+              )}
+              <button onClick={onOpenSheet}>Party</button>
+              <button onClick={onOpenBook}>Spell Book</button>
             </div>
+            <ExploreQuickSlots state={state} act={act} />
             <ExploreMagic state={state} act={act} casters={casters} />
           </>
+        )}
+        {state.pendingTransition && (
+          <div className="transition-prompt panel">
+            <p>{state.pendingTransition.description}</p>
+            <h3>{state.pendingTransition.prompt}</h3>
+            <div className="row">
+              <button className="primary" onClick={() => act({ type: 'CONFIRM_TRANSITION', now: now() })}>
+                Yes
+              </button>
+              <button onClick={() => act({ type: 'CANCEL_TRANSITION' })}>No</button>
+            </div>
+          </div>
         )}
         {state.screen === 'camp' && state.camp && run && (
           <div className="panel">
@@ -763,116 +1000,531 @@ function DungeonHud({
                 </button>
               </div>
             ) : (
-              <>
-                <h3>
-                  Combat · Round {state.combat.round}
-                  {actor ? ` · ${actor.name}'s turn` : actingEnemy ? ` · ${actingEnemy.name} is acting` : ''}
-                </h3>
-                <div className="turn-order">
-                  {state.combat.queue.map((ref, i) => {
-                    const name =
-                      ref.side === 'party'
-                        ? (findMember(state.party, ref.id)?.name ?? 'Ally')
-                        : (state.combat?.enemies.find((e) => e.id === ref.id)?.name ?? 'Foe');
-                    const down =
-                      ref.side === 'party'
-                        ? !!findMember(state.party, ref.id)?.dead
-                        : (state.combat?.enemies.find((e) => e.id === ref.id)?.hp ?? 0) <= 0;
-                    return (
-                      <span key={`${ref.id}-${i}`} className={`turn-chip${i === state.combat!.turnIndex ? ' current' : ''}${down ? ' down' : ''}`}>
-                        {name}
-                      </span>
-                    );
-                  })}
-                </div>
-                <div className="enemy-picks">
-                  {livingEnemies.map((e) => (
-                    <button
-                      key={e.id}
-                      className={selectedTarget === e.id ? 'primary' : ''}
-                      onClick={() => setTargetId(e.id)}
-                    >
-                      {e.name} {e.hp}/{e.maxHp}
-                    </button>
-                  ))}
-                </div>
-                {actor && (
-                  <div className="combat-actions">
-                    <button
-                      className="primary"
-                      disabled={!selectedTarget}
-                      onClick={() => selectedTarget && act({ type: 'COMBAT_ATTACK', targetId: selectedTarget })}
-                    >
-                      Attack
-                    </button>
-                    <button onClick={() => act({ type: 'COMBAT_DEFEND' })}>Defend</button>
-                    <button onClick={() => act({ type: 'COMBAT_FLEE' })} disabled={!state.combat.canFlee}>
-                      Flee
-                    </button>
-                    {actor.knownSpellIds
-                      .filter((id) => SPELLS[id]?.allowInCombat)
-                      .map((id) => (
-                        <button
-                          key={id}
-                          disabled={actor.mp < (SPELLS[id]?.manaCost ?? 99)}
-                          onClick={() =>
-                            act({
-                              type: 'COMBAT_CAST',
-                              spellId: id,
-                              targetId:
-                                SPELLS[id].targetType === 'singleEnemy'
-                                  ? selectedTarget ?? undefined
-                                  : state.selectedCharacterId ?? actor.id,
-                              slotA: 0,
-                              slotB: 5,
-                            })
-                          }
-                        >
-                          {SPELLS[id].name} ({SPELLS[id].manaCost})
-                        </button>
-                      ))}
-                    {actor.inventory
-                      .filter((i) => itemTemplate(i.templateId).usableInCombat)
-                      .map((i) => (
-                        <button
-                          key={i.instanceId}
-                          onClick={() =>
-                            act({
-                              type: 'COMBAT_ITEM',
-                              instanceId: i.instanceId,
-                              targetId: state.selectedCharacterId ?? actor.id,
-                            })
-                          }
-                        >
-                          Use {itemTemplate(i.templateId).name}
-                        </button>
-                      ))}
-                  </div>
-                )}
-                {enemyActing && <p className="gold">Watching {actingEnemy?.name ?? 'the foe'} act…</p>}
-              </>
+              <CombatOrders
+                state={state}
+                act={act}
+                planner={planner}
+                selectedTarget={selectedTarget}
+                setTargetId={setTargetId}
+                livingEnemies={livingEnemies}
+                actingEnemy={actingEnemy}
+                actingAlly={actingAlly}
+                onOpenBook={onOpenBook}
+              />
             )}
-            <div className="log combat-log">
+          </div>
+        )}
+        <PartyStrip state={state} act={act} impacts={state.combat?.impacts ?? []} onOpenSheet={onOpenSheet} />
+      </section>
+      <aside className="panel dungeon-side">
+        {state.screen === 'combat' && state.combat ? (
+          <>
+            <h3>Play-by-play</h3>
+            <div className="log combat-log side-combat-log">
               <div className="muted">Newest first</div>
               {[...state.combat.log].reverse().map((line, i) => (
                 <div key={`${state.combat!.log.length - i}-${line}`}>{line}</div>
               ))}
             </div>
-          </div>
+          </>
+        ) : (
+          <>
+            <h3>Automap</h3>
+            <p className="gold map-caption">
+              Facing {facingName} · ({run?.x},{run?.y})
+            </p>
+            <div className="automap">
+              <canvas ref={mapRef} width={256} height={256} />
+            </div>
+            <ul className="map-legend">
+              <li><span className="glyph exit" /> Exit to Hearthwatch</li>
+              <li><span className="glyph down" /> Stairs down</li>
+              <li><span className="glyph up" /> Stairs up</li>
+            </ul>
+            <p className="muted map-help">Arrow shows facing. Map stays centered on the party. WASD move, Q/E strafe. 1–3 quick cast.</p>
+            <Log state={state} />
+          </>
         )}
-        <PartyStrip state={state} act={act} impacts={state.combat?.impacts ?? []} />
-      </section>
-      <aside className="panel dungeon-side">
-        <h3>Automap</h3>
-        <p className="gold map-caption">
-          Facing {facingName} · ({run?.x},{run?.y})
-        </p>
-        <div className="automap">
-          <canvas ref={mapRef} width={256} height={256} />
-        </div>
-        <p className="muted map-help">Arrow shows facing. Map stays centered on the party. WASD move, Q/E strafe.</p>
-        {state.screen !== 'combat' && <Log state={state} />}
       </aside>
+    </div>
+  );
+}
+
+function ExploreQuickSlots({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
+  const casters = partyMembers(state.party).filter((c) => !c.dead && c.exploreQuickSlots.some(Boolean));
+  if (casters.length === 0) return null;
+  return (
+    <div className="quick-slots panel">
+      {casters.map((caster) => (
+        <div className="row" key={caster.id}>
+          <span className="muted">{caster.name}</span>
+          {caster.exploreQuickSlots.map((spellId, i) => (
+            <button
+              key={`${caster.id}-${i}`}
+              disabled={!spellId || caster.mp < (SPELLS[spellId]?.manaCost ?? 99)}
+              onClick={() => {
+                if (!spellId) return;
+                act({ type: 'SELECT_CHARACTER', characterId: caster.id });
+                if (spellId === 'mag_identify') {
+                  const owner = partyMembers(state.party).find((c) => c.inventory.some((item) => !item.isIdentified));
+                  const item = owner?.inventory.find((entry) => !entry.isIdentified);
+                  if (owner && item) {
+                    act({
+                      type: 'IDENTIFY_ITEM',
+                      characterId: owner.id,
+                      instanceId: item.instanceId,
+                      method: 'spell',
+                      casterId: caster.id,
+                    });
+                  }
+                  return;
+                }
+                act({
+                  type: 'CAST_EXPLORE',
+                  casterId: caster.id,
+                  spellId,
+                  targetId: state.selectedCharacterId ?? caster.id,
+                  slotA: 0,
+                  slotB: 3,
+                });
+              }}
+            >
+              {i + 1}. {spellId ? SPELLS[spellId]?.name ?? spellId : '—'}
+            </button>
+          ))}
+        </div>
+      ))}
+      <p className="muted">Quick casts use the selected companion as the heal target. Keys 1–3 cast the selected caster’s slots.</p>
+    </div>
+  );
+}
+
+function CombatOrders({
+  state,
+  act,
+  planner,
+  selectedTarget,
+  setTargetId,
+  livingEnemies,
+  actingEnemy,
+  actingAlly,
+  onOpenBook,
+}: {
+  state: GameState;
+  act: (a: GameAction) => void;
+  planner: Character | undefined;
+  selectedTarget: string | undefined;
+  setTargetId: (id: string) => void;
+  livingEnemies: { id: string; name: string; hp: number; maxHp: number }[];
+  actingEnemy: { name: string } | null | undefined;
+  actingAlly: Character | null | undefined;
+  onOpenBook: () => void;
+}) {
+  const combat = state.combat!;
+  const planning = combat.commandMode === 'planAhead' && combat.phase === 'command';
+  const waitingTurn = combat.commandMode === 'onYourTurn' && !!actingAlly;
+  const canEdit =
+    !!planner &&
+    !planner.dead &&
+    (planning || (combat.commandMode === 'onYourTurn' && !combat.actedThisRound.includes(planner.id)));
+  const setCommand = (command: PartyCommand) => {
+    if (!planner) return;
+    act({ type: 'COMBAT_SET_COMMAND', characterId: planner.id, command });
+  };
+  return (
+    <>
+      <h3>
+        Combat · Round {combat.round}
+        {planning ? ' · Plan the round' : actingAlly ? ` · ${actingAlly.name}'s turn` : actingEnemy ? ` · ${actingEnemy.name} is acting` : ''}
+      </h3>
+      <p className="muted">
+        {combat.commandMode === 'planAhead' ? 'Plan-ahead: orders stay editable until the round resolves.' : 'On your turn: tentative orders stay editable until that companion acts.'}
+      </p>
+      <div className="turn-order">
+        {combat.queue.map((ref, i) => {
+          const name =
+            ref.side === 'party'
+              ? (findMember(state.party, ref.id)?.name ?? 'Ally')
+              : (combat.enemies.find((e) => e.id === ref.id)?.name ?? 'Foe');
+          const down =
+            ref.side === 'party'
+              ? !!findMember(state.party, ref.id)?.dead
+              : (combat.enemies.find((e) => e.id === ref.id)?.hp ?? 0) <= 0;
+          return (
+            <span key={`${ref.id}-${i}`} className={`turn-chip${i === combat.turnIndex && combat.phase === 'resolve' ? ' current' : ''}${down ? ' down' : ''}`}>
+              {name}
+            </span>
+          );
+        })}
+      </div>
+      <div className="command-list">
+        {partyMembers(state.party)
+          .filter((c) => !c.dead && c.hp > 0)
+          .map((member) => (
+            <button
+              key={member.id}
+              className={planner?.id === member.id ? 'primary' : ''}
+              onClick={() => act({ type: 'SELECT_CHARACTER', characterId: member.id })}
+            >
+              {member.name}: {commandLabel(state, combat.commands[member.id])}
+              {combat.actedThisRound.includes(member.id) ? ' · acted' : combat.commandMode === 'onYourTurn' ? ' · tentative' : ''}
+            </button>
+          ))}
+      </div>
+      <div className="enemy-picks">
+        {livingEnemies.map((e) => (
+          <button key={e.id} className={selectedTarget === e.id ? 'primary' : ''} onClick={() => setTargetId(e.id)}>
+            {e.name} {e.hp}/{e.maxHp}
+          </button>
+        ))}
+      </div>
+      <div className="row combat-commit">
+        {planning && (
+          <button className="primary" onClick={() => act({ type: 'COMBAT_RESOLVE_ROUND' })}>
+            Resolve Round
+          </button>
+        )}
+        {waitingTurn && (
+          <button className="primary" onClick={() => act({ type: 'COMBAT_CONFIRM_TURN' })}>
+            Confirm {actingAlly?.name}'s action
+          </button>
+        )}
+        <button onClick={() => act({ type: 'COMBAT_FLEE' })} disabled={!combat.canFlee || (!planning && !waitingTurn)}>
+          Flee
+        </button>
+      </div>
+      {canEdit && planner && (
+        <div className="combat-actions">
+          <button className="primary" disabled={!selectedTarget} onClick={() => selectedTarget && setCommand({ kind: 'attack', targetId: selectedTarget })}>
+            Attack
+          </button>
+          <button onClick={() => setCommand({ kind: 'defend' })}>Defend</button>
+          {planner.combatQuickSlots.map((spellId, i) => (
+            <button
+              key={`quick-${i}`}
+              disabled={!spellId || planner.mp < (SPELLS[spellId ?? '']?.manaCost ?? 99)}
+              onClick={() =>
+                spellId &&
+                setCommand({
+                  kind: 'cast',
+                  spellId,
+                  targetId: SPELLS[spellId]?.targetType === 'singleEnemy' ? selectedTarget : state.selectedCharacterId ?? planner.id,
+                  slotA: 0,
+                  slotB: 5,
+                })
+              }
+            >
+              {i + 1}. {spellId ? SPELLS[spellId]?.name ?? spellId : '—'}
+            </button>
+          ))}
+          {planner.knownSpellIds
+            .filter((id) => SPELLS[id]?.allowInCombat)
+            .map((id) => (
+              <button
+                key={id}
+                disabled={planner.mp < (SPELLS[id]?.manaCost ?? 99)}
+                onClick={() =>
+                  setCommand({
+                    kind: 'cast',
+                    spellId: id,
+                    targetId: SPELLS[id].targetType === 'singleEnemy' ? selectedTarget : state.selectedCharacterId ?? planner.id,
+                    slotA: 0,
+                    slotB: 5,
+                  })
+                }
+              >
+                {SPELLS[id].name} ({SPELLS[id].manaCost})
+              </button>
+            ))}
+          {planner.inventory
+            .filter((i) => itemTemplate(i.templateId).usableInCombat)
+            .map((i) => (
+              <button
+                key={i.instanceId}
+                onClick={() => setCommand({ kind: 'item', instanceId: i.instanceId, targetId: state.selectedCharacterId ?? planner.id })}
+              >
+                Use {itemTemplate(i.templateId).name}
+              </button>
+            ))}
+          <button onClick={onOpenBook}>Spell Book</button>
+        </div>
+      )}
+      {actingEnemy && combat.commandMode === 'onYourTurn' && (
+        <p className="gold">Watching {actingEnemy.name} act… Tentative orders can still be changed.</p>
+      )}
+      {combat.phase === 'resolve' && combat.commandMode === 'planAhead' && (
+        <p className="gold">Resolving in initiative order…</p>
+      )}
+    </>
+  );
+}
+
+function OptionsPanel({
+  state,
+  act,
+  onClose,
+}: {
+  state: GameState;
+  act: (a: GameAction) => void;
+  onClose: () => void;
+}) {
+  return (
+    <div className="overlay">
+      <div className="overlay-card panel">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h2>Options</h2>
+          <button onClick={onClose}>Close</button>
+        </div>
+        <CombatModePicker mode={state.combatCommandMode} onMode={(mode) => act({ type: 'SET_COMBAT_COMMAND_MODE', mode })} />
+        <p className="muted">The next fight uses this setting. A fight already underway keeps the mode it started with.</p>
+      </div>
+    </div>
+  );
+}
+
+function SpellBook({
+  state,
+  act,
+  onClose,
+}: {
+  state: GameState;
+  act: (a: GameAction) => void;
+  onClose: () => void;
+}) {
+  const casters = partyMembers(state.party).filter((c) => c.knownSpellIds.length > 0);
+  const [casterId, setCasterId] = useState(state.selectedCharacterId && casters.some((c) => c.id === state.selectedCharacterId) ? state.selectedCharacterId : casters[0]?.id ?? '');
+  const caster = casters.find((c) => c.id === casterId) ?? casters[0];
+  const usage = (id: string) => {
+    const spell = SPELLS[id];
+    if (!spell) return '—';
+    if (spell.allowInCombat && spell.allowInExploration) return 'Combat and exploration';
+    if (spell.allowInCombat) return 'Combat';
+    return 'Exploration';
+  };
+  return (
+    <div className="overlay">
+      <div className="overlay-card panel spell-book">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h2>Spell Book</h2>
+          <button onClick={onClose}>Close</button>
+        </div>
+        {casters.length === 0 && <p>No caster stands with the company.</p>}
+        {caster && (
+          <>
+            <label>
+              Caster
+              <select value={caster.id} onChange={(e) => setCasterId(e.target.value)}>
+                {casters.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            <p className="muted">Assign three combat slots and three exploration slots. Keys 1–3 use them.</p>
+            <div className="slot-assign">
+              {(['combat', 'explore'] as const).map((mode) => (
+                <div key={mode}>
+                  <h3>{mode === 'combat' ? 'Combat slots' : 'Exploration slots'}</h3>
+                  {(mode === 'combat' ? caster.combatQuickSlots : caster.exploreQuickSlots).map((spellId, i) => (
+                    <label key={`${mode}-${i}`}>
+                      Slot {i + 1}
+                      <select
+                        value={spellId ?? ''}
+                        onChange={(e) =>
+                          act({
+                            type: 'SET_QUICK_SLOT',
+                            characterId: caster.id,
+                            mode,
+                            index: i as 0 | 1 | 2,
+                            spellId: e.target.value || null,
+                          })
+                        }
+                      >
+                        <option value="">Empty</option>
+                        {caster.knownSpellIds
+                          .filter((id) => (mode === 'combat' ? SPELLS[id]?.allowInCombat : SPELLS[id]?.allowInExploration))
+                          .map((id) => (
+                            <option key={id} value={id}>
+                              {SPELLS[id]?.name ?? id}
+                            </option>
+                          ))}
+                      </select>
+                    </label>
+                  ))}
+                </div>
+              ))}
+            </div>
+            <table className="spell-table">
+              <thead>
+                <tr>
+                  <th>Spell</th>
+                  <th>Mana</th>
+                  <th>Target</th>
+                  <th>Use</th>
+                  <th>Effect</th>
+                </tr>
+              </thead>
+              <tbody>
+                {caster.knownSpellIds.map((id) => {
+                  const spell = SPELLS[id];
+                  return (
+                    <tr key={id}>
+                      <td>{spell?.name ?? id}</td>
+                      <td>{spell?.manaCost ?? '—'}</td>
+                      <td>{spell?.targetType ?? '—'}</td>
+                      <td>{usage(id)}</td>
+                      <td>{spell?.description ?? ''}</td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+function CharacterSheet({
+  state,
+  act,
+  onClose,
+  onOpenBook,
+}: {
+  state: GameState;
+  act: (a: GameAction) => void;
+  onClose: () => void;
+  onOpenBook: () => void;
+}) {
+  const members = partyMembers(state.party);
+  const selected = findMember(state.party, state.selectedCharacterId) ?? members[0];
+  const [giveTo, setGiveTo] = useState(members.find((c) => c.id !== selected?.id)?.id ?? '');
+  if (!selected) return null;
+  const slot = slotOfMember(state.party, selected.id);
+  const nextXp = xpToReach(selected.level + 1);
+  const artKey = selected.race === 'elf' ? selected.disciplines[0] : selected.baseClass;
+  const canManage = state.screen === 'town' || state.screen === 'dungeon';
+  const equipped = (slotName: 'mainHand' | 'offHand' | 'armor') => {
+    const id = selected.equipment[slotName];
+    return selected.inventory.find((i) => i.instanceId === id);
+  };
+  return (
+    <div className="overlay">
+      <div className="overlay-card panel character-sheet">
+        <div className="row" style={{ justifyContent: 'space-between' }}>
+          <h2>Character Sheet</h2>
+          <span className="gold">{state.gold} gp</span>
+          <button onClick={onClose}>Close</button>
+        </div>
+        <div className="row">
+          {members.map((c) => (
+            <button key={c.id} className={c.id === selected.id ? 'primary' : ''} onClick={() => act({ type: 'SELECT_CHARACTER', characterId: c.id })}>
+              {c.name}
+            </button>
+          ))}
+        </div>
+        <div className="sheet-columns">
+          <div>
+        <div className="sheet-head">
+          {artKey && CLASS_ART[artKey] && <img src={CLASS_ART[artKey]} alt="" />}
+          <div>
+            <h3>{selected.name}</h3>
+            <p className="muted">{classLabel(selected)}</p>
+            <p>
+              Level {selected.level} · XP {selected.xp}/{nextXp} to next
+            </p>
+            <p>
+              HP {selected.hp}/{selected.maxHp} · MP {selected.mp}/{selected.maxMp}
+            </p>
+            <p>
+              Accuracy {Math.round(characterAccuracy(selected))} · Defense {characterDefense(selected, slot)}
+            </p>
+          </div>
+        </div>
+        <div className="stat-grid">
+          {Object.entries(selected.attributes).map(([k, v]) => (
+            <div key={k}>
+              <div className="muted">{k === 'faith' ? 'FAITH' : k.toUpperCase()}</div>
+              <strong>{v}</strong>
+            </div>
+          ))}
+        </div>
+        <h3>Equipped</h3>
+        {(['mainHand', 'offHand', 'armor'] as const).map((slotName) => {
+          const item = equipped(slotName);
+          return (
+            <div className="menu-item" key={slotName}>
+              <span>
+                {slotName}: {item ? itemDisplayName(item.templateId, item.isIdentified) : '—'}
+              </span>
+              {item && canManage && (
+                <button onClick={() => act({ type: 'UNEQUIP', characterId: selected.id, slot: slotName })}>Unequip</button>
+              )}
+            </div>
+          );
+        })}
+        <h3>Buffs and conditions</h3>
+        {selected.activeMealBuff && <p className="gold">Tavern aftertaste: {selected.activeMealBuff.name}</p>}
+        {selected.statuses.length === 0 && !selected.activeMealBuff && <p className="muted">None.</p>}
+        {selected.statuses.map((s) => (
+          <p key={s.id}>
+            {s.id} · {s.remaining} rounds
+          </p>
+        ))}
+        {selected.dead && <p className="gold">Fallen</p>}
+          </div>
+          <div>
+        <h3>Inventory</h3>
+        {selected.inventory.map((item) => (
+          <div className="menu-item" key={item.instanceId}>
+            <span className={rarityClass(item)}>
+              {itemDisplayName(item.templateId, item.isIdentified)} ×{item.quantity}
+            </span>
+            {canManage && (
+              <span className="row">
+                <button onClick={() => act({ type: 'EQUIP', characterId: selected.id, instanceId: item.instanceId })}>Equip</button>
+                {itemTemplate(item.templateId).usableInExploration && (
+                  <button
+                    onClick={() =>
+                      act({
+                        type: 'USE_ITEM',
+                        characterId: selected.id,
+                        instanceId: item.instanceId,
+                        targetId: selected.id,
+                      })
+                    }
+                  >
+                    Use
+                  </button>
+                )}
+                <select value={giveTo} onChange={(e) => setGiveTo(e.target.value)}>
+                  {members
+                    .filter((c) => c.id !== selected.id && !c.dead)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                </select>
+                <button
+                  disabled={!giveTo}
+                  onClick={() => act({ type: 'GIVE_ITEM', fromId: selected.id, toId: giveTo, instanceId: item.instanceId })}
+                >
+                  Give
+                </button>
+                <button onClick={() => act({ type: 'DROP_ITEM', characterId: selected.id, instanceId: item.instanceId })}>Drop</button>
+              </span>
+            )}
+          </div>
+        ))}
+        <h3>Spells</h3>
+        <p className="muted">{selected.knownSpellIds.map((id) => SPELLS[id]?.name ?? id).join(', ') || 'None'}</p>
+        {selected.knownSpellIds.length > 0 && <button onClick={onOpenBook}>Open Spell Book</button>}
+          </div>
+        </div>
+      </div>
     </div>
   );
 }

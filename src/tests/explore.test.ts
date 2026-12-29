@@ -42,7 +42,10 @@ describe('dungeon maps', () => {
     expect(FLOOR_MAPS[1].join('')).toContain('P');
     expect(FLOOR_MAPS[2].join('')).toContain('B');
     expect(FLOOR_MAPS[0].join('')).toContain('>');
-    expect(FLOOR_MAPS[0].join('')).toContain('X');
+    expect(FLOOR_MAPS[0].join('')).toContain('S');
+    expect(FLOOR_MAPS[1].join('')).toContain('<');
+    expect(FLOOR_MAPS[1].join('')).toContain('>');
+    expect(FLOOR_MAPS[2].join('')).toContain('<');
   });
 
   it('reveals the entrance neighborhood as soon as the company enters', () => {
@@ -98,6 +101,69 @@ describe('dungeon maps', () => {
     expect(state.dungeon?.y).toBe(beforeItem.y);
     state = applyAction(state, { type: 'MOVE', dir: 'forward', now: 1400 }).state;
     expect(state.dungeon?.x).toBe(beforeItem.x + 1);
+  });
+
+  it('asks before leaving a stair or the Hearthwatch exit, and never auto-changes floors', () => {
+    let state = partyState();
+    expect(state.pendingTransition).toBeNull();
+    state.dungeon!.x = 8;
+    state.dungeon!.y = 12;
+    state.dungeon!.facing = 2;
+    state = applyAction(state, { type: 'MOVE', dir: 'forward', now: 2000 }).state;
+    expect(state.dungeon?.floorIndex).toBe(0);
+    expect(state.pendingTransition?.kind).toBe('descend');
+    expect(state.pendingTransition?.prompt).toBe('Descend?');
+    state = applyAction(state, { type: 'CANCEL_TRANSITION' }).state;
+    expect(state.dungeon?.y).toBe(13);
+    expect(state.pendingTransition).toBeNull();
+    state = applyAction(state, { type: 'REOPEN_TRANSITION' }).state;
+    state = applyAction(state, { type: 'CONFIRM_TRANSITION', now: 2100 }).state;
+    expect(state.dungeon?.floorIndex).toBe(1);
+    expect(state.pendingTransition).toBeNull();
+    state.dungeon!.facing = 0;
+    state = applyAction(state, { type: 'MOVE', dir: 'forward', now: 2500 }).state;
+    expect(state.dungeon?.floorIndex).toBe(1);
+    state.dungeon!.x = 1;
+    state.dungeon!.y = 1;
+    state = applyAction(state, { type: 'REOPEN_TRANSITION' }).state;
+    expect(state.pendingTransition?.prompt).toBe('Ascend?');
+    state = applyAction(state, { type: 'CONFIRM_TRANSITION', now: 2600 }).state;
+    expect(state.dungeon?.floorIndex).toBe(0);
+    state.dungeon!.x = 1;
+    state.dungeon!.y = 2;
+    state.dungeon!.facing = 0;
+    state = applyAction(state, { type: 'MOVE', dir: 'forward', now: 3000 }).state;
+    expect(state.screen).toBe('dungeon');
+    expect(state.pendingTransition?.prompt).toBe('Return to Hearthwatch?');
+    state = applyAction(state, { type: 'CONFIRM_TRANSITION', now: 3100 }).state;
+    expect(state.screen).toBe('town');
+  });
+
+  it('can walk the stair round trip down to floor 3 and back', () => {
+    let state = partyState();
+    const go = (floor: number, x: number, y: number, facing: 0 | 1 | 2 | 3, now: number) => {
+      state.dungeon!.floorIndex = floor;
+      state.dungeon!.x = x;
+      state.dungeon!.y = y;
+      state.dungeon!.facing = facing;
+      state = applyAction(state, { type: 'MOVE', dir: 'forward', now }).state;
+      expect(state.pendingTransition).toBeTruthy();
+      state = applyAction(state, { type: 'CONFIRM_TRANSITION', now: now + 1 }).state;
+    };
+    go(0, 8, 12, 2, 4000);
+    expect(state.dungeon?.floorIndex).toBe(1);
+    go(1, 13, 12, 2, 4100);
+    expect(state.dungeon?.floorIndex).toBe(2);
+    state = applyAction(state, { type: 'REOPEN_TRANSITION' }).state;
+    expect(state.pendingTransition?.kind).toBe('ascend');
+    state = applyAction(state, { type: 'CONFIRM_TRANSITION', now: 4200 }).state;
+    expect(state.dungeon?.floorIndex).toBe(1);
+    state.dungeon!.x = 1;
+    state.dungeon!.y = 1;
+    state = applyAction(state, { type: 'REOPEN_TRANSITION' }).state;
+    expect(state.pendingTransition?.kind).toBe('ascend');
+    state = applyAction(state, { type: 'CONFIRM_TRANSITION', now: 4300 }).state;
+    expect(state.dungeon?.floorIndex).toBe(0);
   });
 });
 

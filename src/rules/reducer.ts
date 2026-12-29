@@ -2,9 +2,12 @@ import { createCharacter } from './character';
 import {
   breakCamp,
   campTick,
+  cancelTransition,
   castExplore,
+  confirmTransition,
   disarmTrap,
   moveParty,
+  reopenTransition,
   searchArea,
   startCamp,
   turnParty,
@@ -12,12 +15,17 @@ import {
 } from './explore';
 import {
   acknowledgeCombat,
+  combatAdvance,
   combatAdvanceEnemy,
   combatAttack,
   combatCast,
   combatDefend,
   combatFlee,
   combatItem,
+  combatConfirmTurn,
+  combatResolveRound,
+  combatSetCommand,
+  setCombatCommandMode,
 } from './combat';
 import { firstEmptySlot, mapParty, occupiedCount, partyMembers, setSlot, swapSlots } from './party';
 import { cloneState, event, pushLog } from './stateUtil';
@@ -28,6 +36,9 @@ import {
   innRest,
   returnToTown,
   storeBuy,
+  dropItem,
+  giveItem,
+  setQuickSlot,
   storeSell,
   tavernEnter,
   tavernLeave,
@@ -138,6 +149,12 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
       return enterDungeon(state);
     case 'MOVE':
       return moveParty(state, action.dir, action.now);
+    case 'CONFIRM_TRANSITION':
+      return confirmTransition(state, action.now);
+    case 'CANCEL_TRANSITION':
+      return cancelTransition(state);
+    case 'REOPEN_TRANSITION':
+      return reopenTransition(state);
     case 'TURN':
       return turnParty(state, action.dir);
     case 'SEARCH':
@@ -186,6 +203,22 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
       return combatFlee(state);
     case 'COMBAT_ADVANCE_ENEMY':
       return combatAdvanceEnemy(state);
+    case 'COMBAT_ADVANCE':
+      return combatAdvance(state);
+    case 'COMBAT_SET_COMMAND':
+      return combatSetCommand(state, action.characterId, action.command);
+    case 'COMBAT_RESOLVE_ROUND':
+      return combatResolveRound(state);
+    case 'COMBAT_CONFIRM_TURN':
+      return combatConfirmTurn(state);
+    case 'SET_COMBAT_COMMAND_MODE':
+      return setCombatCommandMode(state, action.mode);
+    case 'SET_QUICK_SLOT':
+      return setQuickSlot(state, action.characterId, action.mode, action.index, action.spellId);
+    case 'GIVE_ITEM':
+      return giveItem(state, action.fromId, action.toId, action.instanceId);
+    case 'DROP_ITEM':
+      return dropItem(state, action.characterId, action.instanceId);
     case 'ACK_COMBAT':
       return acknowledgeCombat(state);
     case 'RETURN_TO_TOWN':

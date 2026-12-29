@@ -24,6 +24,7 @@ import type {
   EnemyInstance,
   GameEvent,
   GameState,
+  PartyCommand,
 } from './types';
 import { FRONT_SLOTS } from './types';
 
@@ -52,6 +53,15 @@ function spawnEnemies(rng: RngState, templateIds: string[]): { rng: RngState; en
     });
   }
   return { rng: cursor, enemies };
+}
+
+export function defaultCommands(state: GameState): Record<string, PartyCommand> {
+  const target = state.combat?.enemies.find((e) => e.hp > 0)?.id;
+  const commands: Record<string, PartyCommand> = {};
+  for (const member of livingParty(state.party)) {
+    commands[member.id] = target ? { kind: 'attack', targetId: target } : { kind: 'defend' };
+  }
+  return commands;
 }
 
 export function beginCombat(
@@ -103,9 +113,19 @@ export function beginCombat(
     impacts: [],
     impactSeq: 0,
     result: null,
+    commandMode: next.combatCommandMode ?? 'planAhead',
+    phase: (next.combatCommandMode ?? 'planAhead') === 'planAhead' ? 'command' : 'resolve',
+    commands: {},
+    actedThisRound: [],
+    banner:
+      (next.combatCommandMode ?? 'planAhead') === 'planAhead'
+        ? 'Choose each companion’s action, then resolve the round.'
+        : 'Each companion acts on their turn. Tentative orders stay editable until then.',
   };
+  next.combat.commands = defaultCommands(next);
   next.screen = 'combat';
   next.camp = null;
+  next.pendingTransition = null;
   next.lastCombatResult = null;
   pushLog(next, next.combat.log[0]);
   events.push(event('combat_start', next.combat.log[0], { encounterId, source }));
@@ -131,6 +151,21 @@ function tickStatusesOnParty(character: Character): Character {
   return { ...character, statuses, hp, dead: hp <= 0 ? true : character.dead };
 }
 
+function openCommandPhase(state: GameState): void {
+  const combat = state.combat;
+  if (!combat) return;
+  combat.turnIndex = 0;
+  combat.commands = defaultCommands(state);
+  combat.actedThisRound = [];
+  if (combat.commandMode === 'planAhead') {
+    combat.phase = 'command';
+    combat.banner = `Round ${combat.round}. Choose commands, then resolve.`;
+  } else {
+    combat.phase = 'resolve';
+    combat.banner = `Round ${combat.round}. Act when each turn comes. Tentative orders stay editable.`;
+  }
+}
+
 function advanceTurn(state: GameState): void {
   const combat = state.combat;
   if (!combat) return;
@@ -147,12 +182,26 @@ function advanceTurn(state: GameState): void {
       return !!e && e.hp > 0;
     });
     state.party = mapParty(state.party, (c) => (c.dead ? c : tickStatusesOnParty(c)));
+    if (livingEnemies(combat).length > 0 && !partyWiped(state.party)) {
+      openCommandPhase(state);
+    }
   }
 }
 
 function combatLog(state: GameState, text: string): void {
   if (state.combat) state.combat.log = [...state.combat.log.slice(-80), text];
   pushLog(state, text);
+}
+
+function setBanner(state: GameState, text: string): void {
+  if (state.combat) state.combat.banner = text;
+}
+
+function hitFloat(outcome: string, dmg: number): string {
+  if (outcome === 'crit') return dmg > 0 ? `CRIT ${dmg}` : 'CRIT';
+  if (outcome === 'glance') return dmg > 0 ? `GLANCE ${dmg}` : 'GLANCE';
+  if (dmg <= 0) return 'MISS';
+  return `-${dmg}`;
 }
 
 function noteImpact(
@@ -204,6 +253,7 @@ function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
     fallenAllies: partyMembers(state.party).filter((c) => c.dead || c.hp <= 0).map((c) => c.name),
   };
   combat.result = result;
+  combat.banner = 'Victory.';
   state.lastCombatResult = result;
   prepareCombatSpoils(state);
   const spoils = state.combat?.result ?? result;
@@ -242,6 +292,7 @@ function finishDefeat(state: GameState, events: GameEvent[]): ActionResult {
   state.camp = null;
   if (combat) {
     combat.result = result;
+    combat.banner = 'The company falls.';
     combatLog(state, `Defeat. Fallen: ${result.fallenAllies.join(', ') || 'the whole company'}. No spoils.`);
     state.screen = 'combat';
   } else {
@@ -258,6 +309,7 @@ export function settleCombat(state: GameState, events: GameEvent[]): ActionResul
     guard += 1;
     if (livingEnemies(state.combat).length === 0) return finishVictory(state, events);
     if (partyWiped(state.party)) return finishDefeat(state, events);
+    if (state.combat.phase === 'command') return { state, events };
     const actor = currentActor(state.combat);
     if (!actor) {
       state.combat.turnIndex = 0;
@@ -269,6 +321,7 @@ export function settleCombat(state: GameState, events: GameEvent[]): ActionResul
         advanceTurn(state);
         continue;
       }
+      if (state.combat.commandMode === 'onYourTurn') refreshStaleTentative(state, c);
       return { state, events };
     }
     const enemy = state.combat.enemies.find((e) => e.id === actor.id);
@@ -285,14 +338,64 @@ export function settleCombat(state: GameState, events: GameEvent[]): ActionResul
   return { state, events };
 }
 
-export function combatAdvanceEnemy(state: GameState): ActionResult {
+export function combatSetCommand(state: GameState, characterId: string, command: PartyCommand): ActionResult {
+  const next = cloneState(state);
+  if (!next.combat || next.combat.result) return { state: next, events: [] };
+  const member = findMember(next.party, characterId);
+  if (!member || member.dead || member.hp <= 0) return { state: next, events: [] };
+  if (next.combat.commandMode === 'planAhead') {
+    if (next.combat.phase !== 'command') return { state: next, events: [] };
+  } else {
+    if (next.combat.actedThisRound.includes(characterId)) return { state: next, events: [] };
+  }
+  next.combat.commands = { ...next.combat.commands, [characterId]: command };
+  next.selectedCharacterId = characterId;
+  return { state: next, events: [event('combat_command', command.kind)] };
+}
+
+export function combatResolveRound(state: GameState): ActionResult {
+  const next = cloneState(state);
+  const events: GameEvent[] = [];
+  if (!next.combat || next.combat.result || next.combat.phase !== 'command' || next.combat.commandMode !== 'planAhead') {
+    return { state: next, events };
+  }
+  for (const member of livingParty(next.party)) {
+    if (!next.combat.commands[member.id]) {
+      next.combat.commands[member.id] = defaultCommands(next)[member.id];
+    }
+  }
+  next.combat.phase = 'resolve';
+  next.combat.turnIndex = 0;
+  next.combat.banner = 'The round begins.';
+  combatLog(next, `Round ${next.combat.round} resolves.`);
+  return settleCombat(next, events);
+}
+
+export function combatAdvance(state: GameState): ActionResult {
   const next = cloneState(state);
   const events: GameEvent[] = [];
   if (!next.combat || next.combat.result || next.screen !== 'combat') return { state: next, events };
+  if (next.combat.phase !== 'resolve') return { state: next, events };
   const settled = settleCombat(next, events);
   if (!settled.state.combat || settled.state.combat.result) return settled;
+  if (settled.state.combat.phase !== 'resolve') return settled;
   const actor = currentActor(settled.state.combat);
-  if (!actor || actor.side !== 'enemy') return settled;
+  if (!actor) return settled;
+  if (actor.side === 'party') {
+    const member = findMember(settled.state.party, actor.id);
+    if (!member || member.dead || member.hp <= 0) {
+      advanceTurn(settled.state);
+      return settleCombat(settled.state, events);
+    }
+    if (settled.state.combat.commandMode === 'onYourTurn') {
+      refreshStaleTentative(settled.state, member);
+      return settled;
+    }
+    executePartyCommand(settled.state, member);
+    settled.state.combat.actedThisRound = [...settled.state.combat.actedThisRound, member.id];
+    advanceTurn(settled.state);
+    return settleCombat(settled.state, events);
+  }
   const enemy = settled.state.combat.enemies.find((e) => e.id === actor.id);
   if (!enemy || enemy.hp <= 0) {
     advanceTurn(settled.state);
@@ -301,6 +404,42 @@ export function combatAdvanceEnemy(state: GameState): ActionResult {
   resolveEnemyTurn(settled.state, enemy);
   advanceTurn(settled.state);
   return settleCombat(settled.state, events);
+}
+
+export function combatAdvanceEnemy(state: GameState): ActionResult {
+  return combatAdvance(state);
+}
+
+export function combatConfirmTurn(state: GameState): ActionResult {
+  const next = cloneState(state);
+  const events: GameEvent[] = [];
+  if (!next.combat || next.combat.result || next.combat.commandMode !== 'onYourTurn') return { state: next, events };
+  const settled = settleCombat(next, events);
+  if (!settled.state.combat || settled.state.combat.result) return settled;
+  const actor = currentActor(settled.state.combat);
+  if (!actor || actor.side !== 'party') return settled;
+  const member = findMember(settled.state.party, actor.id);
+  if (!member || member.dead || member.hp <= 0) {
+    advanceTurn(settled.state);
+    return settleCombat(settled.state, events);
+  }
+  refreshStaleTentative(settled.state, member);
+  executePartyCommand(settled.state, member);
+  settled.state.combat.actedThisRound = [...settled.state.combat.actedThisRound, member.id];
+  advanceTurn(settled.state);
+  return settleCombat(settled.state, events);
+}
+
+export function setCombatCommandMode(state: GameState, mode: GameState['combatCommandMode']): ActionResult {
+  const next = cloneState(state);
+  next.combatCommandMode = mode;
+  pushLog(
+    next,
+    mode === 'planAhead'
+      ? 'Combat commands: plan the whole round, then resolve.'
+      : 'Combat commands: each companion acts on their own turn.',
+  );
+  return { state: next, events: [event('combat_mode', mode)] };
 }
 
 export function acknowledgeCombat(state: GameState): ActionResult {
@@ -371,31 +510,142 @@ function resolveEnemyTurn(state: GameState, enemy: EnemyInstance): void {
   if (dmg > 0) {
     const after = Math.max(0, before - dmg);
     combatLog(state, `${enemy.name} ${verb} ${target.name} for ${dmg}. HP ${before} → ${after}.`);
-    noteImpact(state, target.id, 'party', -dmg, `-${dmg}`);
+    noteImpact(state, target.id, 'party', -dmg, hitFloat(result.outcome, dmg));
+    setBanner(state, `${enemy.name} ${verb} ${target.name} for ${dmg}.`);
     if (after <= 0) combatLog(state, `${target.name} falls.`);
   } else {
     combatLog(state, `${enemy.name} misses ${target.name}.`);
-    noteImpact(state, target.id, 'party', 0, 'miss');
+    noteImpact(state, target.id, 'party', 0, 'MISS');
+    setBanner(state, `${enemy.name} misses ${target.name}.`);
   }
 }
 
 function requirePlayerTurn(state: GameState): Character | null {
-  if (!state.combat) return null;
+  if (!state.combat || state.combat.phase !== 'resolve') return null;
   const actor = currentActor(state.combat);
   if (!actor || actor.side !== 'party') return null;
   return findMember(state.party, actor.id) ?? null;
 }
 
-export function combatAttack(state: GameState, targetId: string): ActionResult {
-  const next = cloneState(state);
-  const events: GameEvent[] = [];
-  const actor = requirePlayerTurn(next);
-  if (!actor || !next.combat) return { state: next, events: [event('invalid', 'No actor')] };
-  const slot = slotOf(next.party, actor.id);
+function nearestLivingEnemy(combat: CombatState, fromId?: string): EnemyInstance | undefined {
+  const living = livingEnemies(combat);
+  if (living.length === 0) return undefined;
+  if (!fromId) return living[0];
+  const fromIndex = combat.enemies.findIndex((e) => e.id === fromId);
+  if (fromIndex < 0) return living[0];
+  return [...living].sort((a, b) => {
+    const da = Math.abs(combat.enemies.findIndex((e) => e.id === a.id) - fromIndex);
+    const db = Math.abs(combat.enemies.findIndex((e) => e.id === b.id) - fromIndex);
+    return da - db;
+  })[0];
+}
+
+function nearestLivingAlly(state: GameState, fromId: string): Character | undefined {
+  const living = livingParty(state.party);
+  if (living.length === 0) return undefined;
+  const fromSlot = slotOf(state.party, fromId);
+  return [...living].sort((a, b) => Math.abs(slotOf(state.party, a.id) - fromSlot) - Math.abs(slotOf(state.party, b.id) - fromSlot))[0];
+}
+
+function retargetCommand(state: GameState, actor: Character, command: PartyCommand, announce: boolean): PartyCommand {
+  const combat = state.combat;
+  if (!combat) return command;
+  if (command.kind === 'attack') {
+    if (livingEnemies(combat).some((e) => e.id === command.targetId)) return command;
+    const fallen = combat.enemies.find((e) => e.id === command.targetId);
+    const next = nearestLivingEnemy(combat, command.targetId);
+    if (!next) return { kind: 'defend' };
+    if (announce) {
+      combatLog(
+        state,
+        `${actor.name}'s mark ${fallen?.name ?? 'the foe'} is down. ${actor.name} turns on ${next.name} instead.`,
+      );
+    }
+    return { kind: 'attack', targetId: next.id };
+  }
+  if (command.kind === 'cast') {
+    const spell = spellDef(command.spellId);
+    if (spell.targetType === 'singleEnemy') {
+      if (command.targetId && livingEnemies(combat).some((e) => e.id === command.targetId)) return command;
+      const fallen = combat.enemies.find((e) => e.id === command.targetId);
+      const next = nearestLivingEnemy(combat, command.targetId);
+      if (!next) return { kind: 'defend' };
+      if (announce) {
+        combatLog(
+          state,
+          `${actor.name}'s mark ${fallen?.name ?? 'the foe'} is down. ${spell.name} shifts to ${next.name}.`,
+        );
+      }
+      return { ...command, targetId: next.id };
+    }
+    if (spell.targetType === 'singleAlly' && command.targetId) {
+      const ally = findMember(state.party, command.targetId);
+      if (ally && !ally.dead && ally.hp > 0) return command;
+      const next = nearestLivingAlly(state, command.targetId);
+      if (!next) return command;
+      if (announce) {
+        combatLog(state, `${ally?.name ?? 'An ally'} is down. ${actor.name} turns ${spell.name} to ${next.name}.`);
+      }
+      return { ...command, targetId: next.id };
+    }
+  }
+  if (command.kind === 'item' && command.targetId) {
+    const ally = findMember(state.party, command.targetId);
+    if (ally && !ally.dead && ally.hp > 0) return command;
+    const next = nearestLivingAlly(state, command.targetId);
+    if (!next) return command;
+    if (announce) combatLog(state, `${ally?.name ?? 'An ally'} is down. ${actor.name} uses the item on ${next.name}.`);
+    return { ...command, targetId: next.id };
+  }
+  return command;
+}
+
+function refreshStaleTentative(state: GameState, actor: Character): void {
+  const combat = state.combat;
+  if (!combat) return;
+  const current = combat.commands[actor.id] ?? defaultCommands(state)[actor.id];
+  const next = retargetCommand(state, actor, current, true);
+  combat.commands = { ...combat.commands, [actor.id]: next };
+  combat.banner = `${actor.name}'s turn. Confirm or change the order.`;
+}
+
+function executePartyCommand(state: GameState, actor: Character): void {
+  const combat = state.combat;
+  if (!combat) return;
+  const planned = combat.commands[actor.id] ?? defaultCommands(state)[actor.id];
+  const command = combat.commandMode === 'planAhead' ? retargetCommand(state, actor, planned, true) : planned;
+  combat.commands = { ...combat.commands, [actor.id]: command };
+  if (!command || command.kind === 'defend') {
+    applyDefend(state, actor);
+    return;
+  }
+  if (command.kind === 'attack') {
+    const living = livingEnemies(combat);
+    const targetId = living.some((e) => e.id === command.targetId) ? command.targetId : living[0]?.id;
+    if (!targetId) {
+      applyDefend(state, actor);
+      return;
+    }
+    applyAttack(state, actor, targetId);
+    return;
+  }
+  if (command.kind === 'cast') {
+    applyCast(state, actor, command.spellId, command.targetId, command.slotA, command.slotB);
+    return;
+  }
+  applyItem(state, actor, command.instanceId, command.targetId);
+}
+
+function applyAttack(state: GameState, actor: Character, targetId: string): void {
+  if (!state.combat) return;
+  const slot = slotOf(state.party, actor.id);
   const awkwardReach = !canMeleeFromSlot(actor, slot);
-  const enemy = next.combat.enemies.find((e) => e.id === targetId && e.hp > 0);
-  if (!enemy) return { state: next, events: [event('invalid', 'No target')] };
-  let rng = rngOf(next);
+  const enemy = state.combat.enemies.find((e) => e.id === targetId && e.hp > 0);
+  if (!enemy) {
+    applyDefend(state, actor);
+    return;
+  }
+  let rng = rngOf(state);
   const die = rollDie(rng, 20);
   rng = die.rng;
   const acc = characterAccuracy(actor) + (awkwardReach ? -4 : 0);
@@ -411,12 +661,12 @@ export function combatAttack(state: GameState, targetId: string): ActionResult {
     dmg = Math.max(1, Math.round(scaled * (variance.value / 100) * result.damageMultiplier * reachScale));
   }
   if (awkwardReach) {
-    combatLog(next, `${actor.name} strikes awkwardly from the back row.`);
+    combatLog(state, `${actor.name} strikes awkwardly from the back row.`);
   }
-  writeRng(next, rng);
+  writeRng(state, rng);
   const before = enemy.hp;
   if (dmg > 0) {
-    next.combat.enemies = next.combat.enemies.map((e) =>
+    state.combat.enemies = state.combat.enemies.map((e) =>
       e.id === enemy.id ? { ...e, hp: Math.max(0, e.hp - dmg) } : e,
     );
   }
@@ -428,24 +678,198 @@ export function combatAttack(state: GameState, targetId: string): ActionResult {
         : result.outcome === 'hit'
           ? 'hits'
           : 'misses';
-  combatLog(next, `${actor.name} attacks ${enemy.name}.`);
-  combatLog(next, rollPhrase(die.value, acc, enemy.defense, result.outcome));
+  combatLog(state, `${actor.name} attacks ${enemy.name}.`);
+  combatLog(state, rollPhrase(die.value, acc, enemy.defense, result.outcome));
   if (dmg > 0) {
     const after = Math.max(0, before - dmg);
-    combatLog(next, `${actor.name} ${verb} ${enemy.name} for ${dmg}. HP ${before} → ${after}.`);
-    noteImpact(next, enemy.id, 'enemy', -dmg, `-${dmg}`);
-    if (after <= 0) combatLog(next, `${enemy.name} falls.`);
+    combatLog(state, `${actor.name} ${verb} ${enemy.name} for ${dmg}. HP ${before} → ${after}.`);
+    noteImpact(state, enemy.id, 'enemy', -dmg, hitFloat(result.outcome, dmg));
+    setBanner(state, `${actor.name} ${verb} ${enemy.name} for ${dmg}.`);
+    if (after <= 0) combatLog(state, `${enemy.name} falls.`);
   } else {
-    combatLog(next, `${actor.name} misses ${enemy.name}.`);
-    noteImpact(next, enemy.id, 'enemy', 0, 'miss');
+    combatLog(state, `${actor.name} misses ${enemy.name}.`);
+    noteImpact(state, enemy.id, 'enemy', 0, 'MISS');
+    setBanner(state, `${actor.name} misses ${enemy.name}.`);
   }
-  advanceTurn(next);
-  return settleCombat(next, events);
 }
 
 function applyHeal(target: Character, amount: number): Character {
   if (target.dead) return target;
   return { ...target, hp: Math.min(target.maxHp, target.hp + amount) };
+}
+
+function applyCast(
+  state: GameState,
+  actor: Character,
+  spellId: string,
+  targetId?: string,
+  slotA?: number,
+  slotB?: number,
+): void {
+  if (!state.combat) return;
+  const spell = spellDef(spellId);
+  if (!spell.allowInCombat) {
+    combatLog(state, `${spell.name} cannot be cast in combat.`);
+    applyDefend(state, actor);
+    return;
+  }
+  if (!actor.knownSpellIds.includes(spellId) || actor.mp < spell.manaCost) {
+    combatLog(state, `${actor.name} cannot cast ${spell.name}.`);
+    applyDefend(state, actor);
+    return;
+  }
+  if (spell.targetType === 'singleEnemy') {
+    const living = livingEnemies(state.combat);
+    const enemy = living.find((e) => e.id === targetId) ?? living[0];
+    if (!enemy) {
+      combatLog(state, 'No valid foe.');
+      applyDefend(state, actor);
+      return;
+    }
+    targetId = enemy.id;
+  }
+  state.party = mapParty(state.party, (c) => (c.id === actor.id ? { ...c, mp: c.mp - spell.manaCost } : c));
+  const caster = findMember(state.party, actor.id)!;
+  const castStat = spell.castingStat === 'faith' ? caster.attributes.faith : caster.attributes.int;
+  const power = Math.round(spell.effects[0].baseValue + castStat * spell.scalingRatio + caster.level * 0.6);
+
+  for (const effect of spell.effects) {
+    if (effect.type === 'damage') {
+      const enemy = state.combat.enemies.find((e) => e.id === targetId && e.hp > 0);
+      if (!enemy) {
+        combatLog(state, 'No valid foe.');
+        return;
+      }
+      let dmg = power;
+      if (spell.id === 'clr_smite' && enemy.undead) dmg = Math.round(dmg * 1.4);
+      const before = enemy.hp;
+      state.combat.enemies = state.combat.enemies.map((e) =>
+        e.id === enemy.id ? { ...e, hp: Math.max(0, e.hp - dmg) } : e,
+      );
+      const after = Math.max(0, before - dmg);
+      combatLog(state, `${caster.name} casts ${spell.name} on ${enemy.name} for ${dmg}. HP ${before} → ${after}.`);
+      noteImpact(state, enemy.id, 'enemy', -dmg, `-${dmg}`);
+      setBanner(state, `${caster.name} casts ${spell.name} on ${enemy.name} for ${dmg}.`);
+      if (after <= 0) combatLog(state, `${enemy.name} falls.`);
+    } else if (effect.type === 'heal') {
+      const tid = targetId ?? caster.id;
+      const target = findMember(state.party, tid);
+      const before = target?.hp ?? 0;
+      state.party = mapParty(state.party, (c) => (c.id === tid ? applyHeal(c, power) : c));
+      const after = findMember(state.party, tid)?.hp ?? before;
+      combatLog(state, `${caster.name} casts ${spell.name} on ${target?.name ?? 'an ally'}, restoring ${after - before} HP. HP ${before} → ${after}.`);
+      noteImpact(state, tid, 'party', after - before, `+${after - before}`);
+      setBanner(state, `${caster.name} heals ${target?.name ?? 'an ally'} for ${after - before}.`);
+    } else if (effect.type === 'curePoison') {
+      const tid = targetId ?? caster.id;
+      state.party = mapParty(state.party, (c) =>
+        c.id === tid ? { ...c, statuses: c.statuses.filter((s) => s.id !== 'poison') } : c,
+      );
+      combatLog(state, `${caster.name} draws the poison from an ally.`);
+      setBanner(state, `${caster.name} draws the poison from an ally.`);
+    } else if (effect.type === 'buff' && effect.statusId === 'bless') {
+      state.party = mapParty(state.party, (c) =>
+        c.dead
+          ? c
+          : {
+              ...c,
+              statuses: [...c.statuses.filter((s) => s.id !== 'bless'), { id: 'bless', remaining: effect.duration ?? 3, potency: effect.baseValue }],
+            },
+      );
+      combatLog(state, `${caster.name} blesses the party.`);
+      setBanner(state, `${caster.name} blesses the party.`);
+    } else if (effect.type === 'buff' && effect.statusId === 'ward') {
+      const tid = targetId ?? caster.id;
+      state.party = mapParty(state.party, (c) =>
+        c.id === tid
+          ? {
+              ...c,
+              statuses: [...c.statuses.filter((s) => s.id !== 'ward'), { id: 'ward', remaining: effect.duration ?? 3, potency: effect.baseValue }],
+            }
+          : c,
+      );
+      combatLog(state, `${caster.name} casts ${spell.name} on ${findMember(state.party, tid)?.name ?? 'an ally'}. Defense rises.`);
+      setBanner(state, `${caster.name} wards ${findMember(state.party, tid)?.name ?? 'an ally'}.`);
+    } else if (effect.type === 'slow' && targetId) {
+      state.combat.enemies = state.combat.enemies.map((e) =>
+        e.id === targetId
+          ? { ...e, statuses: [...e.statuses.filter((s) => s.id !== 'slow'), { id: 'slow', remaining: effect.duration ?? 2, potency: 2 }] }
+          : e,
+      );
+      const slowed = state.combat.enemies.find((e) => e.id === targetId);
+      combatLog(state, `${slowed?.name ?? 'The foe'} is slowed.`);
+    } else if (effect.type === 'swapSlots' && slotA !== undefined && slotB !== undefined) {
+      state.party = swapSlots(state.party, slotA, slotB);
+      combatLog(state, `${caster.name} blink-swaps slots ${slotA + 1} and ${slotB + 1}.`);
+      setBanner(state, `${caster.name} blink-swaps two companions.`);
+    }
+  }
+}
+
+function applyItem(state: GameState, actor: Character, instanceId: string, targetId?: string): void {
+  const item = actor.inventory.find((i) => i.instanceId === instanceId);
+  if (!item) {
+    applyDefend(state, actor);
+    return;
+  }
+  const tmpl = itemTemplate(item.templateId);
+  if (!tmpl.usableInCombat) {
+    combatLog(state, `${tmpl.name} cannot be used now.`);
+    applyDefend(state, actor);
+    return;
+  }
+  const tid = targetId ?? actor.id;
+  const before = findMember(state.party, tid);
+  const hpBefore = before?.hp ?? 0;
+  const mpBefore = before?.mp ?? 0;
+  state.party = mapParty(state.party, (c) => {
+    if (c.id === actor.id) {
+      const inventory = c.inventory
+        .map((i) => (i.instanceId === instanceId ? { ...i, quantity: i.quantity - 1 } : i))
+        .filter((i) => i.quantity > 0);
+      return { ...c, inventory };
+    }
+    return c;
+  });
+  state.party = mapParty(state.party, (c) => {
+    if (c.id !== tid) return c;
+    let hp = c.hp;
+    let mp = c.mp;
+    let statuses = c.statuses;
+    if (tmpl.healAmount) hp = Math.min(c.maxHp, hp + tmpl.healAmount);
+    if (tmpl.restoreMp) mp = Math.min(c.maxMp, mp + tmpl.restoreMp);
+    if (tmpl.curePoison) statuses = statuses.filter((s) => s.id !== 'poison');
+    return { ...c, hp, mp, statuses };
+  });
+  const healed = findMember(state.party, tid);
+  const hpAfter = healed?.hp ?? hpBefore;
+  const mpAfter = healed?.mp ?? mpBefore;
+  combatLog(
+    state,
+    `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name}.${tmpl.healAmount ? ` HP ${hpBefore} → ${hpAfter}.` : ''}${tmpl.restoreMp ? ` MP ${mpBefore} → ${mpAfter}.` : ''}`,
+  );
+  setBanner(state, `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name}.`);
+  if (tmpl.healAmount && healed) noteImpact(state, healed.id, 'party', hpAfter - hpBefore, `+${hpAfter - hpBefore}`);
+}
+
+function applyDefend(state: GameState, actor: Character): void {
+  state.party = mapParty(state.party, (c) =>
+    c.id === actor.id
+      ? { ...c, statuses: [...c.statuses.filter((s) => s.id !== 'defend'), { id: 'defend', remaining: 1, potency: 3 }] }
+      : c,
+  );
+  combatLog(state, `${actor.name} braces behind a guard.`);
+  setBanner(state, `${actor.name} braces behind a guard.`);
+}
+
+export function combatAttack(state: GameState, targetId: string): ActionResult {
+  const next = cloneState(state);
+  const events: GameEvent[] = [];
+  const actor = requirePlayerTurn(next);
+  if (!actor || !next.combat) return { state: next, events: [event('invalid', 'No actor')] };
+  applyAttack(next, actor, targetId);
+  advanceTurn(next);
+  return settleCombat(next, events);
 }
 
 export function combatCast(
@@ -459,92 +883,7 @@ export function combatCast(
   const events: GameEvent[] = [];
   const actor = requirePlayerTurn(next);
   if (!actor || !next.combat) return { state: next, events };
-  const spell = spellDef(spellId);
-  if (!spell.allowInCombat) {
-    combatLog(next, `${spell.name} cannot be cast in combat.`);
-    return { state: next, events };
-  }
-  if (!actor.knownSpellIds.includes(spellId) || actor.mp < spell.manaCost) {
-    combatLog(next, `${actor.name} cannot cast ${spell.name}.`);
-    return { state: next, events };
-  }
-  if (spell.targetType === 'singleEnemy') {
-    const enemy = next.combat.enemies.find((e) => e.id === targetId && e.hp > 0);
-    if (!enemy) {
-      combatLog(next, 'No valid foe.');
-      return { state: next, events };
-    }
-  }
-  next.party = mapParty(next.party, (c) => (c.id === actor.id ? { ...c, mp: c.mp - spell.manaCost } : c));
-  const caster = findMember(next.party, actor.id)!;
-  const castStat = spell.castingStat === 'faith' ? caster.attributes.faith : caster.attributes.int;
-  const power = Math.round(spell.effects[0].baseValue + castStat * spell.scalingRatio + caster.level * 0.6);
-
-  for (const effect of spell.effects) {
-    if (effect.type === 'damage') {
-      const enemy = next.combat.enemies.find((e) => e.id === targetId && e.hp > 0);
-      if (!enemy) {
-        combatLog(next, 'No valid foe.');
-        return { state: next, events };
-      }
-      let dmg = power;
-      if (spell.id === 'clr_smite' && enemy.undead) dmg = Math.round(dmg * 1.4);
-      const before = enemy.hp;
-      next.combat.enemies = next.combat.enemies.map((e) =>
-        e.id === enemy.id ? { ...e, hp: Math.max(0, e.hp - dmg) } : e,
-      );
-      const after = Math.max(0, before - dmg);
-      combatLog(next, `${caster.name} casts ${spell.name} on ${enemy.name} for ${dmg}. HP ${before} → ${after}.`);
-      noteImpact(next, enemy.id, 'enemy', -dmg, `-${dmg}`);
-      if (after <= 0) combatLog(next, `${enemy.name} falls.`);
-    } else if (effect.type === 'heal') {
-      const tid = targetId ?? caster.id;
-      const target = findMember(next.party, tid);
-      const before = target?.hp ?? 0;
-      next.party = mapParty(next.party, (c) => (c.id === tid ? applyHeal(c, power) : c));
-      const after = findMember(next.party, tid)?.hp ?? before;
-      combatLog(next, `${caster.name} casts ${spell.name} on ${target?.name ?? 'an ally'}, restoring ${after - before} HP. HP ${before} → ${after}.`);
-      noteImpact(next, tid, 'party', after - before, `+${after - before}`);
-    } else if (effect.type === 'curePoison') {
-      const tid = targetId ?? caster.id;
-      next.party = mapParty(next.party, (c) =>
-        c.id === tid ? { ...c, statuses: c.statuses.filter((s) => s.id !== 'poison') } : c,
-      );
-      combatLog(next, `${caster.name} draws the poison from an ally.`);
-    } else if (effect.type === 'buff' && effect.statusId === 'bless') {
-      next.party = mapParty(next.party, (c) =>
-        c.dead
-          ? c
-          : {
-              ...c,
-              statuses: [...c.statuses.filter((s) => s.id !== 'bless'), { id: 'bless', remaining: effect.duration ?? 3, potency: effect.baseValue }],
-            },
-      );
-      combatLog(next, `${caster.name} blesses the party.`);
-    } else if (effect.type === 'buff' && effect.statusId === 'ward') {
-      const tid = targetId ?? caster.id;
-      next.party = mapParty(next.party, (c) =>
-        c.id === tid
-          ? {
-              ...c,
-              statuses: [...c.statuses.filter((s) => s.id !== 'ward'), { id: 'ward', remaining: effect.duration ?? 3, potency: effect.baseValue }],
-            }
-          : c,
-      );
-      combatLog(next, `${caster.name} casts ${spell.name} on ${findMember(next.party, tid)?.name ?? 'an ally'}. Defense rises.`);
-    } else if (effect.type === 'slow' && targetId) {
-      next.combat.enemies = next.combat.enemies.map((e) =>
-        e.id === targetId
-          ? { ...e, statuses: [...e.statuses.filter((s) => s.id !== 'slow'), { id: 'slow', remaining: effect.duration ?? 2, potency: 2 }] }
-          : e,
-      );
-      const slowed = next.combat.enemies.find((e) => e.id === targetId);
-      combatLog(next, `${slowed?.name ?? 'The foe'} is slowed.`);
-    } else if (effect.type === 'swapSlots' && slotA !== undefined && slotB !== undefined) {
-      next.party = swapSlots(next.party, slotA, slotB);
-      combatLog(next, `${caster.name} blink-swaps slots ${slotA + 1} and ${slotB + 1}.`);
-    }
-  }
+  applyCast(next, actor, spellId, targetId, slotA, slotB);
   advanceTurn(next);
   return settleCombat(next, events);
 }
@@ -554,44 +893,7 @@ export function combatItem(state: GameState, instanceId: string, targetId?: stri
   const events: GameEvent[] = [];
   const actor = requirePlayerTurn(next);
   if (!actor || !next.combat) return { state: next, events };
-  const item = actor.inventory.find((i) => i.instanceId === instanceId);
-  if (!item) return { state: next, events };
-  const tmpl = itemTemplate(item.templateId);
-  if (!tmpl.usableInCombat) {
-    combatLog(next, `${tmpl.name} cannot be used now.`);
-    return { state: next, events };
-  }
-  const tid = targetId ?? actor.id;
-  const before = findMember(next.party, tid);
-  const hpBefore = before?.hp ?? 0;
-  const mpBefore = before?.mp ?? 0;
-  next.party = mapParty(next.party, (c) => {
-    if (c.id === actor.id) {
-      const inventory = c.inventory
-        .map((i) => (i.instanceId === instanceId ? { ...i, quantity: i.quantity - 1 } : i))
-        .filter((i) => i.quantity > 0);
-      return { ...c, inventory };
-    }
-    return c;
-  });
-  next.party = mapParty(next.party, (c) => {
-    if (c.id !== tid) return c;
-    let hp = c.hp;
-    let mp = c.mp;
-    let statuses = c.statuses;
-    if (tmpl.healAmount) hp = Math.min(c.maxHp, hp + tmpl.healAmount);
-    if (tmpl.restoreMp) mp = Math.min(c.maxMp, mp + tmpl.restoreMp);
-    if (tmpl.curePoison) statuses = statuses.filter((s) => s.id !== 'poison');
-    return { ...c, hp, mp, statuses };
-  });
-  const healed = findMember(next.party, tid);
-  const hpAfter = healed?.hp ?? hpBefore;
-  const mpAfter = healed?.mp ?? mpBefore;
-  combatLog(
-    next,
-    `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name}.${tmpl.healAmount ? ` HP ${hpBefore} → ${hpAfter}.` : ''}${tmpl.restoreMp ? ` MP ${mpBefore} → ${mpAfter}.` : ''}`,
-  );
-  if (tmpl.healAmount && healed) noteImpact(next, healed.id, 'party', hpAfter - hpBefore, `+${hpAfter - hpBefore}`);
+  applyItem(next, actor, instanceId, targetId);
   advanceTurn(next);
   return settleCombat(next, events);
 }
@@ -601,12 +903,7 @@ export function combatDefend(state: GameState): ActionResult {
   const events: GameEvent[] = [];
   const actor = requirePlayerTurn(next);
   if (!actor) return { state: next, events };
-  next.party = mapParty(next.party, (c) =>
-    c.id === actor.id
-      ? { ...c, statuses: [...c.statuses.filter((s) => s.id !== 'defend'), { id: 'defend', remaining: 1, potency: 3 }] }
-      : c,
-  );
-  combatLog(next, `${actor.name} braces behind a guard.`);
+  applyDefend(next, actor);
   advanceTurn(next);
   return settleCombat(next, events);
 }
@@ -615,6 +912,13 @@ export function combatFlee(state: GameState): ActionResult {
   const next = cloneState(state);
   const events: GameEvent[] = [];
   if (!next.combat) return { state: next, events };
+  const waitingForPlan = next.combat.commandMode === 'planAhead' && next.combat.phase === 'command';
+  const waitingForTurn =
+    next.combat.commandMode === 'onYourTurn' && currentActor(next.combat)?.side === 'party';
+  if (!waitingForPlan && !waitingForTurn) {
+    combatLog(next, 'Wait for a planning window before fleeing.');
+    return { state: next, events };
+  }
   if (!next.combat.canFlee) {
     combatLog(next, 'There is no fleeing the Warden.');
     return { state: next, events };
@@ -633,8 +937,7 @@ export function combatFlee(state: GameState): ActionResult {
     events.push(event('fled', 'The party breaks away!'));
     return { state: next, events };
   }
-  combatLog(next, 'The retreat fails!');
-  const actor = requirePlayerTurn(next);
-  if (actor) advanceTurn(next);
-  return settleCombat(next, events);
+  combatLog(next, 'The retreat fails! The round must still be fought.');
+  next.combat.banner = 'The retreat fails!';
+  return { state: next, events };
 }

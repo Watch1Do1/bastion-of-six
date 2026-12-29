@@ -1,5 +1,6 @@
 import { classDef, disciplineDef } from '../data/progression';
 import { itemTemplate } from '../data/items';
+import { SPELLS } from '../data/spells';
 import { maxHpFor, maxMpFor, isCaster, castStatValue } from './resources';
 import type { Attributes, Character, DisciplineId, HumanClassId, ItemInstance, RaceId } from './types';
 
@@ -100,10 +101,24 @@ export function createCharacter(opts: {
     knownSpellIds: [],
     statuses: [],
     utilityReadyAtStep: {},
+    combatQuickSlots: [null, null, null],
+    exploreQuickSlots: [null, null, null],
     dead: false,
   };
   const ready = refreshDerived(draft);
-  return { ...ready, hp: ready.maxHp, mp: ready.maxMp };
+  return { ...ready, hp: ready.maxHp, mp: ready.maxMp, ...defaultQuickSlots(ready.knownSpellIds) };
+}
+
+export function defaultQuickSlots(knownSpellIds: string[]): {
+  combatQuickSlots: [string | null, string | null, string | null];
+  exploreQuickSlots: [string | null, string | null, string | null];
+} {
+  const combat = knownSpellIds.filter((id) => SPELLS[id]?.allowInCombat).slice(0, 3);
+  const explore = knownSpellIds.filter((id) => SPELLS[id]?.allowInExploration).slice(0, 3);
+  return {
+    combatQuickSlots: [combat[0] ?? null, combat[1] ?? null, combat[2] ?? null],
+    exploreQuickSlots: [explore[0] ?? null, explore[1] ?? null, explore[2] ?? null],
+  };
 }
 
 export function findItem(character: Character, instanceId: string | undefined): ItemInstance | undefined {

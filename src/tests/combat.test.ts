@@ -132,21 +132,99 @@ describe('combat loop', () => {
     const started = beginCombat(state, ['rat'], 'wander', 'test_rat');
     expect(started.state.screen).toBe('combat');
     expect(started.state.combat?.enemies.length).toBe(1);
+    expect(started.state.combat?.phase).toBe('command');
+    expect(started.state.combat?.commandMode).toBe('planAhead');
     const target = started.state.combat!.enemies[0].id;
-    let current = started.state;
+    let current = applyAction(started.state, { type: 'COMBAT_RESOLVE_ROUND' }).state;
     let guard = 0;
-    while (current.screen === 'combat' && guard < 30) {
+    while (current.screen === 'combat' && !current.combat?.result && guard < 40) {
       guard += 1;
-      const turn = current.combat!.queue[current.combat!.turnIndex];
-      if (turn.side === 'party') {
-        const living = current.combat!.enemies.find((e) => e.hp > 0);
-        if (!living) break;
-        current = applyAction(current, { type: 'COMBAT_ATTACK', targetId: living.id }).state;
-      } else {
-        break;
+      if (current.combat!.phase === 'command') {
+        current = applyAction(current, { type: 'COMBAT_RESOLVE_ROUND' }).state;
+        continue;
       }
+      current = applyAction(current, { type: 'COMBAT_ADVANCE' }).state;
     }
     expect(['combat', 'dungeon', 'defeat']).toContain(current.screen);
     expect(target).toBeTruthy();
+  });
+
+  it('lets on-your-turn combat keep tentative orders editable until the actor confirms', () => {
+    let state = createNewGame(7, 1);
+    const fighter = createCharacter({
+      id: 'chr_f',
+      name: 'Aldric',
+      race: 'human',
+      baseClass: 'fighter',
+      attributes: { str: 16, dex: 18, con: 14, int: 8, faith: 9, luk: 10 },
+      instanceIds: ['s', 'l', 'b'],
+    });
+    state = applyAction(state, { type: 'ADD_CHARACTER', character: fighter }).state;
+    state = applyAction(state, { type: 'FINISH_CREATION', now: 2 }).state;
+    state = applyAction(state, { type: 'SET_COMBAT_COMMAND_MODE', mode: 'onYourTurn' }).state;
+    state = applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
+    state.dungeon = createDungeonRun();
+    state = beginCombat(state, ['rat', 'rat'], 'wander', 'test_rats').state;
+    expect(state.combat?.commandMode).toBe('onYourTurn');
+    expect(state.combat?.phase).toBe('resolve');
+    const first = state.combat!.enemies[0].id;
+    const second = state.combat!.enemies[1].id;
+    state = applyAction(state, {
+      type: 'COMBAT_SET_COMMAND',
+      characterId: 'chr_f',
+      command: { kind: 'attack', targetId: first },
+    }).state;
+    state = applyAction(state, {
+      type: 'COMBAT_SET_COMMAND',
+      characterId: 'chr_f',
+      command: { kind: 'attack', targetId: second },
+    }).state;
+    expect(state.combat?.commands.chr_f).toEqual({ kind: 'attack', targetId: second });
+  });
+
+  it('retargets a planned attack when the mark dies before the order resolves', () => {
+    let state = createNewGame(3, 1);
+    const fighter = createCharacter({
+      id: 'chr_a',
+      name: 'Aldric',
+      race: 'human',
+      baseClass: 'fighter',
+      attributes: { str: 18, dex: 18, con: 16, int: 8, faith: 9, luk: 12 },
+      instanceIds: ['s', 'l', 'b'],
+    });
+    const second = createCharacter({
+      id: 'chr_b',
+      name: 'Branna',
+      race: 'human',
+      baseClass: 'fighter',
+      attributes: { str: 18, dex: 8, con: 16, int: 8, faith: 9, luk: 12 },
+      instanceIds: ['s2', 'l2', 'b2'],
+    });
+    state = applyAction(state, { type: 'ADD_CHARACTER', character: fighter }).state;
+    state = applyAction(state, { type: 'ADD_CHARACTER', character: second }).state;
+    state = applyAction(state, { type: 'FINISH_CREATION', now: 2 }).state;
+    state = applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
+    state.dungeon = createDungeonRun();
+    state = beginCombat(state, ['rat', 'rat'], 'wander', 'test_rats').state;
+    const mark = state.combat!.enemies[0].id;
+    state.combat!.enemies[0].hp = 1;
+    state = applyAction(state, {
+      type: 'COMBAT_SET_COMMAND',
+      characterId: 'chr_a',
+      command: { kind: 'attack', targetId: mark },
+    }).state;
+    state = applyAction(state, {
+      type: 'COMBAT_SET_COMMAND',
+      characterId: 'chr_b',
+      command: { kind: 'attack', targetId: mark },
+    }).state;
+    state = applyAction(state, { type: 'COMBAT_RESOLVE_ROUND' }).state;
+    if (state.combat) state.combat.enemies[0].hp = 0;
+    let guard = 0;
+    while (state.combat && !state.combat.result && state.combat.phase === 'resolve' && guard < 12) {
+      guard += 1;
+      state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
+    }
+    expect(state.combat?.log.some((line) => line.includes('is down') && line.includes('instead'))).toBe(true);
   });
 });

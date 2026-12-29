@@ -111,6 +111,8 @@ export interface Character {
   knownSpellIds: string[];
   statuses: StatusEffect[];
   utilityReadyAtStep: Record<string, number>;
+  combatQuickSlots: [string | null, string | null, string | null];
+  exploreQuickSlots: [string | null, string | null, string | null];
   dead: boolean;
 }
 
@@ -178,6 +180,15 @@ export interface LootSession {
   afterBoss: boolean;
 }
 
+export type PartyCommand =
+  | { kind: 'attack'; targetId: string }
+  | { kind: 'cast'; spellId: string; targetId?: string; slotA?: number; slotB?: number }
+  | { kind: 'defend' }
+  | { kind: 'item'; instanceId: string; targetId?: string };
+
+/** Session combat pacing. Solo defaults to planAhead; co-op later can default to onYourTurn. Host chooses. */
+export type CombatCommandMode = 'planAhead' | 'onYourTurn';
+
 export interface CombatState {
   encounterId: string;
   source: 'wander' | 'fixed' | 'ambush' | 'boss';
@@ -192,6 +203,17 @@ export interface CombatState {
   impacts: CombatImpact[];
   impactSeq: number;
   result: CombatResult | null;
+  commandMode: CombatCommandMode;
+  phase: 'command' | 'resolve';
+  commands: Record<string, PartyCommand>;
+  actedThisRound: string[];
+  banner: string;
+}
+
+export interface PendingTransition {
+  kind: 'descend' | 'ascend' | 'exit';
+  prompt: string;
+  description: string;
 }
 
 export interface CampState {
@@ -251,6 +273,9 @@ export interface GameState {
   camp: CampState | null;
   chest: ChestEncounter | null;
   loot: LootSession | null;
+  pendingTransition: PendingTransition | null;
+  /** Host-chosen for the session. Copied onto each fight when it begins. */
+  combatCommandMode: CombatCommandMode;
   pendingBossVictory: boolean;
   log: GameLogEntry[];
   lastSaveAt: number | null;
@@ -298,6 +323,9 @@ export type GameAction =
   | { type: 'TAVERN_MEAL'; mealId: string }
   | { type: 'ENTER_DUNGEON'; now: number }
   | { type: 'MOVE'; dir: MoveDir; now: number }
+  | { type: 'CONFIRM_TRANSITION'; now: number }
+  | { type: 'CANCEL_TRANSITION' }
+  | { type: 'REOPEN_TRANSITION' }
   | { type: 'TURN'; dir: TurnDir }
   | { type: 'SEARCH' }
   | { type: 'DISARM' }
@@ -322,7 +350,15 @@ export type GameAction =
   | { type: 'COMBAT_DEFEND' }
   | { type: 'COMBAT_FLEE' }
   | { type: 'COMBAT_ADVANCE_ENEMY' }
+  | { type: 'COMBAT_SET_COMMAND'; characterId: string; command: PartyCommand }
+  | { type: 'COMBAT_RESOLVE_ROUND' }
+  | { type: 'COMBAT_CONFIRM_TURN' }
+  | { type: 'COMBAT_ADVANCE' }
+  | { type: 'SET_COMBAT_COMMAND_MODE'; mode: CombatCommandMode }
   | { type: 'ACK_COMBAT' }
+  | { type: 'SET_QUICK_SLOT'; characterId: string; mode: 'combat' | 'explore'; index: 0 | 1 | 2; spellId: string | null }
+  | { type: 'GIVE_ITEM'; fromId: string; toId: string; instanceId: string }
+  | { type: 'DROP_ITEM'; characterId: string; instanceId: string }
   | { type: 'RETURN_TO_TOWN'; now: number }
   | { type: 'SELECT_CHARACTER'; characterId: string }
   | { type: 'DISMISS_END' };

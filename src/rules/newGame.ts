@@ -18,6 +18,8 @@ export function createTitleState(seed: number, now: number): GameState {
     camp: null,
     chest: null,
     loot: null,
+    pendingTransition: null,
+    combatCommandMode: 'planAhead',
     pendingBossVictory: false,
     log: [],
     lastSaveAt: null,

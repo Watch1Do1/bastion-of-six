@@ -243,6 +243,90 @@ function maybeWander(state: GameState): ActionResult | null {
   return beginCombat(state, pick.value, 'wander', `wander_${run.steps}`);
 }
 
+export function transitionAt(floorIndex: number, tile: string) {
+  if (floorIndex === 0 && (tile === 'S' || tile === 'X')) {
+    return {
+      kind: 'exit' as const,
+      description: 'Daylight leaks down the entry stair. The streets of Hearthwatch wait above.',
+      prompt: 'Return to Hearthwatch?',
+    };
+  }
+  if (tile === '>') {
+    return {
+      kind: 'descend' as const,
+      description: 'A narrow stair spirals down into the dark.',
+      prompt: 'Descend?',
+    };
+  }
+  if (tile === '<') {
+    return {
+      kind: 'ascend' as const,
+      description: 'Worn steps climb toward the floor above.',
+      prompt: 'Ascend?',
+    };
+  }
+  return null;
+}
+
+export function confirmTransition(state: GameState, now: number): ActionResult {
+  const next = cloneState(state);
+  const run = next.dungeon;
+  const pending = next.pendingTransition;
+  if (!run || !pending || next.screen !== 'dungeon') return { state: next, events: [] };
+  next.pendingTransition = null;
+  if (pending.kind === 'exit') {
+    next.screen = 'town';
+    next.townBuilding = 'square';
+    next.dungeon = null;
+    next.party = mapParty(next.party, (c) => ({ ...c, activeMealBuff: null }));
+    next.lastSaveAt = now;
+    pushLog(next, 'You climb back into Hearthwatch.');
+    return { state: next, events: [event('exit_dungeon')] };
+  }
+  if (pending.kind === 'descend') {
+    const dest = run.floorIndex + 1;
+    changeFloor(next, dest);
+    pushLog(next, `Stairs descend to floor ${dest + 1}.`);
+    return { state: next, events: [event('stairs', 'down')] };
+  }
+  const dest = run.floorIndex - 1;
+  if (dest < 0) {
+    next.screen = 'town';
+    next.dungeon = null;
+    return { state: next, events: [event('exit_dungeon')] };
+  }
+  const stairs = findStairsDown(dest);
+  run.floorIndex = dest;
+  if (stairs) {
+    run.x = stairs.x;
+    run.y = stairs.y;
+  }
+  run.facing = 1;
+  run.consecutiveRestsOnFloor = 0;
+  run.stepsSinceEncounter = 99;
+  revealAround(run);
+  pushLog(next, `Stairs rise to floor ${dest + 1}.`);
+  return { state: next, events: [event('stairs', 'up')] };
+}
+
+export function cancelTransition(state: GameState): ActionResult {
+  const next = cloneState(state);
+  if (!next.pendingTransition) return { state: next, events: [] };
+  next.pendingTransition = null;
+  pushLog(next, 'The company holds position.');
+  return { state: next, events: [event('transition_cancel')] };
+}
+
+export function reopenTransition(state: GameState): ActionResult {
+  const next = cloneState(state);
+  const run = next.dungeon;
+  if (!run || next.screen !== 'dungeon') return { state: next, events: [] };
+  const pending = transitionAt(run.floorIndex, tileAt(run.floorIndex, run.x, run.y));
+  if (!pending) return { state: next, events: [] };
+  next.pendingTransition = pending;
+  return { state: next, events: [event('transition_prompt', pending.kind)] };
+}
+
 function changeFloor(state: GameState, nextFloor: number): void {
   const run = state.dungeon;
   if (!run) return;
@@ -268,6 +352,10 @@ export function moveParty(state: GameState, dir: MoveDir, now: number): ActionRe
   const events: GameEvent[] = [];
   const run = next.dungeon;
   if (!run || next.screen !== 'dungeon') return { state: next, events };
+  if (next.pendingTransition) {
+    pushLog(next, 'Decide the stair before moving on.');
+    return { state: next, events: [] };
+  }
   const delta = moveDelta(run.facing, dir);
   const nx = run.x + delta.dx;
   const ny = run.y + delta.dy;
@@ -293,37 +381,11 @@ export function moveParty(state: GameState, dir: MoveDir, now: number): ActionRe
   events.push(event('move', dir, { x: nx, y: ny }));
 
   const tile = tileAt(run.floorIndex, nx, ny);
-  if (tile === 'X') {
-    next.screen = 'town';
-    next.townBuilding = 'square';
-    next.dungeon = null;
-    next.party = mapParty(next.party, (c) => ({ ...c, activeMealBuff: null }));
-    pushLog(next, 'You climb back into Hearthwatch.');
-    return { state: next, events: [...events, event('exit_dungeon')] };
-  }
-  if (tile === '>') {
-    const dest = run.floorIndex + 1;
-    changeFloor(next, dest);
-    pushLog(next, `Stairs descend to floor ${dest + 1}.`);
-    return { state: next, events: [...events, event('stairs', 'down')] };
-  }
-  if (tile === '<') {
-    const dest = run.floorIndex - 1;
-    if (dest < 0) {
-      next.screen = 'town';
-      next.dungeon = null;
-      return { state: next, events };
-    }
-    const stairs = findStairsDown(dest);
-    run.floorIndex = dest;
-    if (stairs) {
-      run.x = stairs.x;
-      run.y = stairs.y;
-    }
-    run.consecutiveRestsOnFloor = 0;
-    revealAround(run);
-    pushLog(next, `Stairs rise to floor ${dest + 1}.`);
-    return { state: next, events: [...events, event('stairs', 'up')] };
+  const transition = transitionAt(run.floorIndex, tile);
+  if (transition) {
+    next.pendingTransition = transition;
+    pushLog(next, transition.description);
+    return { state: next, events: [...events, event('transition_prompt', transition.kind)] };
   }
 
   triggerTrap(next, events);
@@ -470,7 +532,7 @@ export function useExploreItem(state: GameState, characterId: string, instanceId
   const next = cloneState(state);
   const user = findMember(next.party, characterId);
   // Item use out of combat never blocks or interrupts a step.
-  if (!user || next.screen !== 'dungeon') return { state: next, events: [] };
+  if (!user || (next.screen !== 'dungeon' && next.screen !== 'town')) return { state: next, events: [] };
   const item = user.inventory.find((i) => i.instanceId === instanceId);
   if (!item) return { state: next, events: [] };
   const tmpl = itemTemplate(item.templateId);

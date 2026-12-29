@@ -7,7 +7,8 @@ import {
   menuItemById,
 } from '../data/town';
 import { xpToReach } from '../data/progression';
-import { refreshDerived } from './character';
+import { defaultQuickSlots, refreshDerived } from './character';
+import { spellDef } from '../data/spells';
 import { makeId } from './ids';
 import { findMember, mapParty, occupiedCount, partyMembers, replaceMember } from './party';
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
@@ -232,6 +233,9 @@ export function trainLevelUp(state: GameState, characterId: string): ActionResul
   const grown = refreshDerived(bumped);
   grown.hp = grown.maxHp;
   grown.mp = grown.maxMp;
+  const defaults = defaultQuickSlots(grown.knownSpellIds);
+  grown.combatQuickSlots = grown.combatQuickSlots.map((id, i) => id ?? defaults.combatQuickSlots[i]) as Character['combatQuickSlots'];
+  grown.exploreQuickSlots = grown.exploreQuickSlots.map((id, i) => id ?? defaults.exploreQuickSlots[i]) as Character['exploreQuickSlots'];
   next.party = replaceMember(next.party, grown);
   pushLog(next, `${grown.name} reaches level ${grown.level}.`);
   return { state: next, events: [event('level_up', grown.name)] };
@@ -277,9 +281,101 @@ export function enterDungeon(state: GameState): ActionResult {
   next.screen = 'dungeon';
   next.combat = null;
   next.camp = null;
+  next.pendingTransition = null;
   next.tavernGuestId = null;
   pushLog(next, 'Lanterns lit, the party enters the Sunken Ossuary.');
   return { state: next, events: [event('enter_dungeon')] };
+}
+
+function equippedSlotOf(character: Character, instanceId: string): 'mainHand' | 'offHand' | 'armor' | null {
+  if (character.equipment.mainHand === instanceId) return 'mainHand';
+  if (character.equipment.offHand === instanceId) return 'offHand';
+  if (character.equipment.armor === instanceId) return 'armor';
+  return null;
+}
+
+function cursedWorn(character: Character, instanceId: string): boolean {
+  const slot = equippedSlotOf(character, instanceId);
+  if (!slot) return false;
+  const worn = character.inventory.find((i) => i.instanceId === instanceId);
+  return !!(worn?.isIdentified && itemTemplate(worn.templateId).cursed);
+}
+
+export function giveItem(state: GameState, fromId: string, toId: string, instanceId: string): ActionResult {
+  const next = cloneState(state);
+  if (next.screen !== 'town' && next.screen !== 'dungeon') return { state: next, events: [] };
+  const from = findMember(next.party, fromId);
+  const to = findMember(next.party, toId);
+  if (!from || !to || from.id === to.id || to.dead) {
+    pushLog(next, 'That handoff cannot be made.');
+    return { state: next, events: [] };
+  }
+  const item = from.inventory.find((i) => i.instanceId === instanceId);
+  if (!item) return { state: next, events: [] };
+  if (cursedWorn(from, instanceId)) {
+    pushLog(next, `${from.name} cannot pass on a cursed piece. The temple can break it.`);
+    return { state: next, events: [] };
+  }
+  const slot = equippedSlotOf(from, instanceId);
+  if (slot) delete from.equipment[slot];
+  from.inventory = from.inventory.filter((i) => i.instanceId !== instanceId);
+  to.inventory = [...to.inventory, item];
+  next.party = replaceMember(replaceMember(next.party, from), to);
+  pushLog(next, `${from.name} gives ${itemDisplayName(item.templateId, item.isIdentified)} to ${to.name}.`);
+  return { state: next, events: [event('give_item', item.templateId)] };
+}
+
+export function dropItem(state: GameState, characterId: string, instanceId: string): ActionResult {
+  const next = cloneState(state);
+  if (next.screen !== 'town' && next.screen !== 'dungeon') return { state: next, events: [] };
+  const character = findMember(next.party, characterId);
+  if (!character) return { state: next, events: [] };
+  const item = character.inventory.find((i) => i.instanceId === instanceId);
+  if (!item) return { state: next, events: [] };
+  if (cursedWorn(character, instanceId)) {
+    pushLog(next, `${character.name} cannot drop a cursed piece. The temple can break it.`);
+    return { state: next, events: [] };
+  }
+  const slot = equippedSlotOf(character, instanceId);
+  if (slot) delete character.equipment[slot];
+  character.inventory = character.inventory.filter((i) => i.instanceId !== instanceId);
+  next.stash = [...next.stash, item];
+  next.party = replaceMember(next.party, character);
+  pushLog(next, `${character.name} sets ${itemDisplayName(item.templateId, item.isIdentified)} aside in the company stash.`);
+  return { state: next, events: [event('drop_item', item.templateId)] };
+}
+
+export function setQuickSlot(
+  state: GameState,
+  characterId: string,
+  mode: 'combat' | 'explore',
+  index: 0 | 1 | 2,
+  spellId: string | null,
+): ActionResult {
+  const next = cloneState(state);
+  const character = findMember(next.party, characterId);
+  if (!character) return { state: next, events: [] };
+  if (spellId) {
+    const spell = spellDef(spellId);
+    if (!character.knownSpellIds.includes(spellId)) {
+      pushLog(next, `${character.name} does not know that spell.`);
+      return { state: next, events: [] };
+    }
+    if (mode === 'combat' && !spell.allowInCombat) {
+      pushLog(next, `${spell.name} is not a combat spell.`);
+      return { state: next, events: [] };
+    }
+    if (mode === 'explore' && !spell.allowInExploration) {
+      pushLog(next, `${spell.name} is not an exploration spell.`);
+      return { state: next, events: [] };
+    }
+  }
+  const slots = mode === 'combat' ? [...character.combatQuickSlots] : [...character.exploreQuickSlots];
+  slots[index] = spellId;
+  if (mode === 'combat') character.combatQuickSlots = slots as Character['combatQuickSlots'];
+  else character.exploreQuickSlots = slots as Character['exploreQuickSlots'];
+  next.party = replaceMember(next.party, character);
+  return { state: next, events: [event('quick_slot', spellId ?? 'clear')] };
 }
 
 export function returnToTown(state: GameState, now: number): ActionResult {
