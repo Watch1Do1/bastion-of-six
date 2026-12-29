@@ -18,6 +18,14 @@ export interface ItemTemplate {
   restoreMp?: number;
   /** Light profile id granted when this item is used, such as a torch. */
   lightKind?: string;
+  /** Two-handed weapons cannot be used with a shield, or while holding a torch. */
+  twoHanded?: boolean;
+  /** Accuracy penalty when this two-handed weapon is swung in a hallway. */
+  hallwayAccuracy?: number;
+  /** Extra damage when this two-handed weapon is swung in a room. */
+  roomDamageBonus?: number;
+  /** Revival draught. Usable only outside combat. */
+  revive?: boolean;
   baseValueGold: number;
   requiredLevel: number;
   allowedClasses?: string[];
@@ -120,6 +128,44 @@ export const ITEMS: Record<string, ItemTemplate> = {
     baseValueGold: 88,
     requiredLevel: 1,
   },
+  wpn_greatsword: {
+    templateId: 'wpn_greatsword',
+    name: 'Greatsword',
+    unidentifiedName: 'Unknown Great Blade',
+    category: 'weapon',
+    rarity: 'common',
+    reach: 'frontOnly',
+    damageMin: 4,
+    damageMax: 11,
+    accuracyMod: 0,
+    defenseMod: 0,
+    usableInExploration: false,
+    usableInCombat: false,
+    twoHanded: true,
+    hallwayAccuracy: -3,
+    roomDamageBonus: 2,
+    baseValueGold: 160,
+    requiredLevel: 1,
+  },
+  wpn_battleaxe: {
+    templateId: 'wpn_battleaxe',
+    name: 'Battleaxe',
+    unidentifiedName: 'Unknown Great Axe',
+    category: 'weapon',
+    rarity: 'common',
+    reach: 'frontOnly',
+    damageMin: 3,
+    damageMax: 12,
+    accuracyMod: -1,
+    defenseMod: 0,
+    usableInExploration: false,
+    usableInCombat: false,
+    twoHanded: true,
+    hallwayAccuracy: -3,
+    roomDamageBonus: 2,
+    baseValueGold: 150,
+    requiredLevel: 1,
+  },
   wpn_sling: {
     templateId: 'wpn_sling',
     name: 'Sling',
@@ -149,6 +195,7 @@ export const ITEMS: Record<string, ItemTemplate> = {
     defenseMod: 0,
     usableInExploration: false,
     usableInCombat: false,
+    twoHanded: true,
     baseValueGold: 80,
     requiredLevel: 1,
   },
@@ -495,6 +542,23 @@ export const ITEMS: Record<string, ItemTemplate> = {
     baseValueGold: 28,
     requiredLevel: 1,
   },
+  con_stillwater_draught: {
+    templateId: 'con_stillwater_draught',
+    name: 'Stillwater Draught',
+    unidentifiedName: 'Pale Sealed Draught',
+    category: 'consumable',
+    rarity: 'rare',
+    reach: 'frontOnly',
+    damageMin: 0,
+    damageMax: 0,
+    accuracyMod: 0,
+    defenseMod: 0,
+    usableInExploration: true,
+    usableInCombat: false,
+    revive: true,
+    baseValueGold: 90,
+    requiredLevel: 1,
+  },
   con_torch: {
     templateId: 'con_torch',
     name: 'Pitch Torch',
@@ -536,6 +600,8 @@ export const STORE_STOCK = [
   'wpn_dagger',
   'wpn_staff',
   'wpn_spear',
+  'wpn_greatsword',
+  'wpn_battleaxe',
   'wpn_shortbow',
   'wpn_sling',
   'arm_leather',

@@ -2,6 +2,7 @@ import { classDef, disciplineDef } from '../data/progression';
 import { itemTemplate } from '../data/items';
 import { resolveItem } from './gear';
 import { SPELLS } from '../data/spells';
+import { REVIVE_SPELL_ID } from '../data/revival';
 import { maxMpFor, isCaster, castStatValue, startingHp, storedMaxHp } from './resources';
 import type { Attributes, Character, DisciplineId, HumanClassId, ItemInstance, RaceId } from './types';
 
@@ -57,7 +58,12 @@ export function refreshDerived(character: Character): Character {
     maxMp,
     hp: character.dead ? 0 : Math.min(maxHp, Math.max(1, Math.round(hpRatio * maxHp) || maxHp)),
     mp: Math.min(maxMp, Math.round(mpRatio * maxMp)),
-    knownSpellIds: knownSpellsFor(character),
+    knownSpellIds:
+      character.mercRole === 'mender'
+        ? ['clr_minor_heal', 'clr_cure_poison', REVIVE_SPELL_ID]
+        : character.mercRole
+          ? []
+          : knownSpellsFor(character),
   };
 }
 

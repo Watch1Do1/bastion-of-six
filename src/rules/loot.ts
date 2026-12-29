@@ -2,7 +2,8 @@ import { CHESTS, type ChestDef } from '../data/dungeon';
 import { IDENTIFY_COST, isGear } from '../data/items';
 import { generateGear, itemIsGear, itemLabel, resolveItem } from './gear';
 import { EARLY_GEAR_FIGHT, GEAR_DROUGHT_CAP, combatLootTable, encounterCategory, lootTable, type LootTable } from '../data/loot';
-import { characterAccuracy, characterDefense, livingParty, slotOf } from './derived';
+import { characterAccuracy, characterDefense, livingParty, partyWiped, slotOf } from './derived';
+import { isFallen, needsBothHands, noteFoundGold, noteFoundItem, settleFallen, torchHeld } from './fallen';
 import { equippedTemplate, refreshDerived } from './character';
 import { makeId } from './ids';
 import { findMember, mapParty, partyMembers, replaceMember } from './party';
@@ -323,7 +324,8 @@ export function disarmChest(state: GameState): ActionResult {
     chestLog(chest, ok);
     pushLog(next, ok);
   }
-  if (partyWipedSafe(next)) {
+  settleFallen(next);
+  if (partyWiped(next.party)) {
     next.screen = 'defeat';
     next.chest = null;
   }
@@ -336,7 +338,8 @@ function openEncounterChest(state: GameState): ActionResult {
   if (chest.trap && !chest.disarmed) {
     springChestTrap(state, chest);
     chest.disarmed = true;
-    if (partyWipedSafe(state)) {
+    settleFallen(state);
+    if (partyWiped(state.party)) {
       state.screen = 'defeat';
       state.chest = null;
       state.loot = null;
@@ -390,7 +393,7 @@ export function assignLoot(state: GameState, instanceId: string, characterId: st
   const loot = next.loot;
   if (!loot || loot.phase !== 'assign') return { state: next, events: [] };
   if (!loot.items.some((i) => i.instanceId === instanceId)) return { state: next, events: [] };
-  if (!findMember(next.party, characterId) || findMember(next.party, characterId)?.dead) {
+  if (!findMember(next.party, characterId) || isFallen(findMember(next.party, characterId))) {
     pushLog(next, 'That companion cannot take the item.');
     return { state: next, events: [] };
   }
@@ -412,6 +415,14 @@ export function equipLoot(state: GameState, instanceId: string): ActionResult {
   const tmpl = resolveItem(item);
   if (tmpl.category !== 'weapon' && tmpl.category !== 'armor' && tmpl.category !== 'offhand') {
     pushLog(next, 'That cannot be equipped.');
+    return { state: next, events: [] };
+  }
+  if (needsBothHands(item) && character.equipment.offHand) {
+    pushLog(next, `${character.name} needs both hands for that weapon.`);
+    return { state: next, events: [] };
+  }
+  if (next.dungeon && torchHeld(next) && next.dungeon.torchBearerId === character.id && (needsBothHands(item) || tmpl.category === 'offhand')) {
+    pushLog(next, `${character.name} is holding the torch and needs a free hand.`);
     return { state: next, events: [] };
   }
   if (!character.inventory.some((i) => i.instanceId === instanceId)) {
@@ -447,6 +458,8 @@ export function finishLoot(state: GameState): ActionResult {
     }
   }
   next.gold += loot.gold;
+  noteFoundGold(next, loot.gold);
+  for (const item of loot.items) noteFoundItem(next, item);
   pushLog(next, `${loot.gold} gold is counted into the company purse.`);
   const afterBoss = loot.afterBoss;
   next.loot = null;
@@ -646,11 +659,7 @@ function springChestTrap(state: GameState, chest: ChestEncounter): void {
     pushLog(state, text);
   }
   writeRng(state, rng);
-}
-
-function partyWipedSafe(state: GameState): boolean {
-  const hero = state.party[0];
-  return !hero || hero.dead || hero.hp <= 0;
+  settleFallen(state);
 }
 
 export function revealNearbyCaches(state: GameState): string[] {

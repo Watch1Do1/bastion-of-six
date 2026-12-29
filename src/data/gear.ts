@@ -12,6 +12,9 @@ export interface GearBase {
   defenseMod: number;
   minItemLevel: number;
   valueGold: number;
+  twoHanded?: boolean;
+  hallwayAccuracy?: number;
+  roomDamageBonus?: number;
 }
 
 export interface AffixDef {
@@ -46,7 +49,9 @@ export const GEAR_BASES: GearBase[] = [
   { id: 'base_sword', name: 'Short Sword', unidentifiedName: 'Unknown Blade', category: 'weapon', reach: 'frontOnly', damageMin: 2, damageMax: 7, accuracyMod: 1, defenseMod: 0, minItemLevel: 1, valueGold: 70 },
   { id: 'base_mace', name: 'Mace', unidentifiedName: 'Unknown Haft', category: 'weapon', reach: 'frontOnly', damageMin: 2, damageMax: 6, accuracyMod: 0, defenseMod: 0, minItemLevel: 1, valueGold: 64 },
   { id: 'base_spear', name: 'Spear', unidentifiedName: 'Unknown Haft', category: 'weapon', reach: 'frontOrPolearm', damageMin: 2, damageMax: 8, accuracyMod: 0, defenseMod: 0, minItemLevel: 2, valueGold: 88 },
-  { id: 'base_bow', name: 'Shortbow', unidentifiedName: 'Unknown Bow', category: 'weapon', reach: 'ranged', damageMin: 2, damageMax: 7, accuracyMod: 1, defenseMod: 0, minItemLevel: 2, valueGold: 80 },
+  { id: 'base_greatsword', name: 'Greatsword', unidentifiedName: 'Unknown Great Blade', category: 'weapon', reach: 'frontOnly', damageMin: 4, damageMax: 11, accuracyMod: 0, defenseMod: 0, minItemLevel: 2, valueGold: 160, twoHanded: true, hallwayAccuracy: -3, roomDamageBonus: 2 },
+  { id: 'base_battleaxe', name: 'Battleaxe', unidentifiedName: 'Unknown Great Axe', category: 'weapon', reach: 'frontOnly', damageMin: 3, damageMax: 12, accuracyMod: -1, defenseMod: 0, minItemLevel: 2, valueGold: 150, twoHanded: true, hallwayAccuracy: -3, roomDamageBonus: 2 },
+  { id: 'base_bow', name: 'Shortbow', unidentifiedName: 'Unknown Bow', category: 'weapon', reach: 'ranged', damageMin: 2, damageMax: 7, accuracyMod: 1, defenseMod: 0, minItemLevel: 2, valueGold: 80, twoHanded: true },
   { id: 'base_wand', name: 'Ash Wand', unidentifiedName: 'Unknown Rod', category: 'weapon', reach: 'ranged', damageMin: 1, damageMax: 4, accuracyMod: 1, defenseMod: 0, minItemLevel: 1, valueGold: 74 },
   { id: 'base_leather', name: 'Leather Armor', unidentifiedName: 'Unknown Hide', category: 'armor', reach: 'frontOnly', damageMin: 0, damageMax: 0, accuracyMod: 0, defenseMod: 2, minItemLevel: 1, valueGold: 60 },
   { id: 'base_chain', name: 'Chain Shirt', unidentifiedName: 'Unknown Mail', category: 'armor', reach: 'frontOnly', damageMin: 0, damageMax: 0, accuracyMod: 0, defenseMod: 4, minItemLevel: 3, valueGold: 150 },

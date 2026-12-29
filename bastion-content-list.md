@@ -2,7 +2,7 @@
 
 Readable reference for the Sunken Ossuary layer. Promotion spells and second-discipline access are listed as hooks only.
 
-Playable spells: 47. Monster types: 15.
+Playable spells: 48. Monster types: 15.
 
 ## Spells
 
@@ -32,6 +32,7 @@ Playable spells: 47. Monster types: 15.
 | Smite | 3 | 5 | combat | Holy | damage, holy | singleEnemy | Sacred force, harsher against the undead. |
 | Ward Against Venom | 3 | 4 | both | Protection | resist, buff | party | A quiet blessing that turns aside poison for a while. |
 | Mend the Company | 4 | 8 | both | Healing | heal | party | A shared prayer that closes lesser wounds across the company. |
+| Kindle the Fallen | 4 | 14 | utility | Healing | revive, heal | singleAlly | Call a fallen companion back. Outside combat only. They rise at low health, weakened until they rest. |
 | Rebuke the Restless | 4 | 6 | combat | Holy | damage, holy, control | enemyGroup | Holy pressure that scorches undead and unsettles the living. |
 | Read the Unseen | 5 | 3 | utility | Detection | detect | dungeon | Sense hidden caches and name which carried pieces are touched by magic. |
 | Sanctuary | 5 | 6 | combat | Protection | ward, buff | party | Raise the company’s Defense for a few rounds. |
@@ -165,7 +166,13 @@ The book keeps five tabs in a fixed order: Attack, Control, Restore, Guard, Expl
 
 Starting HP is the class or discipline base plus the Constitution modifier. Each later level rolls that class die, keeps at least about 40% of the die, adds the Constitution modifier, and never gains less than 1. The roll is stored on the character.
 
-Hallway tiles let only the front three strike in melee. Back ranks can still use a ranged weapon, a spell, an item, or Defend. Rooms allow melee from any slot. The Brass Needle sells a Sling, and martial heroes start with one.
+Hallway tiles let only the front three strike in ordinary melee. A spear or staff can thrust from the back rank. Back ranks can still use a ranged weapon, a spell, an item, or Defend. Rooms allow melee from any slot. A Greatsword or Battleaxe hits harder in a room and is less accurate in a hallway. The wielder can draw a one-handed backup. The Brass Needle sells a Spear, a Greatsword, a Battleaxe, and a Sling, and martial heroes start with a Sling.
+
+A torch takes one hand. The torchbearer cannot use a two-handed weapon, a bow, or a shield while holding it. Light spells need no hand. Without light, the party fights at −4 Accuracy.
+
+Camp only in a room. One living companion may stand watch: the watcher recovers less, and the ambush chance is halved. A lone hero can rest with no watch.
+
+At 0 HP a companion is Fallen. They stay in the party, take no turns, and mercenaries move to the back. Healing and camping do not raise them. Kindle the Fallen, or a Stillwater Draught from The Stillwater Sanctum, brings them back at low HP and weakened until they rest. If the hero is still fallen when the expedition ends, the hero is carried home and loses gold and loot found on that expedition. Experience and gear brought in are kept.
 
 Ordinary fights can surprise either side, about 10% each way before modifiers. A Scout or a Rogue improves the party's odds. Exploring without light makes an enemy surprise more likely. The surprised side loses its first turn. The Warden fight has no surprise.
 
@@ -176,7 +183,7 @@ Combat playback shows one action at a time. Normal is 550 ms to announce the act
 Common pieces have no affixes. Fine pieces carry one or two. Rare pieces carry several and a generated name. Relics are hand-made.
 Accuracy affixes stay at +1, and generated weapons cap Accuracy at +2.
 
-Bases: Dagger, Short Sword, Mace, Spear, Shortbow, Ash Wand, Leather Armor, Chain Shirt, Buckler, Kite Shield.
+Bases: Dagger, Short Sword, Mace, Spear, Greatsword, Battleaxe, Shortbow, Ash Wand, Leather Armor, Chain Shirt, Buckler, Kite Shield.
 
 Affixes: Honed (damage), Heavy (damage), True-Edged (accuracy), Warded (defense), Close-Banded (defense), Vital (hp), of the Ossuary (damage), of Warding (defense), of Vigor (hp), of Focus (mp), of Venomward (poisonResist), of the Steady Hand (accuracy).
 

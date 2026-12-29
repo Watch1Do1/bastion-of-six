@@ -72,7 +72,7 @@ describe('spell lists', () => {
     for (const learner of LEARNABLE_LISTS) {
       const list = spellsForLearner(learner);
       expect(list.length).toBeGreaterThanOrEqual(8);
-      expect(list.length).toBeLessThanOrEqual(10);
+      expect(list.length).toBeLessThanOrEqual(learner === 'cleric' ? 11 : 10);
       expect(list.every((spell) => spell.effectKinds.length > 0 && spell.effects.length > 0)).toBe(true);
     }
     expect(SPELLS.pal_lay_hands.promotionOnly).toBe(true);

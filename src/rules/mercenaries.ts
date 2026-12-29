@@ -10,6 +10,7 @@ import {
   starterRolesFor,
 } from '../data/mercenaries';
 import { classDef } from '../data/progression';
+import { REVIVE_SPELL_ID } from '../data/revival';
 import { levelHpGain } from './resources';
 import { createCharacter, refreshDerived } from './character';
 import { activeHero, deployHero, findMerc, persistActiveHero } from './heroes';
@@ -92,9 +93,9 @@ export function makeMercenary(
   };
   character = refreshDerived(character);
   if (role === 'mender') {
-    character.knownSpellIds = ['clr_minor_heal', 'clr_cure_poison'];
+    character.knownSpellIds = menderSpells();
     character.combatQuickSlots = ['clr_minor_heal', 'clr_cure_poison', null];
-    character.exploreQuickSlots = ['clr_minor_heal', 'clr_cure_poison', null];
+    character.exploreQuickSlots = menderExploreSlots();
   } else {
     character.knownSpellIds = [];
     character.combatQuickSlots = [null, null, null];
@@ -114,6 +115,15 @@ export function makeMercenary(
     ];
   }
   return { rng, character, backstory: mercBackstory(role, nameIndex) };
+}
+
+/** Menders can raise a fallen hero after a fight if they still have the mana. */
+export function menderSpells(_level?: number): string[] {
+  return ['clr_minor_heal', 'clr_cure_poison', REVIVE_SPELL_ID];
+}
+
+export function menderExploreSlots(_level?: number): [string | null, string | null, string | null] {
+  return ['clr_minor_heal', 'clr_cure_poison', REVIVE_SPELL_ID];
 }
 
 export function refreshHirePool(state: GameState): void {

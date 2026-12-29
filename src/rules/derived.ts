@@ -48,16 +48,21 @@ export function canMeleeFromSlot(character: Character, slotIndex: number): boole
   return false;
 }
 
-/** Hallways limit melee to the front three. Rooms let every slot strike. Ranged weapons work from any slot. */
+/**
+ * Hallways limit ordinary melee to the front three.
+ * A spear or staff can still thrust from the back rank.
+ * Rooms let every slot strike. Ranged weapons work from any slot.
+ */
 export function canStrikeFromSlot(character: Character, slotIndex: number, space: 'hallway' | 'room'): boolean {
   if (weaponReach(character) === 'ranged') return true;
   if (space === 'room') return true;
+  if (weaponReach(character) === 'frontOrPolearm') return true;
   return FRONT_SLOTS.includes(slotIndex);
 }
 
 export function strikeBlockReason(character: Character, slotIndex: number, space: 'hallway' | 'room'): string | null {
   if (canStrikeFromSlot(character, slotIndex, space)) return null;
-  return `${character.name} is in the back rank. In a hallway only the front three can strike in melee. Use a ranged weapon, a spell, an item, or Defend.`;
+  return `${character.name} is in the back rank. In a hallway only the front three can strike in melee, unless they carry a spear. Use a spear, a ranged weapon, a spell, an item, or Defend.`;
 }
 
 export function livingParty(party: PartySlots): Character[] {
@@ -68,7 +73,7 @@ export function partyWiped(party: PartySlots): boolean {
   return livingParty(party).length === 0;
 }
 
-/** The expedition ends when the hero falls, even if mercenaries still stand. */
+/** True when the hero is at 0 HP. The expedition continues if anyone else still stands. */
 export function heroFallen(party: PartySlots): boolean {
   const hero = party[0];
   return !hero || hero.dead || hero.hp <= 0;

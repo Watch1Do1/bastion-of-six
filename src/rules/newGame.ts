@@ -28,6 +28,7 @@ export function createTitleState(seed: number, now: number): GameState {
     log: [],
     lastSaveAt: null,
     lastCombatResult: null,
+    expeditionLoss: null,
     bossDefeated: false,
     createdAt: now,
     leaderPeerId: 'local',

@@ -143,6 +143,7 @@ export function menuItemById(tavern: TavernDef, itemId: string): TavernMenuItem 
 export const INN_REST_COST = 0;
 export const TEMPLE_HEAL_PER_HP = 1;
 export const TEMPLE_REVIVE_COST = 60;
+export const TEMPLE_DRAUGHT_COST = 90;
 export const TEMPLE_CURE_COST = 20;
 
 export type BuildingKind = 'inn' | 'temple' | 'store' | 'training' | 'tavern';

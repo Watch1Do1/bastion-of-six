@@ -51,7 +51,8 @@ export type SpellEffectKind =
   | 'swap'
   | 'regen'
   | 'resist'
-  | 'holy';
+  | 'holy'
+  | 'revive';
 export type SpellTarget =
   | 'self'
   | 'singleAlly'
@@ -72,7 +73,8 @@ export type StatusId =
   | 'regen'
   | 'resist'
   | 'sanctuary'
-  | 'hex';
+  | 'hex'
+  | 'weakened';
 export type MonsterCategory = 'humanoid' | 'undead' | 'beast' | 'magical' | 'constructed' | 'boss';
 export type MonsterSpecial = 'none' | 'poison' | 'pack' | 'drain' | 'bolt' | 'shock' | 'chill';
 export type AffixStat = 'damage' | 'defense' | 'accuracy' | 'hp' | 'mp' | 'poisonResist';
@@ -333,6 +335,20 @@ export interface CampState {
   ticksDone: number;
   ambushRolled: boolean;
   interrupted: boolean;
+  /** Living companion posted on watch, or null when the whole party rests. */
+  watchId: string | null;
+}
+
+export interface ExpeditionFind {
+  instanceId: string;
+  name: string;
+}
+
+export interface ExpeditionLoss {
+  goldLost: number;
+  goldKept: number;
+  itemsLost: string[];
+  xpKept: boolean;
 }
 
 export interface RevealedMap {
@@ -373,6 +389,16 @@ export interface DungeonRun {
   expeditionGearFound: boolean;
   /** Locked when the expedition starts. Mercenaries count fully. */
   expeditionPartySize: number;
+  /** Companion holding a lit torch. Light spells need no bearer. */
+  torchBearerId: string | null;
+  /** Purse at the moment the expedition began. */
+  expeditionGoldStart: number;
+  /** Item instance ids carried in when the expedition began. */
+  expeditionItemIds: string[];
+  /** Gold found on this expedition, kept for the carried-home summary. */
+  expeditionGoldFound: number;
+  /** Named finds from this expedition. */
+  expeditionFinds: ExpeditionFind[];
 }
 
 export interface GameLogEntry {
@@ -439,6 +465,8 @@ export interface GameState {
   log: GameLogEntry[];
   lastSaveAt: number | null;
   lastCombatResult: CombatResult | null;
+  /** Set when a fallen hero is carried home and expedition gains are lost. */
+  expeditionLoss: ExpeditionLoss | null;
   bossDefeated: boolean;
   createdAt: number;
   /** Leader peer for later co-op. Solo uses 'local'. */
@@ -485,6 +513,7 @@ export type GameAction =
   | { type: 'INN_SAVE'; now: number }
   | { type: 'TEMPLE_HEAL' }
   | { type: 'TEMPLE_REVIVE'; characterId: string }
+  | { type: 'TEMPLE_BUY_DRAUGHT'; characterId: string }
   | { type: 'TEMPLE_CURE' }
   | { type: 'STORE_BUY'; templateId: string; characterId: string }
   | { type: 'STORE_SELL'; instanceId: string; characterId: string }
@@ -512,10 +541,13 @@ export type GameAction =
   | { type: 'TEMPLE_UNCURSE'; characterId: string; instanceId: string }
   | { type: 'CAST_EXPLORE'; casterId: string; spellId: string; targetId?: string; slotA?: number; slotB?: number; instanceId?: string }
   | { type: 'USE_ITEM'; characterId: string; instanceId: string; targetId?: string }
-  | { type: 'START_CAMP' }
+  | { type: 'START_CAMP'; watchId?: string | null }
   | { type: 'CAMP_TICK' }
   | { type: 'BREAK_CAMP' }
+  | { type: 'SET_TORCH_BEARER'; characterId: string }
   | { type: 'COMBAT_ATTACK'; targetId: string }
+  | { type: 'COMBAT_PASS_TORCH'; characterId: string }
+  | { type: 'COMBAT_BACKUP' }
   | { type: 'COMBAT_CAST'; spellId: string; targetId?: string; slotA?: number; slotB?: number }
   | { type: 'COMBAT_ITEM'; instanceId: string; targetId?: string }
   | { type: 'COMBAT_DEFEND' }

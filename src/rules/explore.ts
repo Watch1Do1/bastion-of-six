@@ -14,6 +14,17 @@ import { revealNearbyCaches } from './loot';
 import { spellDef } from '../data/spells';
 import { beginCombat, carryHeroHome } from './combat';
 import { campAmbushChance, campHpRegen, campMpRegen, walkMpRegen } from './resources';
+import {
+  canCampHere,
+  clearWeakened,
+  ensureTorchBearer,
+  isFallen,
+  reviveMember,
+  settleFallen,
+  watchedAmbushChance,
+  watchRecovery,
+} from './fallen';
+import { partyWiped } from './derived';
 import { chance, pickOne, rollDie } from './rng';
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
 import type {
@@ -28,6 +39,35 @@ import type {
 } from './types';
 import { FACING_DELTA, MAP_SIZE } from './types';
 import { heroFallen, livingParty } from './derived';
+
+function returnToTownSafe(state: GameState, now: number): void {
+  const fallenMercs = partyMembers(state.party).filter((member) => member.id !== state.party[0]?.id && isFallen(member));
+  const heroRecord = state.heroes.find((entry) => entry.id === state.activeHeroId);
+  if (heroRecord) {
+    for (const merc of heroRecord.mercenaries) {
+      const live = state.party.find((slot) => slot?.id === merc.character.id);
+      if (live && isFallen(live)) {
+        merc.needsRecovery = true;
+        merc.character = { ...live, dead: true, hp: 0 };
+      }
+    }
+    heroRecord.fieldIds = heroRecord.fieldIds.filter((id) => !heroRecord.mercenaries.find((merc) => merc.character.id === id)?.needsRecovery);
+  }
+  state.party = clearWeakened(state.party);
+  state.screen = 'town';
+  state.townBuilding = 'square';
+  state.dungeon = null;
+  state.combat = null;
+  state.camp = null;
+  state.tavernGuestId = null;
+  state.lastSaveAt = now;
+  state.party = mapParty(state.party, (c) => ({ ...c, activeMealBuff: null }));
+  if (fallenMercs.length) {
+    pushLog(state, `You climb back into Hearthwatch. ${fallenMercs.map((member) => member.name).join(', ')} still need the Stillwater Sanctum.`);
+  } else {
+    pushLog(state, 'You climb back into Hearthwatch.');
+  }
+}
 import { findMember, mapParty, partyMembers, swapSlots } from './party';
 import { itemLabel } from './gear';
 
@@ -71,6 +111,11 @@ export function createDungeonRun(): DungeonRun {
     fightsSinceGear: 0,
     expeditionGearFound: false,
     expeditionPartySize: 1,
+    torchBearerId: null,
+    expeditionGoldStart: 0,
+    expeditionItemIds: [],
+    expeditionGoldFound: 0,
+    expeditionFinds: [],
   };
   revealAround(run);
   return run;
@@ -148,6 +193,7 @@ function poisonTick(state: GameState): void {
     pushLog(state, `Poison bites ${c.name} for 1.`);
     return { ...c, hp, dead: hp <= 0 };
   });
+  settleFallen(state);
 }
 
 function moveDelta(facing: Facing, dir: MoveDir): { dx: number; dy: number } {
@@ -297,12 +343,12 @@ export function confirmTransition(state: GameState, now: number): ActionResult {
   if (!run || !pending || next.screen !== 'dungeon') return { state: next, events: [] };
   next.pendingTransition = null;
   if (pending.kind === 'exit') {
-    next.screen = 'town';
-    next.townBuilding = 'square';
-    next.dungeon = null;
-    next.party = mapParty(next.party, (c) => ({ ...c, activeMealBuff: null }));
-    next.lastSaveAt = now;
-    pushLog(next, 'You climb back into Hearthwatch.');
+    if (heroFallen(next.party) || partyWiped(next.party)) {
+      carryHeroHome(next);
+      next.lastSaveAt = now;
+      return { state: next, events: [event('exit_dungeon')] };
+    }
+    returnToTownSafe(next, now);
     return { state: next, events: [event('exit_dungeon')] };
   }
   if (pending.kind === 'descend') {
@@ -313,8 +359,12 @@ export function confirmTransition(state: GameState, now: number): ActionResult {
   }
   const dest = run.floorIndex - 1;
   if (dest < 0) {
-    next.screen = 'town';
-    next.dungeon = null;
+    if (heroFallen(next.party) || partyWiped(next.party)) {
+      carryHeroHome(next);
+      next.lastSaveAt = now;
+      return { state: next, events: [event('exit_dungeon')] };
+    }
+    returnToTownSafe(next, now);
     return { state: next, events: [event('exit_dungeon')] };
   }
   const stairs = findStairsDown(dest);
@@ -412,10 +462,14 @@ export function moveParty(state: GameState, dir: MoveDir, now: number): ActionRe
   }
 
   triggerTrap(next, events);
-  if (heroFallen(next.party)) {
-    pushLog(next, `${next.party[0]?.name ?? 'The hero'} falls. The expedition is over.`);
+  settleFallen(next);
+  if (partyWiped(next.party)) {
+    pushLog(next, 'The whole company falls. The expedition is over.');
     carryHeroHome(next);
     return { state: next, events: [...events, event('party_wipe')] };
+  }
+  if (heroFallen(next.party)) {
+    pushLog(next, `${next.party[0]?.name ?? 'The hero'} falls. The company can camp and raise them before the expedition ends.`);
   }
   const special = checkFixedOrBoss(next);
   if (special) return special;
@@ -544,6 +598,19 @@ export function castExplore(
     if (effect.type === 'identify') {
       pushLog(next, 'Choose an unknown item to identify.');
     }
+    if (effect.type === 'revive') {
+      const tid = targetId ?? caster.id;
+      const target = findMember(next.party, tid);
+      if (!target || !isFallen(target)) {
+        pushLog(next, 'Kindle the Fallen needs a fallen companion.');
+        caster.mp += spell.manaCost;
+        next.party = mapParty(next.party, (c) => (c.id === caster.id ? caster : c));
+        return { state: next, events: [] };
+      }
+      next.party = mapParty(next.party, (c) => (c.id === tid ? reviveMember(c) : c.id === caster.id ? caster : c));
+      pushLog(next, `${caster.name} kindles ${target.name}. They rise at low health, weakened until they rest. No experience is lost.`);
+      return { state: next, events: [event('revive', target.name)] };
+    }
     if (effect.type === 'heal') {
       const power = Math.round(effect.baseValue + (spell.castingStat === 'faith' ? caster.attributes.faith : caster.attributes.int) * spell.scalingRatio);
       if (spell.targetType === 'party') {
@@ -604,12 +671,33 @@ export function useExploreItem(state: GameState, characterId: string, instanceId
   const user = findMember(next.party, characterId);
   // Item use out of combat never blocks or interrupts a step.
   if (!user || (next.screen !== 'dungeon' && next.screen !== 'town')) return { state: next, events: [] };
+  if (isFallen(user)) {
+    pushLog(next, `${user.name} is fallen and cannot use an item.`);
+    return { state: next, events: [] };
+  }
   const item = user.inventory.find((i) => i.instanceId === instanceId);
   if (!item) return { state: next, events: [] };
   const tmpl = itemTemplate(item.templateId);
   if (!tmpl.usableInExploration) {
     pushLog(next, `${tmpl.name} cannot be used here.`);
     return { state: next, events: [] };
+  }
+  if (tmpl.revive) {
+    if (next.screen !== 'dungeon' || !next.dungeon) {
+      pushLog(next, `${tmpl.name} is for the dungeon, outside combat.`);
+      return { state: next, events: [] };
+    }
+    const fallen = findMember(next.party, targetId ?? '');
+    if (!fallen || !isFallen(fallen)) {
+      pushLog(next, 'Choose a fallen companion for the Stillwater Draught.');
+      return { state: next, events: [] };
+    }
+    user.inventory = user.inventory
+      .map((i) => (i.instanceId === instanceId ? { ...i, quantity: i.quantity - 1 } : i))
+      .filter((i) => i.quantity > 0);
+    next.party = mapParty(next.party, (c) => (c.id === user.id ? user : c.id === fallen.id ? reviveMember(c) : c));
+    pushLog(next, `${user.name} gives ${fallen.name} a Stillwater Draught. They rise at low health, weakened until they rest. No experience is lost.`);
+    return { state: next, events: [event('revive', fallen.name)] };
   }
   if (tmpl.lightKind) {
     if (!next.dungeon || next.screen !== 'dungeon') {
@@ -630,6 +718,7 @@ export function useExploreItem(state: GameState, characterId: string, instanceId
   next.party = mapParty(next.party, (c) => {
     const base = c.id === user.id ? user : c;
     if (base.id !== tid) return base;
+    if (isFallen(base) && (tmpl.healAmount || tmpl.restoreMp || tmpl.curePoison)) return base;
     let hp = base.hp;
     let mp = base.mp;
     let statuses = base.statuses;
@@ -640,6 +729,7 @@ export function useExploreItem(state: GameState, characterId: string, instanceId
   });
   if (tmpl.lightKind && next.dungeon) {
     applyLight(next.dungeon, tmpl.lightKind);
+    if (tmpl.lightKind === 'torch') ensureTorchBearer(next);
     revealAround(next.dungeon);
     const profile = activeLight(next.dungeon);
     pushLog(
@@ -665,16 +755,37 @@ function consumeCampKit(state: GameState): boolean {
   return false;
 }
 
-export function startCamp(state: GameState): ActionResult {
+export function startCamp(state: GameState, watchId?: string | null): ActionResult {
   const next = cloneState(state);
   if (!next.dungeon || next.screen !== 'dungeon') return { state: next, events: [] };
+  const blocked = canCampHere(next);
+  if (blocked) {
+    pushLog(next, blocked);
+    return { state: next, events: [event('camp_blocked', blocked)] };
+  }
+  const living = livingParty(next.party);
+  let watch: string | null = watchId ?? null;
+  if (watch) {
+    const watcher = living.find((member) => member.id === watch);
+    if (!watcher) {
+      pushLog(next, 'Only a living companion can stand watch.');
+      return { state: next, events: [] };
+    }
+    if (living.length === 1) watch = null;
+  }
   if (!consumeCampKit(next)) {
     pushLog(next, 'The party has no camp kit.');
     return { state: next, events: [event('no_kit')] };
   }
   next.screen = 'camp';
-  next.camp = { ticksTotal: 8, ticksDone: 0, ambushRolled: false, interrupted: false };
-  pushLog(next, 'The party makes camp. The fire is a beacon in the dark.');
+  next.camp = { ticksTotal: 8, ticksDone: 0, ambushRolled: false, interrupted: false, watchId: watch };
+  const watcher = watch ? living.find((member) => member.id === watch) : null;
+  pushLog(
+    next,
+    watcher
+      ? `The party makes camp in the room. ${watcher.name} stands watch, recovers less, and the ambush chance drops.`
+      : 'The party makes camp in the room. No watch is posted, so everyone recovers fully. A lone hero can still rest.',
+  );
   return { state: next, events: [event('camp_start')] };
 }
 
@@ -684,7 +795,10 @@ export function campTick(state: GameState): ActionResult {
   if (!next.camp || !next.dungeon || next.screen !== 'camp') return { state: next, events };
   if (!next.camp.ambushRolled) {
     next.camp.ambushRolled = true;
-    const risk = campAmbushChance(next.dungeon.floorIndex, next.dungeon.consecutiveRestsOnFloor);
+    const risk = watchedAmbushChance(
+      campAmbushChance(next.dungeon.floorIndex, next.dungeon.consecutiveRestsOnFloor),
+      next.camp.watchId,
+    );
     let rng = rngOf(next);
     const rolled = chance(rng, risk);
     rng = rolled.rng;
@@ -701,17 +815,19 @@ export function campTick(state: GameState): ActionResult {
   }
   next.party = mapParty(next.party, (c) => {
     if (c.dead) return c;
+    const watching = next.camp?.watchId === c.id;
     return {
       ...c,
-      hp: Math.min(c.maxHp, c.hp + campHpRegen(c.level)),
-      mp: Math.min(c.maxMp, c.mp + (c.maxMp > 0 ? campMpRegen(c.maxMp) : 0)),
+      hp: Math.min(c.maxHp, c.hp + watchRecovery(campHpRegen(c.level), watching)),
+      mp: Math.min(c.maxMp, c.mp + (c.maxMp > 0 ? watchRecovery(campMpRegen(c.maxMp), watching) : 0)),
     };
   });
   next.camp.ticksDone += 1;
   if (next.camp.ticksDone >= next.camp.ticksTotal) {
+    next.party = clearWeakened(next.party);
     next.screen = 'dungeon';
     next.camp = null;
-    pushLog(next, 'Camp breaks. The party is rested, if not entirely safe.');
+    pushLog(next, 'Camp breaks. The party is rested, if not entirely safe. Weakened companions recover their full strength.');
     events.push(event('camp_end'));
   }
   return { state: next, events };

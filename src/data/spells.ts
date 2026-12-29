@@ -18,7 +18,8 @@ export type SpellEffectType =
   | 'regen'
   | 'resist'
   | 'poison'
-  | 'hex';
+  | 'hex'
+  | 'revive';
 
 export interface SpellDef {
   id: string;
@@ -330,6 +331,23 @@ export const SPELLS: Record<string, SpellDef> = {
     learners: ['cleric'],
     unlockLevel: 3,
     effects: [{ type: 'resist', baseValue: 1, duration: 8, statusId: 'resist' }],
+  }),
+  clr_kindle_fallen: spell({
+    id: 'clr_kindle_fallen',
+    name: 'Kindle the Fallen',
+    school: 'divine',
+    manaCost: 14,
+    cooldownSteps: 0,
+    targetType: 'singleAlly',
+    castingStat: 'faith',
+    scalingRatio: 0,
+    description: 'Call a fallen companion back. Outside combat only. They rise at low health, weakened until they rest.',
+    use: 'utility',
+    role: 'Healing',
+    effectKinds: ['revive', 'heal'],
+    learners: ['cleric'],
+    unlockLevel: 4,
+    effects: [{ type: 'revive', baseValue: 4 }],
   }),
   clr_rebuke: spell({
     id: 'clr_rebuke',

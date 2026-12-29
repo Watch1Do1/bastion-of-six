@@ -231,7 +231,7 @@ describe('simulated expeditions', () => {
       for (let fight = 0; fight < 4; fight += 1) {
         state = beginCombat(state, scaleEncounter(['wolf', 'rat'], 1), 'wander', `lone_${i}_${fight}`).state;
         state = playFight(state, true);
-        if (state.screen === 'town' || !state.party[0] || state.party[0].hp <= 0) {
+        if (state.screen === 'town' || state.screen === 'defeat' || !state.party[0] || state.party[0].hp <= 0) {
           fallen = true;
           break;
         }
@@ -254,7 +254,7 @@ describe('simulated expeditions', () => {
     state = beginCombat(state, scaleEncounter(['goblin', 'rat'], 3), 'wander', 'pair').state;
     const plain = () => state.combat?.log.some((line) => /bites|hits|misses/.test(line));
     state = playFight(state, false);
-    expect(state.screen === 'town' || state.screen === 'dungeon' || state.screen === 'loot' || state.screen === 'chest').toBe(true);
+    expect(state.screen === 'town' || state.screen === 'defeat' || state.screen === 'dungeon' || state.screen === 'loot' || state.screen === 'chest').toBe(true);
     void plain;
   });
 
@@ -292,11 +292,12 @@ describe('simulated expeditions', () => {
     state.party[0] = { ...state.party[0]!, hp: 1 };
     state = beginCombat(state, ['boss_warden', 'skeleton'], 'boss', 'wipe').state;
     state = playFight(state, false);
-    if (state.lastCombatResult?.kind === 'defeat' || state.screen === 'town') {
-      expect(state.screen).toBe('town');
+    if (state.lastCombatResult?.kind === 'defeat' || state.screen === 'defeat' || state.screen === 'town') {
+      expect(state.screen === 'defeat' || state.screen === 'town').toBe(true);
       expect(state.party[0]?.name).toBe('Aldric');
       expect(state.party[0]?.hp).toBeGreaterThan(0);
       expect(state.heroes[0]?.character.dead).toBe(false);
+      expect(state.expeditionLoss).toBeTruthy();
     }
   });
 

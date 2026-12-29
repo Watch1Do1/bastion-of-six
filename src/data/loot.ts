@@ -30,6 +30,7 @@ const CONSUMABLES: LootEntry[] = [
   { kind: 'item', templateId: 'con_potion', weight: 16, unidentifiedChance: 0.1 },
   { kind: 'item', templateId: 'con_antidote', weight: 10, unidentifiedChance: 0.08 },
   { kind: 'item', templateId: 'con_ether', weight: 8, unidentifiedChance: 0.08 },
+  { kind: 'item', templateId: 'con_stillwater_draught', weight: 1, unidentifiedChance: 0.05 },
   { kind: 'nothing', weight: 18, unidentifiedChance: 0 },
 ];
 

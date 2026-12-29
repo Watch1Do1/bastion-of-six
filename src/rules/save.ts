@@ -114,6 +114,21 @@ export function deserializeState(raw: string): GameState {
   }
   if (parsed.dungeon && parsed.dungeon.lightKind === undefined) parsed.dungeon.lightKind = parsed.dungeon.lightUntilStep >= parsed.dungeon.steps ? 'mag_light' : null;
   if (parsed.dungeon && parsed.dungeon.lightWarnShown === undefined) parsed.dungeon.lightWarnShown = false;
+  if (parsed.dungeon && parsed.dungeon.torchBearerId === undefined) parsed.dungeon.torchBearerId = parsed.party.find((member) => member && !member.dead)?.id ?? null;
+  if (parsed.dungeon && !Array.isArray(parsed.dungeon.expeditionItemIds)) {
+    const ids: string[] = [];
+    for (const member of parsed.party) {
+      if (!member) continue;
+      for (const item of member.inventory ?? []) ids.push(item.instanceId);
+    }
+    for (const item of parsed.stash ?? []) ids.push(item.instanceId);
+    parsed.dungeon.expeditionItemIds = ids;
+    parsed.dungeon.expeditionGoldStart = parsed.gold ?? 0;
+    parsed.dungeon.expeditionGoldFound = 0;
+    parsed.dungeon.expeditionFinds = [];
+  }
+  if (parsed.camp && parsed.camp.watchId === undefined) parsed.camp.watchId = null;
+  if (parsed.expeditionLoss === undefined) parsed.expeditionLoss = null;
   if (parsed.combat) {
     parsed.combat.impacts = parsed.combat.impacts ?? [];
     parsed.combat.impactSeq = parsed.combat.impactSeq ?? 0;

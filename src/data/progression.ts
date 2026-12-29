@@ -78,6 +78,7 @@ export const HUMAN_CLASSES: ClassDef[] = [
       { level: 3, spellId: 'clr_venom_ward' },
       { level: 4, spellId: 'clr_rebuke' },
       { level: 4, spellId: 'clr_mend_company' },
+      { level: 4, spellId: 'clr_kindle_fallen' },
       { level: 5, spellId: 'clr_detect_magic' },
       { level: 5, spellId: 'clr_sanctuary' },
     ],

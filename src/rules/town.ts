@@ -4,6 +4,7 @@ import {
   GILDED_FLAGON,
   TEMPLE_CURE_COST,
   TEMPLE_HEAL_PER_HP,
+  TEMPLE_DRAUGHT_COST,
   TEMPLE_REVIVE_COST,
   menuItemById,
 } from '../data/town';
@@ -20,7 +21,9 @@ import { createDungeonRun } from './explore';
 import { refreshHirePool } from './mercenaries';
 import { persistActiveHero } from './heroes';
 import { carryHeroHome } from './combat';
-import { heroFallen } from './derived';
+import { heroFallen, partyWiped } from './derived';
+import { chooseTorchBearer, clearWeakened, ensureExpeditionLedger, isFallen, needsBothHands, snapshotExpedition, torchHeld } from './fallen';
+import { REVIVE_ITEM_ID } from '../data/revival';
 
 export function enterBuilding(state: GameState, building: TownBuilding): ActionResult {
   const next = cloneState(state);
@@ -69,7 +72,7 @@ export function innRest(state: GameState, now: number): ActionResult {
       ...c,
       hp: c.maxHp,
       mp: c.maxMp,
-      statuses: c.statuses.filter((s) => s.id !== 'poison'),
+      statuses: c.statuses.filter((s) => s.id !== 'poison' && s.id !== 'weakened'),
     };
   });
   next.lastSaveAt = now;
@@ -111,6 +114,26 @@ export function templeRevive(state: GameState, characterId: string): ActionResul
   );
   pushLog(next, `${target.name} draws breath again.`);
   return { state: next, events: [event('revive', target.name)] };
+}
+
+export function templeBuyDraught(state: GameState, characterId: string): ActionResult {
+  const next = cloneState(state);
+  const buyer = findMember(next.party, characterId) ?? next.party[0];
+  if (!buyer) return { state: next, events: [] };
+  if (next.gold < TEMPLE_DRAUGHT_COST) {
+    pushLog(next, 'A Stillwater Draught costs more gold than you have.');
+    return { state: next, events: [] };
+  }
+  const idRoll = makeId(rngOf(next), 'itm');
+  writeRng(next, idRoll.rng);
+  next.gold -= TEMPLE_DRAUGHT_COST;
+  buyer.inventory = [
+    ...buyer.inventory,
+    { instanceId: idRoll.id, templateId: REVIVE_ITEM_ID, isIdentified: true, quantity: 1 },
+  ];
+  next.party = replaceMember(next.party, buyer);
+  pushLog(next, `${buyer.name} buys a Stillwater Draught for ${TEMPLE_DRAUGHT_COST} gold. It raises a fallen companion outside combat.`);
+  return { state: next, events: [event('buy_draught')] };
 }
 
 export function templeCure(state: GameState): ActionResult {
@@ -206,6 +229,29 @@ export function equipItem(state: GameState, characterId: string, instanceId: str
   if (worn?.isIdentified && resolveItem(worn).cursed) {
     pushLog(next, `${character.name} cannot set aside a cursed piece. The Stillwater Sanctum can break it.`);
     return { state: next, events: [] };
+  }
+  if (tmpl.twoHanded || needsBothHands(item)) {
+    const wornOff = character.equipment.offHand
+      ? character.inventory.find((entry) => entry.instanceId === character.equipment.offHand)
+      : undefined;
+    if (wornOff?.isIdentified && resolveItem(wornOff).cursed) {
+      pushLog(next, `${character.name} cannot set aside a cursed shield. The Stillwater Sanctum can break it.`);
+      return { state: next, events: [] };
+    }
+    delete character.equipment.offHand;
+  }
+  if (slot === 'offHand' && character.equipment.mainHand) {
+    const main = character.inventory.find((entry) => entry.instanceId === character.equipment.mainHand);
+    if (needsBothHands(main)) {
+      pushLog(next, `${character.name} needs both hands for that weapon.`);
+      return { state: next, events: [] };
+    }
+  }
+  if (next.dungeon && torchHeld(next) && next.dungeon.torchBearerId === character.id) {
+    if (needsBothHands(item) || slot === 'offHand') {
+      pushLog(next, `${character.name} is holding the torch and needs a free hand. Light spells need no hand.`);
+      return { state: next, events: [] };
+    }
   }
   character.equipment[slot] = instanceId;
   const grown = refreshDerived(character);
@@ -326,6 +372,10 @@ export function enterDungeon(state: GameState): ActionResult {
   next.dungeon = createDungeonRun();
   next.dungeon.expeditionPartySize = Math.max(1, occupiedCount(next.party));
   next.dungeon.mealBuffId = partyMembers(next.party).find((c) => c.activeMealBuff)?.activeMealBuff?.buffId ?? null;
+  snapshotExpedition(next);
+  ensureExpeditionLedger(next);
+  next.dungeon.torchBearerId = chooseTorchBearer(next)?.id ?? next.party[0]?.id ?? null;
+  next.expeditionLoss = null;
   next.screen = 'dungeon';
   next.combat = null;
   next.camp = null;
@@ -436,11 +486,23 @@ export function setQuickSlot(
 
 export function returnToTown(state: GameState, now: number): ActionResult {
   const next = cloneState(state);
-  if (heroFallen(next.party) || next.lastCombatResult?.kind === 'defeat') {
+  if (heroFallen(next.party) || partyWiped(next.party) || next.lastCombatResult?.kind === 'defeat') {
     carryHeroHome(next);
     next.lastSaveAt = now;
     return { state: next, events: [event('return_town')] };
   }
+  const heroRecord = next.heroes.find((entry) => entry.id === next.activeHeroId);
+  if (heroRecord) {
+    for (const merc of heroRecord.mercenaries) {
+      const live = next.party.find((slot) => slot?.id === merc.character.id);
+      if (live && isFallen(live)) {
+        merc.needsRecovery = true;
+        merc.character = { ...live, dead: true, hp: 0 };
+      }
+    }
+    heroRecord.fieldIds = heroRecord.fieldIds.filter((id) => !heroRecord.mercenaries.find((merc) => merc.character.id === id)?.needsRecovery);
+  }
+  next.party = clearWeakened(next.party);
   next.screen = 'town';
   next.townBuilding = 'square';
   next.dungeon = null;

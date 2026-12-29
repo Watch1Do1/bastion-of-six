@@ -97,6 +97,11 @@ describe('hit points, hallways, surprise, and playback', () => {
       instanceIds: ['a', 'b', 'c', 'd'],
     });
     expect(canStrikeFromSlot(hero, 4, 'hallway')).toBe(false);
+    const spear = { instanceId: 'spear_back', templateId: 'wpn_spear', isIdentified: true, quantity: 1 };
+    hero.inventory.push(spear);
+    hero.equipment.mainHand = spear.instanceId;
+    expect(canStrikeFromSlot(hero, 4, 'hallway')).toBe(true);
+    hero.equipment.mainHand = hero.inventory.find((item) => item.templateId === 'wpn_short_sword')!.instanceId;
     expect(canStrikeFromSlot(hero, 4, 'room')).toBe(true);
     const sling = hero.inventory.find((item) => item.templateId === 'wpn_sling')!;
     hero.equipment.mainHand = sling.instanceId;

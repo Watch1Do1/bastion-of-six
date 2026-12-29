@@ -23,12 +23,15 @@ import {
   combatFlee,
   combatItem,
   combatTimeout,
+  combatPassTorch,
+  combatBackup,
   setTurnTimer,
   carryHeroHome,
 } from './combat';
 import { swapSlots } from './party';
 import { cloneState, event, pushLog } from './stateUtil';
 import { isPortraitId, isSheetHand } from '../data/sheet';
+import { setTorchBearer, settleFallen } from './fallen';
 import {
   enterBuilding,
   enterDungeon,
@@ -46,6 +49,7 @@ import {
   templeCure,
   templeHeal,
   templeRevive,
+  templeBuyDraught,
   trainLevelUp,
   unequipItem,
 } from './town';
@@ -171,6 +175,7 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
         return { state: next, events: [] };
       }
       next.party = swapSlots(next.party, action.fromIndex, action.toIndex);
+      settleFallen(next);
       return { state: next, events: [event('reorder')] };
     }
     case 'FINISH_CREATION': {
@@ -221,6 +226,8 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
       return templeHeal(state);
     case 'TEMPLE_REVIVE':
       return templeRevive(state, action.characterId);
+    case 'TEMPLE_BUY_DRAUGHT':
+      return templeBuyDraught(state, action.characterId);
     case 'TEMPLE_CURE':
       return templeCure(state);
     case 'STORE_BUY':
@@ -276,7 +283,14 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
     case 'USE_ITEM':
       return useExploreItem(state, action.characterId, action.instanceId, action.targetId);
     case 'START_CAMP':
-      return startCamp(state);
+      return startCamp(state, action.watchId);
+    case 'SET_TORCH_BEARER': {
+      const next = cloneState(state);
+      if (!next.dungeon || next.screen !== 'dungeon') return { state: next, events: [] };
+      const problem = setTorchBearer(next, action.characterId);
+      if (problem) pushLog(next, problem);
+      return { state: next, events: [event('torch_bearer', action.characterId)] };
+    }
     case 'CAMP_TICK':
       return campTick(state);
     case 'BREAK_CAMP':
@@ -291,6 +305,10 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
       return combatDefend(state);
     case 'COMBAT_FLEE':
       return combatFlee(state);
+    case 'COMBAT_PASS_TORCH':
+      return combatPassTorch(state, action.characterId);
+    case 'COMBAT_BACKUP':
+      return combatBackup(state);
     case 'COMBAT_ADVANCE_ENEMY':
       return combatAdvanceEnemy(state);
     case 'COMBAT_ADVANCE':
@@ -332,13 +350,11 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
     }
     case 'DISMISS_END': {
       const next = cloneState(state);
-      if (next.screen === 'defeat' || next.lastCombatResult?.kind === 'defeat') {
+      if ((next.screen === 'defeat' || next.lastCombatResult?.kind === 'defeat') && next.dungeon) {
         carryHeroHome(next);
-        return { state: next, events: [event('dismiss_end')] };
       }
       next.screen = 'town';
       next.townBuilding = 'square';
-      next.dungeon = null;
       next.combat = null;
       return { state: next, events: [event('dismiss_end')] };
     }

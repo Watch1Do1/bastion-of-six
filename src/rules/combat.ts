@@ -12,12 +12,27 @@ import {
   attackStatValue,
   canStrikeFromSlot,
   strikeBlockReason,
-  characterAccuracy,
-  characterDefense,
   heroFallen,
   livingParty,
+  partyWiped,
   slotOf,
 } from './derived';
+import {
+  accuracyInFight,
+  defenseInFight,
+  ensureTorchBearer,
+  isFallen,
+  isTorchBearer,
+  oneHandedBackup,
+  roomDamageBonus,
+  setTorchBearer,
+  settleFallen,
+  torchHandConflict,
+  tryReviveFallenHero,
+  applyExpeditionLoss,
+} from './fallen';
+import { resolveItem } from './gear';
+import { menderSpells } from './mercenaries';
 import { makeId } from './ids';
 import { chance, nextInt, pickOne, rollDie, type RngState } from './rng';
 import { findMember, mapParty, partyMembers, swapSlots } from './party';
@@ -91,6 +106,7 @@ export function beginCombat(
     queue.push({ side: 'enemy', id: enemy.id, initiative: enemy.agility + init.value + slow });
   }
   queue.sort((a, b) => b.initiative - a.initiative);
+  if (next.dungeon) ensureTorchBearer(next);
   const space = next.dungeon ? spaceAt(next.dungeon.floorIndex, next.dungeon.x, next.dungeon.y) : 'room';
   const surprise = rollSurprise(next, source, rng);
   rng = surprise.rng;
@@ -216,7 +232,7 @@ function advanceTurn(state: GameState): void {
         noteImpact(state, c.id, 'party', next.hp - before, `-${before - next.hp}`, undefined, 'Poison');
         noteActor(state, null, c.id, c.name);
         setBanner(state, `Poison bites ${c.name} for ${before - next.hp}.`, 'Poison');
-        if (next.hp <= 0) combatLog(state, `${c.name} falls.`);
+        if (next.hp <= 0) combatLog(state, `${c.name} falls and is pulled back from the fighting line.`);
       } else if (next.hp > before) {
         combatLog(state, `${c.name} recovers ${next.hp - before} from living growth.`);
         noteImpact(state, c.id, 'party', next.hp - before, `+${next.hp - before}`);
@@ -238,7 +254,8 @@ function advanceTurn(state: GameState): void {
       }
       return next;
     });
-    if (livingEnemies(combat).length > 0 && !heroFallen(state.party)) {
+    settleFallen(state);
+    if (livingEnemies(combat).length > 0 && !partyWiped(state.party)) {
       openRound(state);
     }
   }
@@ -358,9 +375,9 @@ function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
   const xp = combat.enemies.reduce((sum, e) => sum + e.xp, 0);
   const gold = combat.enemies.reduce((sum, e) => sum + e.gold, 0);
   const living = livingParty(state.party);
-  // Each living companion earns the encounter's full XP so a three-floor delve can reach later spells.
-  const share = living.length ? xp : 0;
-  state.party = mapParty(state.party, (c) => (c.dead || c.hp <= 0 ? c : { ...c, xp: c.xp + share }));
+  // Each companion earns the encounter's full XP, including the fallen, so a revival costs no experience.
+  const share = living.length || partyMembers(state.party).some((member) => isFallen(member)) ? xp : 0;
+  state.party = mapParty(state.party, (c) => ({ ...c, xp: c.xp + share }));
   state.party = mapParty(state.party, (c) => {
     if (!c.mercRole || c.dead || c.hp <= 0) return c;
     let grown = c;
@@ -383,8 +400,9 @@ function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
       grown.mercRole = c.mercRole;
       grown.stance = c.stance ?? 'balanced';
       if (c.mercRole === 'mender') {
-        grown.knownSpellIds = ['clr_minor_heal', 'clr_cure_poison'];
+        grown.knownSpellIds = menderSpells();
         grown.combatQuickSlots = ['clr_minor_heal', 'clr_cure_poison', null];
+        grown.exploreQuickSlots = ['clr_minor_heal', 'clr_cure_poison', 'clr_kindle_fallen'];
         grown.mp = grown.maxMp;
       } else {
         grown.knownSpellIds = [];
@@ -406,6 +424,12 @@ function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
     fallenEnemies: combat.enemies.map((e) => e.name),
     fallenAllies: partyMembers(state.party).filter((c) => c.dead || c.hp <= 0).map((c) => c.name),
   };
+  settleFallen(state);
+  const heroWasFallen = heroFallen(state.party);
+  if (heroWasFallen && !tryReviveFallenHero(state)) {
+    return finishDefeat(state, events);
+  }
+  result.fallenAllies = partyMembers(state.party).filter((c) => c.dead || c.hp <= 0).map((c) => c.name);
   combat.result = result;
   combat.banner = 'Victory.';
   state.lastCombatResult = result;
@@ -446,8 +470,13 @@ function finishDefeat(state: GameState, events: GameEvent[]): ActionResult {
   state.camp = null;
   if (combat) {
     combat.result = result;
-    combat.banner = 'The hero falls.';
-    combatLog(state, `Defeat. ${state.party[0]?.name ?? 'The hero'} falls. The expedition ends.`);
+    combat.banner = partyWiped(state.party) ? 'The company falls.' : 'The hero falls.';
+    combatLog(
+      state,
+      partyWiped(state.party)
+        ? 'Defeat. The whole company falls. The expedition ends.'
+        : `Defeat. ${state.party[0]?.name ?? 'The hero'} is still fallen, and no one can raise them. The expedition ends.`,
+    );
     state.screen = 'combat';
   } else {
     state.screen = 'defeat';
@@ -461,8 +490,9 @@ export function settleCombat(state: GameState, events: GameEvent[]): ActionResul
   let guard = 0;
   while (state.combat && !state.combat.result && guard < 40) {
     guard += 1;
+    settleFallen(state);
+    if (partyWiped(state.party)) return finishDefeat(state, events);
     if (livingEnemies(state.combat).length === 0) return finishVictory(state, events);
-    if (heroFallen(state.party)) return finishDefeat(state, events);
     const actor = currentActor(state.combat);
     if (!actor) {
       state.combat.turnIndex = 0;
@@ -517,10 +547,13 @@ export function settleCombat(state: GameState, events: GameEvent[]): ActionResul
     state.combat.waitingActorId = null;
     return { state, events };
   }
+  settleFallen(state);
+  if (state.combat && !state.combat.result && partyWiped(state.party)) {
+    return finishDefeat(state, events);
+  }
   if (state.combat && !state.combat.result && livingEnemies(state.combat).length === 0) {
     return finishVictory(state, events);
   }
-  if (heroFallen(state.party)) return finishDefeat(state, events);
   return { state, events };
 }
 
@@ -617,6 +650,7 @@ export function acknowledgeCombat(state: GameState): ActionResult {
   }
   if (next.combat.result.kind === 'defeat') {
     carryHeroHome(next);
+    next.screen = 'defeat';
     return { state: next, events: [event('combat_ack')] };
   }
   next.combat = null;
@@ -667,7 +701,7 @@ function resolveEnemyTurn(state: GameState, enemy: EnemyInstance): void {
   const slot = slotOf(state.party, target.id);
   const die = rollDie(rng, 20);
   rng = die.rng;
-  const def = characterDefense(target, slot);
+  const def = defenseInFight(target, slot);
   const fear = enemy.statuses.find((s) => s.id === 'fear')?.potency ?? 0;
   const hex = enemy.statuses.find((s) => s.id === 'hex')?.potency ?? 0;
   const slow = enemy.statuses.some((s) => s.id === 'slow') ? 2 : 0;
@@ -700,6 +734,7 @@ function resolveEnemyTurn(state: GameState, enemy: EnemyInstance): void {
       }
       return { ...c, hp, dead: hp <= 0, statuses };
     });
+    settleFallen(state);
     if (enemy.special === 'drain' && state.combat) {
       state.combat.enemies = state.combat.enemies.map((e) =>
         e.id === enemy.id ? { ...e, hp: Math.min(e.maxHp, e.hp + Math.max(1, Math.round(dmg / 3))) } : e,
@@ -766,15 +801,9 @@ function resolveMercTurn(state: GameState, merc: Character): void {
   }
   const slot = slotOf(state.party, merc.id);
   const space = state.combat.space ?? 'room';
-  if (!canStrikeFromSlot(merc, slot, space)) {
-    const sling = merc.inventory.find((item) => resolveItemSafe(item) === 'ranged');
-    if (sling && merc.equipment.mainHand !== sling.instanceId) {
-      merc.equipment = { ...merc.equipment, mainHand: sling.instanceId };
-      state.party = state.party.map((member) => (member?.id === merc.id ? merc : member)) as typeof state.party;
-    }
-  }
+  chooseMercWeapon(state, merc, slot, space);
   const ready = findMember(state.party, merc.id) ?? merc;
-  if (!canStrikeFromSlot(ready, slot, space)) {
+  if (!canStrikeFromSlot(ready, slot, space) || (isTorchBearer(state, ready.id) && torchHandConflict(ready))) {
     applyDefend(state, ready);
     return;
   }
@@ -782,22 +811,41 @@ function resolveMercTurn(state: GameState, merc: Character): void {
   applyAttack(state, ready, target.id);
 }
 
-function resolveItemSafe(item: { templateId: string; isIdentified: boolean; generated?: unknown }): string {
-  try {
-    return equippedReach(item.templateId);
-  } catch {
-    return 'frontOnly';
-  }
-}
-
-function equippedReach(templateId: string): string {
-  return itemTemplate(templateId).reach;
+function chooseMercWeapon(state: GameState, merc: Character, slot: number, space: 'hallway' | 'room'): void {
+  const torchBound = isTorchBearer(state, merc.id);
+  const current = merc.inventory.find((item) => item.instanceId === merc.equipment.mainHand);
+  const currentTmpl = current ? resolveItem(current) : null;
+  const wantsBackup =
+    torchBound ||
+    (space === 'hallway' && !!currentTmpl?.hallwayAccuracy) ||
+    !canStrikeFromSlot(merc, slot, space);
+  if (!wantsBackup && canStrikeFromSlot(merc, slot, space)) return;
+  const spear = merc.inventory.find((item) => resolveItem(item).reach === 'frontOrPolearm' && !resolveItem(item).twoHanded);
+  const ranged = merc.inventory.find((item) => resolveItem(item).reach === 'ranged' && !(torchBound && resolveItem(item).twoHanded));
+  const backup = oneHandedBackup(merc);
+  const pick =
+    space === 'hallway' && slot >= 3 && spear
+      ? spear
+      : space === 'hallway' && currentTmpl?.hallwayAccuracy && backup
+        ? backup
+        : !canStrikeFromSlot(merc, slot, space) && ranged
+          ? ranged
+          : backup;
+  if (!pick || merc.equipment.mainHand === pick.instanceId) return;
+  const equipment = { ...merc.equipment, mainHand: pick.instanceId };
+  if (resolveItem(pick).twoHanded || torchBound) delete equipment.offHand;
+  const next = { ...merc, equipment };
+  state.party = state.party.map((member) => (member?.id === merc.id ? next : member)) as typeof state.party;
+  combatLog(state, `${merc.name} readies ${resolveItem(pick).name}.`);
 }
 
 export function carryHeroHome(state: GameState): void {
+  if (state.expeditionLoss && !state.dungeon) {
+    state.screen = 'defeat';
+    return;
+  }
+  const loss = applyExpeditionLoss(state);
   const hero = state.party[0];
-  const penalty = Math.min(state.gold, Math.max(12, Math.round(state.gold * 0.15)));
-  state.gold = Math.max(0, state.gold - penalty);
   if (hero) {
     state.party[0] = { ...hero, dead: false, hp: Math.max(1, Math.round(hero.maxHp * 0.25)), statuses: [] };
   }
@@ -812,7 +860,7 @@ export function carryHeroHome(state: GameState): void {
     }
     heroRecord.fieldIds = heroRecord.fieldIds.filter((id) => !heroRecord.mercenaries.find((merc) => merc.character.id === id)?.needsRecovery);
   }
-  state.screen = 'town';
+  state.screen = 'defeat';
   state.townBuilding = 'square';
   state.dungeon = null;
   state.combat = null;
@@ -824,7 +872,11 @@ export function carryHeroHome(state: GameState): void {
     persistActiveHero(state);
     deployHero(state, state.activeHeroId);
   }
-  pushLog(state, `${hero?.name ?? 'The hero'} is carried back to Hearthwatch. The purse is lighter by ${penalty} gold.`);
+  const lostGear = loss.itemsLost.length ? loss.itemsLost.join(', ') : 'no found gear';
+  pushLog(
+    state,
+    `${hero?.name ?? 'The hero'} is carried back to Hearthwatch. Lost ${loss.goldLost} gold found on this expedition, and ${lostGear}. Experience and gear brought in are kept.`,
+  );
 }
 
 function requirePlayerTurn(state: GameState): Character | null {
@@ -841,6 +893,16 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
   if (!state.combat) return;
   const slot = slotOf(state.party, actor.id);
   const space = state.combat.space ?? 'room';
+  if (isTorchBearer(state, actor.id)) {
+    const conflict = torchHandConflict(actor);
+    if (conflict) {
+      combatLog(state, `${conflict} Switch to a one-handed weapon, or pass the torch.`);
+      noteActor(state, actor.id, null, null);
+      setBanner(state, conflict);
+      applyDefend(state, actor);
+      return;
+    }
+  }
   if (!canStrikeFromSlot(actor, slot, space)) {
     const reason = strikeBlockReason(actor, slot, space) ?? `${actor.name} cannot strike from here.`;
     combatLog(state, reason);
@@ -857,13 +919,13 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
   let rng = rngOf(state);
   const die = rollDie(rng, 20);
   rng = die.rng;
-  const acc = characterAccuracy(actor);
+  const acc = accuracyInFight(state, actor);
   const result = resolveAttackRoll(die.value, acc, enemy.defense, true);
   let dmg = 0;
   if (result.damageMultiplier > 0) {
     const weapon = equippedTemplate(actor, 'mainHand');
     const base = weapon ? (weapon.damageMin + weapon.damageMax) / 2 : 3;
-    const scaled = scaledWeaponDamage(base, actor.level, statBonus(attackStatValue(actor)));
+    const scaled = scaledWeaponDamage(base, actor.level, statBonus(attackStatValue(actor))) + roomDamageBonus(actor, space);
     const variance = nextInt(rng, 85, 115);
     rng = variance.rng;
     dmg = Math.max(1, Math.round(scaled * (variance.value / 100) * result.damageMultiplier));
@@ -1101,6 +1163,11 @@ function applyItem(state: GameState, actor: Character, instanceId: string, targe
   }
   const tid = targetId ?? actor.id;
   const before = findMember(state.party, tid);
+  if (before && isFallen(before) && (tmpl.healAmount || tmpl.restoreMp || tmpl.curePoison)) {
+    combatLog(state, `${before.name} is fallen. A draught or a healing prayer will not raise them.`);
+    applyDefend(state, actor);
+    return;
+  }
   const hpBefore = before?.hp ?? 0;
   state.party = mapParty(state.party, (c) => {
     if (c.id === actor.id) {
@@ -1195,6 +1262,48 @@ export function combatDefend(state: GameState): ActionResult {
   const actor = requirePlayerTurn(next);
   if (!actor || !next.combat) return { state: next, events };
   applyDefend(next, actor);
+  next.combat.waitingActorId = null;
+  advanceTurn(next);
+  return settleCombat(next, events);
+}
+
+export function combatPassTorch(state: GameState, characterId: string): ActionResult {
+  const next = cloneState(state);
+  const events: GameEvent[] = [];
+  const actor = requirePlayerTurn(next);
+  if (!actor || !next.combat) return { state: next, events };
+  if (!next.dungeon || next.dungeon.lightKind !== 'torch') {
+    combatLog(next, 'No torch is lit.');
+    return { state: next, events };
+  }
+  const problem = setTorchBearer(next, characterId);
+  if (problem) {
+    combatLog(next, problem);
+    return { state: next, events };
+  }
+  combatLog(next, `${actor.name} passes the torch. Passing it costs this turn.`);
+  noteActor(next, actor.id, characterId, findMember(next.party, characterId)?.name ?? 'an ally');
+  setBanner(next, `${actor.name} passes the torch.`);
+  next.combat.waitingActorId = null;
+  advanceTurn(next);
+  return settleCombat(next, events);
+}
+
+export function combatBackup(state: GameState): ActionResult {
+  const next = cloneState(state);
+  const events: GameEvent[] = [];
+  const actor = requirePlayerTurn(next);
+  if (!actor || !next.combat) return { state: next, events };
+  const backup = oneHandedBackup(actor);
+  if (!backup) {
+    combatLog(next, `${actor.name} has no one-handed backup weapon.`);
+    return { state: next, events };
+  }
+  const equipment = { ...actor.equipment, mainHand: backup.instanceId };
+  next.party = mapParty(next.party, (member) => (member.id === actor.id ? { ...member, equipment } : member));
+  combatLog(next, `${actor.name} draws ${resolveItem(backup).name}. The change costs this turn.`);
+  noteActor(next, actor.id, actor.id, actor.name);
+  setBanner(next, `${actor.name} draws ${resolveItem(backup).name}.`);
   next.combat.waitingActorId = null;
   advanceTurn(next);
   return settleCombat(next, events);

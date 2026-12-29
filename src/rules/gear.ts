@@ -3,6 +3,17 @@ import { itemTemplate, type ItemTemplate } from '../data/items';
 import { chance, nextInt, pickOne, type RngState } from './rng';
 import type { GeneratedGear, ItemCategory, ItemInstance, ItemRarity } from './types';
 
+function baseTraits(baseId: string | undefined): Pick<ItemTemplate, 'twoHanded' | 'hallwayAccuracy' | 'roomDamageBonus'> {
+  if (!baseId) return {};
+  const base = GEAR_BASES.find((entry) => entry.id === baseId);
+  if (!base) return {};
+  return {
+    twoHanded: base.twoHanded,
+    hallwayAccuracy: base.hallwayAccuracy,
+    roomDamageBonus: base.roomDamageBonus,
+  };
+}
+
 export interface ResolvedItem extends ItemTemplate {
   hpBonus: number;
   mpBonus: number;
@@ -36,6 +47,7 @@ export function resolveItem(item: ItemInstance): ResolvedItem {
       poisonResist: gear.poisonResist,
       affixLines: gear.affixes.map((affix) => `${affix.label} (${affix.stat} ${affix.value > 0 ? '+' : ''}${affix.value})`),
       lore: relicDef(gear.baseId)?.lore,
+      ...baseTraits(gear.baseId),
     };
   }
   const tmpl = itemTemplate(item.templateId);
@@ -122,6 +134,8 @@ const BASE_TEMPLATE: Record<string, string> = {
   base_sword: 'wpn_short_sword',
   base_mace: 'wpn_mace',
   base_spear: 'wpn_spear',
+  base_greatsword: 'wpn_greatsword',
+  base_battleaxe: 'wpn_battleaxe',
   base_bow: 'wpn_shortbow',
   base_wand: 'wpn_wand',
   base_leather: 'arm_leather',

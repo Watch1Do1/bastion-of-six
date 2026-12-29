@@ -12,6 +12,8 @@ import { createTitleState } from '../rules/newGame';
 import { hasSave, loadFromLocalStorage, saveToLocalStorage } from '../rules/save';
 import { characterAccuracy, characterDefense, slotOf } from '../rules/derived';
 import { campAmbushChance } from '../rules/resources';
+import { canCampHere, fightAccuracyNotes, partyLit, watchedAmbushChance } from '../rules/fallen';
+import { DRAUGHT_PRICE } from '../data/revival';
 import { gearCompare } from '../rules/loot';
 import type { Character, CombatImpact, DisciplineId, GameAction, GameState, HumanClassId, ItemInstance, RaceId } from '../rules/types';
 import { tileAt } from '../data/dungeon';
@@ -60,14 +62,18 @@ function spellNeedsEnemy(spellId: string): boolean {
 }
 
 function spellIsHeal(spellId: string): boolean {
-  return !!SPELLS[spellId]?.effectKinds.includes('heal');
+  return !!SPELLS[spellId]?.effectKinds.includes('heal') && !spellIsRevive(spellId);
+}
+
+function spellIsRevive(spellId: string): boolean {
+  return !!SPELLS[spellId]?.effectKinds.includes('revive');
 }
 
 type AllyPick =
-  | { source: 'combat-cast'; spellId: string; prompt: string; heal: boolean }
+  | { source: 'combat-cast'; spellId: string; prompt: string; heal: boolean; revive?: boolean }
   | { source: 'combat-item'; instanceId: string; prompt: string; heal: boolean }
-  | { source: 'explore-cast'; casterId: string; spellId: string; prompt: string; heal: boolean }
-  | { source: 'explore-item'; characterId: string; instanceId: string; prompt: string; heal: boolean };
+  | { source: 'explore-cast'; casterId: string; spellId: string; prompt: string; heal: boolean; revive?: boolean }
+  | { source: 'explore-item'; characterId: string; instanceId: string; prompt: string; heal: boolean; revive?: boolean };
 
 function resolveAllyPick(pick: AllyPick, targetId: string, act: (a: GameAction) => void) {
   if (pick.source === 'combat-cast') {
@@ -150,6 +156,8 @@ export function App() {
   const [bookOpen, setBookOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [allyPick, setAllyPick] = useState<AllyPick | null>(null);
+  const [campSetup, setCampSetup] = useState(false);
+  const [watchId, setWatchId] = useState<string | null>(null);
   const [enemySpellId, setEnemySpellId] = useState<string | null>(null);
   const [selectedEnemyId, setSelectedEnemyId] = useState<string | null>(null);
   const [remainMs, setRemainMs] = useState(0);
@@ -197,7 +205,8 @@ export function App() {
       }
       if (allyPick && e.key >= '1' && e.key <= '6') {
         const slot = state.party[Number(e.key) - 1];
-        if (slot && !slot.dead && slot.hp > 0) {
+        const revivePick = allyPick.source === 'explore-cast' ? !!allyPick.revive || spellIsRevive(allyPick.spellId) : allyPick.source === 'explore-item' && !!allyPick.revive;
+        if (slot && (revivePick ? slot.dead || slot.hp <= 0 : !slot.dead && slot.hp > 0)) {
           resolveAllyPick(allyPick, slot.id, act);
           setAllyPick(null);
         }
@@ -228,7 +237,7 @@ export function App() {
         if (e.key === 'd' || e.key === 'ArrowRight') act({ type: 'TURN', dir: 'right' });
         if (e.key === 'q') act({ type: 'MOVE', dir: 'strafeLeft', now });
         if (e.key === 'e') act({ type: 'MOVE', dir: 'strafeRight', now });
-        if (e.key === 'c') act({ type: 'START_CAMP' });
+        if (e.key === 'c') setCampSetup(true);
         if (e.key === 'f') act({ type: 'SEARCH' });
         if (!allyPick && (e.key === '1' || e.key === '2' || e.key === '3')) {
           const caster = livingCaster(state);
@@ -247,8 +256,9 @@ export function App() {
               source: 'explore-cast',
               casterId: caster.id,
               spellId,
-              prompt: `Choose who receives ${SPELLS[spellId].name}`,
+              prompt: spellIsRevive(spellId) ? `Choose a fallen companion for ${SPELLS[spellId].name}` : `Choose who receives ${SPELLS[spellId].name}`,
               heal: spellIsHeal(spellId),
+              revive: spellIsRevive(spellId),
             });
             return;
           }
@@ -272,8 +282,9 @@ export function App() {
             setAllyPick({
               source: 'combat-cast',
               spellId,
-              prompt: `Choose who receives ${SPELLS[spellId].name}`,
+              prompt: spellIsRevive(spellId) ? `Choose a fallen companion for ${SPELLS[spellId].name}` : `Choose who receives ${SPELLS[spellId].name}`,
               heal: spellIsHeal(spellId),
+              revive: spellIsRevive(spellId),
             });
             return;
           }
@@ -399,6 +410,10 @@ export function App() {
           combatMessageRef={combatMessageRef}
           combatViewRef={combatViewRef}
           playbackHoldingRef={playbackHoldingRef}
+          campSetup={campSetup}
+          setCampSetup={setCampSetup}
+          watchId={watchId}
+          setWatchId={setWatchId}
         />
       )}
       {sheetOpen && (
@@ -460,8 +475,9 @@ export function App() {
                 source: 'explore-cast',
                 casterId,
                 spellId,
-                prompt: `Choose who receives ${SPELLS[spellId].name}`,
+                prompt: spellIsRevive(spellId) ? `Choose a fallen companion for ${SPELLS[spellId].name}` : `Choose who receives ${SPELLS[spellId].name}`,
                 heal: spellIsHeal(spellId),
+                revive: spellIsRevive(spellId),
               });
               return;
             }
@@ -694,7 +710,8 @@ function PartyStrip({
   allyPick?: AllyPick | null;
   onPickAlly?: (id: string) => void;
 }) {
-  const suggested = allyPick?.heal ? mostWoundedAllyId(state) : undefined;
+  const revivePick = allyPick?.source === 'explore-cast' ? !!allyPick.revive || spellIsRevive(allyPick.spellId) : allyPick?.source === 'explore-item' && !!allyPick.revive;
+  const suggested = allyPick?.heal && !revivePick ? mostWoundedAllyId(state) : undefined;
   return (
     <div className={`party-strip${allyPick ? ' targeting' : ''}`}>
       {Array.from({ length: 6 }).map((_, i) => {
@@ -707,8 +724,9 @@ function PartyStrip({
         const shownHp = displayHp?.[c.id] ?? c.hp;
         const impact = [...impacts].reverse().find((hit) => hit.targetId === c.id);
         const fieldHit = fieldHits?.[c.id];
-        const valid = !!allyPick && !c.dead && c.hp > 0;
         const fallen = shownHp <= 0 || c.dead;
+        const valid = !!allyPick && (revivePick ? fallen : !c.dead && c.hp > 0);
+        const weakened = !fallen && c.statuses.some((status) => status.id === 'weakened');
         const low = !fallen && shownHp / Math.max(1, c.maxHp) <= 0.35;
         return (
           <button
@@ -749,6 +767,10 @@ function PartyStrip({
               {classLabel(c)} · Lv {c.level}
             </div>
             {fallen && <div className="state-flag fallen">FALLEN</div>}
+            {weakened && <div className="state-flag low-flag">WEAKENED</div>}
+            {state.dungeon?.torchBearerId === c.id && state.dungeon.lightKind === 'torch' && state.dungeon.lightUntilStep >= state.dungeon.steps && (
+              <div className="state-flag low-flag">TORCH</div>
+            )}
             {low && <div className="state-flag low-flag">LOW HP</div>}
             <div className="bar hp">
               <span style={{ width: `${(shownHp / Math.max(1, c.maxHp)) * 100}%` }} />
@@ -850,7 +872,11 @@ function Town({
                     Heal Party (1 gp per missing HP)
                   </button>
                   <button onClick={() => act({ type: 'TEMPLE_CURE' })}>Cure Poison ({TEMPLE_CURE_COST} gp)</button>
+                  <button onClick={() => act({ type: 'TEMPLE_BUY_DRAUGHT', characterId: state.party[0]?.id ?? '' })}>
+                    Stillwater Draught ({DRAUGHT_PRICE} gp)
+                  </button>
                 </div>
+                <p className="muted">A Stillwater Draught raises a fallen companion outside combat. Healing and rest do not. A mercenary still fallen at the end of a run needs the recovery fee below.</p>
                 <div className="stack" style={{ marginTop: '0.6rem' }}>
                   {(state.heroes.find((hero) => hero.id === state.activeHeroId)?.mercenaries ?? [])
                     .filter((merc) => merc.needsRecovery)
@@ -997,6 +1023,10 @@ function DungeonHud({
   combatMessageRef,
   combatViewRef,
   playbackHoldingRef,
+  campSetup,
+  setCampSetup,
+  watchId,
+  setWatchId,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
@@ -1014,6 +1044,10 @@ function DungeonHud({
   combatMessageRef: RefObject<string | null>;
   combatViewRef: RefObject<CombatView | null>;
   playbackHoldingRef: RefObject<boolean>;
+  campSetup: boolean;
+  setCampSetup: (open: boolean) => void;
+  watchId: string | null;
+  setWatchId: (id: string | null) => void;
 }) {
   const run = state.dungeon;
   const [beat, setBeat] = useState<'idle' | 'open' | 'announce' | 'target' | 'result'>('idle');
@@ -1299,14 +1333,16 @@ function DungeonHud({
           <span className="muted">
             {DUNGEON_NAME} · Floor {(run?.floorIndex ?? 0) + 1}
           </span>
-          {run && state.screen === 'combat' && <span className="gold">Combat light</span>}
-          {run && state.screen !== 'combat' && run.lightUntilStep >= run.steps && run.lightKind && (
+          {run && partyLit(state) && (
             <span className={lightStepsLeft(run) <= activeLight(run).warningSteps ? 'light-warn' : 'gold'}>
               {activeLight(run).label} · {lightStepsLeft(run) === 0 ? 'last step' : `${lightStepsLeft(run)} steps`}
+              {run.lightKind === 'torch' && run.torchBearerId
+                ? ` · ${partyMembers(state.party).find((member) => member.id === run.torchBearerId)?.name ?? 'Bearer'} holds it`
+                : ' · light spells need no hand'}
             </span>
           )}
-          {run && state.screen !== 'combat' && !(run.lightUntilStep >= run.steps && run.lightKind) && (
-            <span className="muted">Dim · {activeLight(run).viewDepth} tiles</span>
+          {run && !partyLit(state) && (
+            <span className="light-warn">Dark · −4 accuracy{state.screen === 'combat' ? ' in this fight' : ` · ${activeLight(run).viewDepth} tiles`}</span>
           )}
           {run && run.detectUntilStep >= run.steps && <span className="gold">Detect</span>}
         </div>
@@ -1326,9 +1362,10 @@ function DungeonHud({
               <button onClick={() => act({ type: 'SEARCH' })}>Search</button>
               <button onClick={() => act({ type: 'DISARM' })}>Disarm</button>
               <button onClick={() => act({ type: 'OPEN_CHEST' })}>Open Chest</button>
-              <button onClick={() => act({ type: 'START_CAMP' })}>Camp</button>
+              <button onClick={() => setCampSetup(true)}>Camp</button>
               {(() => {
                 const torch = partyMembers(state.party)
+                  .filter((member) => !member.dead && member.hp > 0)
                   .flatMap((member) => member.inventory.map((item) => ({ member, item })))
                   .find((entry) => entry.item.templateId === 'con_torch');
                 if (!torch) return null;
@@ -1353,6 +1390,37 @@ function DungeonHud({
                 </button>
               )}
             </div>
+            {campSetup && (
+              <div className="panel camp-setup">
+                <h3>Camp</h3>
+                <p className="muted">
+                  Camp only in a room. A hallway is too narrow. You may post one living companion on watch. The watcher recovers less, and the ambush chance drops. A lone hero can rest with no watch.
+                </p>
+                {canCampHere(state) && <p className="light-warn">{canCampHere(state)}</p>}
+                <div className="row">
+                  <button className={!watchId ? 'primary' : ''} onClick={() => setWatchId(null)}>No watch</button>
+                  {partyMembers(state.party).filter((member) => !member.dead && member.hp > 0).map((member) => (
+                    <button key={member.id} className={watchId === member.id ? 'primary' : ''} onClick={() => setWatchId(member.id)}>
+                      {member.name} watches
+                    </button>
+                  ))}
+                </div>
+                <div className="row">
+                  <button
+                    className="primary"
+                    disabled={!!canCampHere(state)}
+                    onClick={() => {
+                      act({ type: 'START_CAMP', watchId });
+                      setCampSetup(false);
+                    }}
+                  >
+                    Make Camp
+                  </button>
+                  <button onClick={() => setCampSetup(false)}>Cancel</button>
+                </div>
+              </div>
+            )}
+            <TorchBearer state={state} act={act} />
             <MarchingOrder state={state} act={act} />
             <ExploreQuickSlots state={state} act={act} setAllyPick={setAllyPick} />
             <ExploreItems state={state} act={act} setAllyPick={setAllyPick} />
@@ -1376,15 +1444,22 @@ function DungeonHud({
             <p>
               Resting… {state.camp.ticksDone}/{state.camp.ticksTotal}. Ambush risk{' '}
               {Math.round(
-                campAmbushChance(
-                  run.floorIndex,
-                  state.camp.ambushRolled
-                    ? Math.max(0, run.consecutiveRestsOnFloor - 1)
-                    : run.consecutiveRestsOnFloor,
+                watchedAmbushChance(
+                  campAmbushChance(
+                    run.floorIndex,
+                    state.camp.ambushRolled
+                      ? Math.max(0, run.consecutiveRestsOnFloor - 1)
+                      : run.consecutiveRestsOnFloor,
+                  ),
+                  state.camp.watchId,
                 ) * 100,
               )}
               % after consecutive rests on this floor.
+              {state.camp.watchId
+                ? ` ${partyMembers(state.party).find((member) => member.id === state.camp?.watchId)?.name ?? 'A companion'} is on watch and recovers less.`
+                : ' No watch is posted, so everyone recovers fully.'}
             </p>
+            <p className="muted">Camp is only for rooms. Fallen companions do not rise from rest. A revival prayer or a Stillwater Draught is needed, and the party can camp first to regain mana.</p>
             <button onClick={() => act({ type: 'BREAK_CAMP' })}>Break Camp</button>
           </div>
         )}
@@ -1406,7 +1481,7 @@ function DungeonHud({
                   </p>
                 ) : (
                   <p>
-                    {state.party[0]?.name ?? 'The hero'} falls. The expedition ends, and the hero is carried back to Hearthwatch.
+                    {state.party[0]?.name ?? 'The hero'} is still fallen, or the whole company has fallen. The expedition ends, and the hero is carried back to Hearthwatch. Gold and loot found on this expedition are lost. Experience stays.
                     {state.combat.result.fallenEnemies.length > 0
                       ? ` Downed foes: ${state.combat.result.fallenEnemies.join(', ')}.`
                       : ''}
@@ -1515,6 +1590,26 @@ function DungeonHud({
   );
 }
 
+function TorchBearer({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
+  const run = state.dungeon;
+  if (!run) return null;
+  const bearer = partyMembers(state.party).find((member) => member.id === run.torchBearerId);
+  return (
+    <div className="panel">
+      <p className="muted">
+        Torchbearer: {bearer?.name ?? 'none'}. A torch takes one hand, so the bearer cannot use a two-handed weapon, a bow, or a shield while holding it. Light spells need no hand. A lone hero can still fight with a one-handed weapon.
+      </p>
+      <div className="row">
+        {partyMembers(state.party).filter((member) => !member.dead && member.hp > 0).map((member) => (
+          <button key={member.id} className={run.torchBearerId === member.id ? 'primary' : ''} onClick={() => act({ type: 'SET_TORCH_BEARER', characterId: member.id })}>
+            {member.name}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 function MarchingOrder({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
   const members = state.party
     .map((member, index) => ({ member, index }))
@@ -1522,7 +1617,7 @@ function MarchingOrder({ state, act }: { state: GameState; act: (a: GameAction) 
   if (members.length === 0) return null;
   return (
     <div className="march-order panel">
-      <p className="muted">Marching order. The hero stays in front. Front three can strike in a hallway.</p>
+      <p className="muted">Marching order. The hero stays in front. In a hallway the front three can strike in melee, and a spear can thrust from the back. Fallen companions move to the back and take no turns.</p>
       <div className="row">
         {state.party.map((member, index) =>
           member ? (
@@ -1584,8 +1679,9 @@ function ExploreQuickSlots({
                     source: 'explore-cast',
                     casterId: caster.id,
                     spellId,
-                    prompt: `Choose who receives ${SPELLS[spellId].name}`,
+                    prompt: spellIsRevive(spellId) ? `Choose a fallen companion for ${SPELLS[spellId].name}` : `Choose who receives ${SPELLS[spellId].name}`,
                     heal: spellIsHeal(spellId),
+                    revive: spellIsRevive(spellId),
                   });
                   return;
                 }
@@ -1681,6 +1777,15 @@ function CombatOrders({
   return (
     <>
       <p className="fight-space">{combat.space === 'hallway' ? 'Hallway' : 'Room'}</p>
+      {actor && fightAccuracyNotes(state, actor).map((note) => (
+        <p className="light-warn" key={note}>{note}</p>
+      ))}
+      {combat.space === 'hallway' && (
+        <p className="muted">Hallway: spears can strike from the back. Two-handed weapons are clumsier here. A one-handed backup can be drawn, and that costs the turn.</p>
+      )}
+      {combat.space === 'room' && (
+        <p className="muted">Room: every rank can strike, and a greatsword or battleaxe hits harder.</p>
+      )}
       {beat !== 'idle' && (
         <p className="beat-label">{beat === 'open' ? 'Encounter' : beat === 'announce' ? 'Actor' : beat === 'target' ? 'Target' : 'Result'}</p>
       )}
@@ -1729,6 +1834,17 @@ function CombatOrders({
           <button onClick={() => act({ type: 'COMBAT_FLEE' })} disabled={!combat.canFlee}>
             Flee
           </button>
+          <button onClick={() => act({ type: 'COMBAT_BACKUP' })}>Draw backup</button>
+        </div>
+      )}
+      {canAct && actor && state.dungeon?.lightKind === 'torch' && (
+        <div className="combat-actions">
+          <span className="muted">Pass the torch (costs this turn):</span>
+          {partyMembers(state.party).filter((member) => !member.dead && member.hp > 0 && member.id !== state.dungeon?.torchBearerId).map((member) => (
+            <button key={member.id} onClick={() => act({ type: 'COMBAT_PASS_TORCH', characterId: member.id })}>
+              {member.name}
+            </button>
+          ))}
         </div>
       )}
       {canAct && actor && panel === 'spells' && (
@@ -2282,8 +2398,9 @@ function ExploreItems({
                     source: 'explore-item',
                     characterId: user.id,
                     instanceId: i.instanceId,
-                    prompt: `Choose who receives ${itemLabel(i)}`,
+                    prompt: resolveItem(i).revive ? `Choose a fallen companion for ${itemLabel(i)}` : `Choose who receives ${itemLabel(i)}`,
                     heal: !!resolveItem(i).healAmount,
+                    revive: !!resolveItem(i).revive,
                   });
                 }}
               >
@@ -2418,6 +2535,17 @@ function EndScreen({ state, act }: { state: GameState; act: (a: GameAction) => v
             ? 'The Sunken Ossuary is quiet. Return to Hearthwatch with the spoils.'
             : 'The hero is carried back to Hearthwatch. Fallen mercenaries need the Stillwater Sanctum.'}
         </p>
+        {state.expeditionLoss && (
+          <div className="loss-summary">
+            <h2>Carried home</h2>
+            <p>Gold found on this expedition lost: {state.expeditionLoss.goldLost}. Purse kept: {state.expeditionLoss.goldKept}.</p>
+            <p>
+              Loot found on this expedition lost:{' '}
+              {state.expeditionLoss.itemsLost.length ? state.expeditionLoss.itemsLost.join(', ') : 'none'}.
+            </p>
+            <p>Experience is kept. Everything brought into the dungeon is kept.</p>
+          </div>
+        )}
         {state.lastCombatResult && (
           <p>
             {state.lastCombatResult.kind === 'victory'
@@ -2428,9 +2556,6 @@ function EndScreen({ state, act }: { state: GameState; act: (a: GameAction) => v
         <button className="primary" onClick={() => act({ type: 'DISMISS_END' })}>
           Return to Town
         </button>
-        {state.screen === 'defeat' && (
-          <button onClick={() => act({ type: 'RETURN_TO_TOWN', now: Date.now() })}>Carry the Fallen Home</button>
-        )}
       </div>
     </div>
   );
