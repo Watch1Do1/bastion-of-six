@@ -9,6 +9,8 @@ export function createTitleState(seed: number, now: number): GameState {
     rngCursor: 0,
     gold: 0,
     stash: [],
+    heroes: [],
+    activeHeroId: null,
     party: emptyParty(),
     townBuilding: 'square',
     selectedCharacterId: null,
@@ -20,6 +22,8 @@ export function createTitleState(seed: number, now: number): GameState {
     loot: null,
     pendingTransition: null,
     turnTimerSeconds: 25,
+    playbackSpeed: 'normal',
+    showCombatDetails: false,
     pendingBossVictory: false,
     log: [],
     lastSaveAt: null,
@@ -35,6 +39,6 @@ export function createNewGame(seed: number, now: number): GameState {
     ...createTitleState(seed, now),
     screen: 'create',
     gold: 120,
-    log: [{ t: now, text: 'A new company gathers at Hearthwatch.' }],
+    log: [{ t: now, text: 'A new hero arrives at Hearthwatch.' }],
   };
 }

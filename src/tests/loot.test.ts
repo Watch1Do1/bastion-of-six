@@ -18,25 +18,7 @@ function delve(seed = 21) {
     attributes: { str: 16, dex: 12, con: 14, int: 8, faith: 9, luk: 10 },
     instanceIds: ['s', 'l', 'b'],
   });
-  const rogue = createCharacter({
-    id: 'chr_r',
-    name: 'Pim',
-    race: 'human',
-    baseClass: 'rogue',
-    attributes: { str: 10, dex: 16, con: 12, int: 11, faith: 9, luk: 13 },
-    instanceIds: ['d', 'h', 'bow'],
-  });
-  const mage = createCharacter({
-    id: 'chr_m',
-    name: 'Soren',
-    race: 'human',
-    baseClass: 'mage',
-    attributes: { str: 9, dex: 12, con: 11, int: 16, faith: 10, luk: 10 },
-    instanceIds: ['st', 'rb'],
-  });
   state = applyAction(state, { type: 'ADD_CHARACTER', character: fighter }).state;
-  state = applyAction(state, { type: 'ADD_CHARACTER', character: rogue }).state;
-  state = applyAction(state, { type: 'ADD_CHARACTER', character: mage }).state;
   state = applyAction(state, { type: 'FINISH_CREATION', now: 2 }).state;
   state = applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
   return state;
@@ -117,17 +99,18 @@ describe('chests and spoils', () => {
     expect(state.screen).toBe('chest');
 
     const mystery = { instanceId: 'unk1', templateId: 'wpn_fine_sword', isIdentified: false, quantity: 1 };
-    state.party[2]!.inventory.push(mystery);
+    state.party[0]!.inventory.push(mystery);
     const compare = gearCompare(state.party[0]!, 0, mystery);
     expect(compare.known).toBe(false);
+    state.screen = 'town';
+    state.townBuilding = 'store';
     state = applyAction(state, {
       type: 'IDENTIFY_ITEM',
-      characterId: 'chr_m',
+      characterId: 'chr_f',
       instanceId: 'unk1',
-      method: 'spell',
-      casterId: 'chr_m',
+      method: 'store',
     }).state;
-    expect(state.party[2]?.inventory.find((i) => i.instanceId === 'unk1')?.isIdentified).toBe(true);
+    expect(state.party[0]?.inventory.find((i) => i.instanceId === 'unk1')?.isIdentified).toBe(true);
     const known = gearCompare(state.party[0]!, 0, { ...mystery, isIdentified: true });
     expect(known.known).toBe(true);
     expect(known.lines.some((line) => line.includes('Accuracy'))).toBe(true);

@@ -10,7 +10,7 @@ Playable spells: 47. Monster types: 15.
 
 | Spell | Level | Mana | Use | Role | Tags | Target | Effect |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Detect Secret Doors | 1 | 3 | utility | Detection | detect | dungeon | Reveal hidden doors on the automap for a short time. |
+| Find the Seam | 1 | 3 | utility | Detection | detect | dungeon | Reveal hidden doors on the automap for a short time. |
 | Firebolt | 1 | 4 | combat | Damage | damage | singleEnemy | A lance of flame against one foe. |
 | Identify | 1 | 3 | utility | Lore | identify | self | Read the true name and temper of one carried item. |
 | Light | 1 | 2 | utility | Light | light | dungeon | Push back the dark for a stretch of corridors. |
@@ -18,7 +18,7 @@ Playable spells: 47. Monster types: 15.
 | Sense the Snare | 2 | 3 | utility | Detection | detect | dungeon | Mark armed traps on the automap and steady the next disarm. |
 | Drowse | 3 | 5 | combat | Control | control | singleEnemy | Lull one living foe to sleep until struck. |
 | Ember Sweep | 3 | 7 | combat | Damage | damage | enemyGroup | A low sheet of fire across the enemy rank. |
-| Continual Light | 4 | 5 | utility | Light | light | dungeon | A steadier lantern that holds the dark back for a long march. |
+| Lasting Lantern | 4 | 5 | utility | Light | light | dungeon | A steadier lantern that holds the dark back for a long march. |
 | Stonebind | 5 | 6 | combat | Control | control | singleEnemy | Lock a foe in place so they lose their next actions. |
 
 ### Cleric
@@ -135,7 +135,31 @@ Floor 3:
 - knight
 - wight, ghoul
 
-Companies of two face smaller groups, and foe HP is eased a little.
+Party size, locked when the expedition starts, changes how many monsters appear and how often in ordinary fights. Monster stats stay fixed. The Warden stays as authored.
+
+Hearthwatch buildings: The Lantern Lodge (Lodge), The Stillwater Sanctum (Sanctum), The Brass Needle (Outfitter), The Sixfold Hall (Mentors' Hall), The Gilded Flagon (Tavern). Unknown gear is named at The Brass Needle or with Identify. Curses and mercenary recovery stay at the Sanctum.
+
+## Light and walls
+
+Unlit sight reaches 2 tiles. Durations count exploration steps only.
+
+| Source | Reach | Steps | Warning at | Look |
+| --- | --- | --- | --- | --- |
+| Pitch Torch | 3 | 24 | 6 | Warm, a little murky |
+| Light | 4 | 48 | 8 | Warm and clear |
+| Lasting Lantern | 5 | 96 | 12 | Warm and clear |
+| Aether Lantern | 5 | 40 | 8 | Cool-warm |
+| Starlit Corridor | 5 | 90 | 12 | Cool starlight |
+| Night Eye | 4 | 36 | 6 | Cool darkvision |
+| Gloom Sight | 5 | 40 | 8 | Cool darkvision |
+
+New heroes start with two Pitch Torches. The Brass Needle sells more. A hired Scout carries one.
+
+Floor walls: Ossuary Clay, Barrow Brick, Warden Stone.
+
+## Spell Book
+
+The book keeps a fixed role order: Damage, Holy, Control, Debuff, Healing, Cure, Protection, Ward, Light, Detection, Lore, Spatial. Combat quick slots are the fast cast. Every other spell is chosen in the book, which then enters the normal targeting flow. Quick slots can be changed only outside combat. Spells that cannot be cast right now stay visible and marked unavailable.
 
 ## Generated gear
 

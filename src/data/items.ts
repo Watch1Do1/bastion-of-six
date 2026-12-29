@@ -16,6 +16,8 @@ export interface ItemTemplate {
   healAmount?: number;
   curePoison?: boolean;
   restoreMp?: number;
+  /** Light profile id granted when this item is used, such as a torch. */
+  lightKind?: string;
   baseValueGold: number;
   requiredLevel: number;
   allowedClasses?: string[];
@@ -477,6 +479,23 @@ export const ITEMS: Record<string, ItemTemplate> = {
     baseValueGold: 28,
     requiredLevel: 1,
   },
+  con_torch: {
+    templateId: 'con_torch',
+    name: 'Pitch Torch',
+    unidentifiedName: 'Wrapped Brand',
+    category: 'consumable',
+    rarity: 'common',
+    reach: 'frontOnly',
+    damageMin: 0,
+    damageMax: 0,
+    accuracyMod: 0,
+    defenseMod: 0,
+    usableInExploration: true,
+    usableInCombat: false,
+    lightKind: 'torch',
+    baseValueGold: 8,
+    requiredLevel: 1,
+  },
   camp_kit: {
     templateId: 'camp_kit',
     name: 'Camp Kit',
@@ -508,6 +527,7 @@ export const STORE_STOCK = [
   'con_potion',
   'con_antidote',
   'con_ether',
+  'con_torch',
   'camp_kit',
 ];
 

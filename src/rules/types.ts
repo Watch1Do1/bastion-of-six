@@ -15,6 +15,7 @@ export type Facing = 0 | 1 | 2 | 3; // N E S W
 export type Screen =
   | 'title'
   | 'create'
+  | 'select'
   | 'town'
   | 'dungeon'
   | 'combat'
@@ -23,6 +24,10 @@ export type Screen =
   | 'loot'
   | 'defeat'
   | 'victory';
+export type MercRole = 'guardian' | 'striker' | 'mender' | 'scout';
+export type MercStance = 'aggressive' | 'balanced' | 'cautious';
+export type ControllerKind = 'player' | 'ai';
+export type PlaybackSpeed = 'normal' | 'fast';
 export type TownBuilding = 'square' | 'inn' | 'temple' | 'store' | 'training' | 'tavern';
 export type CapMode = 'soft' | 'hard' | 'uncapped';
 export type WeaponReach = 'frontOnly' | 'frontOrPolearm' | 'ranged';
@@ -175,6 +180,14 @@ export interface Character {
   combatQuickSlots: [string | null, string | null, string | null];
   exploreQuickSlots: [string | null, string | null, string | null];
   dead: boolean;
+  /** Player heroes and later co-op guests act for themselves. Mercenaries use AI. */
+  controller: ControllerKind;
+  mercRole?: MercRole;
+  stance?: MercStance;
+  /** Handwriting used for filled values on this character's sheet. */
+  sheetHand?: string;
+  /** Placeholder portrait id. Fuller customization can replace this later. */
+  portraitId?: string;
 }
 
 export interface EnemyInstance {
@@ -208,6 +221,8 @@ export interface CombatImpact {
   side: CombatSide;
   delta: number;
   text: string;
+  attackerId?: string;
+  attackerName?: string;
 }
 
 export interface CombatResult {
@@ -271,6 +286,9 @@ export interface CombatState {
   /** Increments whenever a living companion's turn begins, so the UI can restart the countdown. */
   turnSeq: number;
   waitingActorId: string | null;
+  detailLog: string[];
+  lastActorId: string | null;
+  lastTargetId: string | null;
 }
 
 export interface PendingTransition {
@@ -307,6 +325,10 @@ export interface DungeonRun {
   lastStepAtMs: number;
   rapidStepChain: number;
   lightUntilStep: number;
+  /** Active light source id from the light table, or null when only ambient sight remains. */
+  lightKind: string | null;
+  /** True after the fading warning has been logged for the current light. */
+  lightWarnShown: boolean;
   detectUntilStep: number;
   trapSenseUntilStep: number;
   magicSenseUntilStep: number;
@@ -318,11 +340,42 @@ export interface DungeonRun {
   /** Ordinary victories since the last equipment find. */
   fightsSinceGear: number;
   expeditionGearFound: boolean;
+  /** Locked when the expedition starts. Mercenaries count fully. */
+  expeditionPartySize: number;
 }
 
 export interface GameLogEntry {
   t: number;
   text: string;
+}
+
+export interface MercenaryRecord {
+  character: Character;
+  role: MercRole;
+  backstory: string;
+  stance: MercStance;
+  hireFee: number;
+  needsRecovery: boolean;
+}
+
+export interface MercOffer {
+  id: string;
+  name: string;
+  role: MercRole;
+  level: number;
+  fee: number;
+  backstory: string;
+  free: boolean;
+}
+
+export interface HeroRecord {
+  id: string;
+  character: Character;
+  gold: number;
+  mercenaries: MercenaryRecord[];
+  fieldIds: string[];
+  startersClaimed: boolean;
+  hirePool: MercOffer[];
 }
 
 export interface GameState {
@@ -332,7 +385,10 @@ export interface GameState {
   rngCursor: number;
   gold: number;
   stash: ItemInstance[];
-  /** Fixed marching order. Index 0 is slot 1. Empty slots stay null. */
+  /** Owned heroes. Each keeps a separate purse, pack, and mercenary roster. */
+  heroes: HeroRecord[];
+  activeHeroId: string | null;
+  /** Fixed marching order. Slot 1 is the active hero. Later slots are mercenaries or, in co-op, other players. */
   party: PartySlots;
   townBuilding: TownBuilding;
   selectedCharacterId: string | null;
@@ -346,6 +402,8 @@ export interface GameState {
   pendingTransition: PendingTransition | null;
   /** Seconds allowed for each companion turn. 0 disables the timer. Host-chosen for later co-op. */
   turnTimerSeconds: number;
+  playbackSpeed: PlaybackSpeed;
+  showCombatDetails: boolean;
   pendingBossVictory: boolean;
   log: GameLogEntry[];
   lastSaveAt: number | null;
@@ -376,6 +434,18 @@ export type GameAction =
   | { type: 'ADD_CHARACTER'; character: Character; slotIndex?: number }
   | { type: 'REMOVE_CHARACTER'; characterId: string }
   | { type: 'REORDER_PARTY'; fromIndex: number; toIndex: number }
+  | { type: 'OPEN_CHARACTER_SELECT' }
+  | { type: 'PLAY_HERO'; heroId: string }
+  | { type: 'BEGIN_CREATE_HERO' }
+  | { type: 'HIRE_MERCENARY'; offerId: string }
+  | { type: 'CLAIM_STARTERS' }
+  | { type: 'CLAIM_FREE_MERCENARY' }
+  | { type: 'SET_MERC_FIELD'; mercenaryId: string; fielded: boolean }
+  | { type: 'SET_MERC_STANCE'; mercenaryId: string; stance: MercStance }
+  | { type: 'DISMISS_MERCENARY'; mercenaryId: string }
+  | { type: 'TEMPLE_RECOVER_MERC'; mercenaryId: string }
+  | { type: 'SET_PLAYBACK_SPEED'; speed: PlaybackSpeed }
+  | { type: 'SET_COMBAT_DETAILS'; show: boolean }
   | { type: 'TAVERN_ENTER'; characterId: string }
   | { type: 'TAVERN_LEAVE' }
   | { type: 'FINISH_CREATION'; now: number }
@@ -429,6 +499,8 @@ export type GameAction =
   | { type: 'DROP_ITEM'; characterId: string; instanceId: string }
   | { type: 'RETURN_TO_TOWN'; now: number }
   | { type: 'SELECT_CHARACTER'; characterId: string }
+  | { type: 'SET_SHEET_HAND'; characterId: string; handId: string }
+  | { type: 'SET_PORTRAIT'; characterId: string; portraitId: string }
   | { type: 'DISMISS_END' };
 
 export const FACING_DELTA: Record<Facing, { dx: number; dy: number }> = {

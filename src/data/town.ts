@@ -27,7 +27,7 @@ export const GILDED_FLAGON: TavernDef = {
   name: 'The Gilded Flagon',
   cityId: 'city_hearthwatch',
   greeting:
-    'One companion may take a stool. The rest of the company waits in the yard. The board by the hearth still has no names on it.',
+    'The hero takes a stool. Mercenaries wait by the hiring board. The hearth is warm, and the stew is honest.',
   menu: [
     {
       id: 'drink_ossuary_stout',
@@ -144,3 +144,61 @@ export const INN_REST_COST = 0;
 export const TEMPLE_HEAL_PER_HP = 1;
 export const TEMPLE_REVIVE_COST = 60;
 export const TEMPLE_CURE_COST = 20;
+
+export type BuildingKind = 'inn' | 'temple' | 'store' | 'training' | 'tavern';
+
+export interface TownBuildingDef {
+  id: string;
+  cityId: string;
+  kind: BuildingKind;
+  name: string;
+  genericType: string;
+  blurb: string;
+}
+
+export const HEARTHWATCH_BUILDINGS: Record<Exclude<BuildingKind, never>, TownBuildingDef> = {
+  tavern: {
+    id: 'tavern_gilded_flagon',
+    cityId: 'city_hearthwatch',
+    kind: 'tavern',
+    name: 'The Gilded Flagon',
+    genericType: 'Tavern',
+    blurb: 'Hire mercenaries, or take a meal before the next delve.',
+  },
+  inn: {
+    id: 'lodge_lantern',
+    cityId: 'city_hearthwatch',
+    kind: 'inn',
+    name: 'The Lantern Lodge',
+    genericType: 'Lodge',
+    blurb: 'Safe full recovery and this hero’s ledger.',
+  },
+  store: {
+    id: 'outfitter_brass_needle',
+    cityId: 'city_hearthwatch',
+    kind: 'store',
+    name: 'The Brass Needle',
+    genericType: 'Outfitter',
+    blurb: 'Steel, leather, kits, phials, and naming of unknown gear.',
+  },
+  temple: {
+    id: 'sanctum_stillwater',
+    cityId: 'city_hearthwatch',
+    kind: 'temple',
+    name: 'The Stillwater Sanctum',
+    genericType: 'Sanctum',
+    blurb: 'Heal the living, recover fallen mercenaries, and break curses.',
+  },
+  training: {
+    id: 'mentors_sixfold',
+    cityId: 'city_hearthwatch',
+    kind: 'training',
+    name: 'The Sixfold Hall',
+    genericType: "Mentors' Hall",
+    blurb: 'Spend XP. Promotion rites come later.',
+  },
+};
+
+export function buildingOf(kind: BuildingKind): TownBuildingDef {
+  return HEARTHWATCH_BUILDINGS[kind];
+}

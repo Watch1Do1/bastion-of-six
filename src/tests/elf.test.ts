@@ -66,12 +66,17 @@ describe('paced combat', () => {
       guard += 1;
       const actor = state.combat!.queue[state.combat!.turnIndex];
       if (actor?.side === 'party') {
-        const target = state.combat!.enemies.find((e) => e.hp > 0);
-        state = applyAction(state, target ? { type: 'COMBAT_ATTACK', targetId: target.id } : { type: 'COMBAT_DEFEND' }).state;
+        const member = state.party.find((c) => c?.id === actor.id);
+        if (member?.controller === 'ai') {
+          state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
+        } else {
+          const target = state.combat!.enemies.find((e) => e.hp > 0);
+          state = applyAction(state, target ? { type: 'COMBAT_ATTACK', targetId: target.id } : { type: 'COMBAT_DEFEND' }).state;
+        }
       } else {
         state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
       }
-      if (state.combat?.log.some((line) => line.includes('d20') || line.includes('Natural'))) sawRoll = true;
+      if (state.combat?.detailLog.some((line) => line.includes('d20') || line.includes('Natural'))) sawRoll = true;
     }
     expect(sawRoll).toBe(true);
     expect(state.combat?.result?.kind === 'victory' || state.combat?.result?.kind === 'defeat').toBe(true);
@@ -83,7 +88,8 @@ describe('paced combat', () => {
       expect(['chest', 'loot']).toContain(state.screen);
     } else if (state.combat?.result?.kind === 'defeat') {
       state = applyAction(state, { type: 'ACK_COMBAT' }).state;
-      expect(state.screen).toBe('defeat');
+      expect(state.screen).toBe('town');
+      expect(state.party[0]?.hp).toBeGreaterThan(0);
     }
   });
 });

@@ -8,14 +8,6 @@ import { FLOOR_MAPS, SECRET_DOORS } from '../data/dungeon';
 function partyState() {
   let state = createNewGame(99, 1);
   const hero = createCharacter({
-    id: 'chr_f',
-    name: 'Aldric',
-    race: 'human',
-    baseClass: 'fighter',
-    attributes: { str: 16, dex: 12, con: 14, int: 8, faith: 9, luk: 10 },
-    instanceIds: ['s', 'l', 'b'],
-  });
-  const mage = createCharacter({
     id: 'chr_m',
     name: 'Soren',
     race: 'human',
@@ -24,7 +16,6 @@ function partyState() {
     instanceIds: ['st', 'rb'],
   });
   state = applyAction(state, { type: 'ADD_CHARACTER', character: hero }).state;
-  state = applyAction(state, { type: 'ADD_CHARACTER', character: mage }).state;
   state = applyAction(state, { type: 'FINISH_CREATION', now: 2 }).state;
   state = applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
   return state;
@@ -93,9 +84,9 @@ describe('dungeon maps', () => {
     const beforeItem = { x: state.dungeon!.x, y: state.dungeon!.y };
     state = applyAction(state, {
       type: 'USE_ITEM',
-      characterId: 'chr_f',
+      characterId: 'chr_m',
       instanceId: potion!.instanceId,
-      targetId: 'chr_f',
+      targetId: 'chr_m',
     }).state;
     expect(state.dungeon?.x).toBe(beforeItem.x);
     expect(state.dungeon?.y).toBe(beforeItem.y);

@@ -74,7 +74,7 @@ export const SPELLS: Record<string, SpellDef> = {
   }),
   mag_detect: spell({
     id: 'mag_detect',
-    name: 'Detect Secret Doors',
+    name: 'Find the Seam',
     school: 'arcane',
     manaCost: 3,
     cooldownSteps: 10,
@@ -196,7 +196,7 @@ export const SPELLS: Record<string, SpellDef> = {
   }),
   mag_continual_light: spell({
     id: 'mag_continual_light',
-    name: 'Continual Light',
+    name: 'Lasting Lantern',
     school: 'arcane',
     manaCost: 5,
     cooldownSteps: 12,
@@ -929,6 +929,22 @@ export const SPELLS: Record<string, SpellDef> = {
 export const DUAL_DISCIPLINE_MANA_SURCHARGE = 1;
 
 export const LEARNABLE_LISTS = ['mage', 'cleric', 'aether', 'verdant', 'umbral'] as const;
+
+/** Fixed book order so a caster can learn where each role lives. */
+export const SPELL_ROLE_ORDER = [
+  'Damage',
+  'Holy',
+  'Control',
+  'Debuff',
+  'Healing',
+  'Cure',
+  'Protection',
+  'Ward',
+  'Light',
+  'Detection',
+  'Lore',
+  'Spatial',
+] as const;
 
 export function spellDef(id: string): SpellDef {
   const found = SPELLS[id];

@@ -7,11 +7,12 @@ import {
   findStart,
   tileAt,
 } from '../data/dungeon';
-import { FLOOR_WANDER, AMBUSH_TABLES, scaleEncounter } from '../data/monsters';
+import { FLOOR_WANDER, AMBUSH_TABLES, encounterChance, scaleEncounter } from '../data/monsters';
 import { itemTemplate } from '../data/items';
+import { AMBIENT_SIGHT, lightProfile, type LightProfile } from '../data/light';
 import { revealNearbyCaches } from './loot';
 import { spellDef } from '../data/spells';
-import { beginCombat } from './combat';
+import { beginCombat, carryHeroHome } from './combat';
 import { campAmbushChance, campHpRegen, campMpRegen, walkMpRegen } from './resources';
 import { chance, pickOne, rollDie } from './rng';
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
@@ -26,7 +27,7 @@ import type {
   TurnDir,
 } from './types';
 import { FACING_DELTA, MAP_SIZE } from './types';
-import { livingParty, partyWiped } from './derived';
+import { heroFallen, livingParty } from './derived';
 import { findMember, mapParty, partyMembers, swapSlots } from './party';
 import { itemLabel } from './gear';
 
@@ -58,6 +59,8 @@ export function createDungeonRun(): DungeonRun {
     lastStepAtMs: 0,
     rapidStepChain: 0,
     lightUntilStep: -1,
+    lightKind: null,
+    lightWarnShown: false,
     detectUntilStep: -1,
     trapSenseUntilStep: -1,
     magicSenseUntilStep: -1,
@@ -67,6 +70,7 @@ export function createDungeonRun(): DungeonRun {
     expeditionFights: 0,
     fightsSinceGear: 0,
     expeditionGearFound: false,
+    expeditionPartySize: 1,
   };
   revealAround(run);
   return run;
@@ -89,24 +93,31 @@ export function isWalkable(run: DungeonRun, floor: number, x: number, y: number)
   return true;
 }
 
+function markSeen(run: DungeonRun, x: number, y: number): void {
+  if (x < 0 || y < 0 || x >= MAP_SIZE || y >= MAP_SIZE) return;
+  const floor = run.floorIndex;
+  if (!run.revealed[floor]) run.revealed[floor] = emptyReveal();
+  run.revealed[floor][y][x] = true;
+}
+
 export function revealAround(run: DungeonRun): void {
   const floor = run.floorIndex;
   if (!run.revealed[floor]) run.revealed[floor] = emptyReveal();
-  for (let dy = -1; dy <= 1; dy++) {
-    for (let dx = -1; dx <= 1; dx++) {
-      const x = run.x + dx;
-      const y = run.y + dy;
-      if (x >= 0 && y >= 0 && x < MAP_SIZE && y < MAP_SIZE) {
-        run.revealed[floor][y][x] = true;
-      }
-    }
+  const depth = viewDepth(run);
+  markSeen(run, run.x, run.y);
+  const forward = FACING_DELTA[run.facing];
+  const left = FACING_DELTA[((run.facing + 3) % 4) as Facing];
+  const right = FACING_DELTA[((run.facing + 1) % 4) as Facing];
+  for (const side of [left, right]) {
+    markSeen(run, run.x + side.dx, run.y + side.dy);
   }
-  const delta = FACING_DELTA[run.facing];
-  for (let i = 1; i <= 4; i++) {
-    const x = run.x + delta.dx * i;
-    const y = run.y + delta.dy * i;
+  for (let i = 1; i <= depth; i++) {
+    const x = run.x + forward.dx * i;
+    const y = run.y + forward.dy * i;
     if (x < 0 || y < 0 || x >= MAP_SIZE || y >= MAP_SIZE) break;
-    run.revealed[floor][y][x] = true;
+    markSeen(run, x, y);
+    markSeen(run, x + left.dx, y + left.dy);
+    markSeen(run, x + right.dx, y + right.dy);
     if (!isWalkable(run, floor, x, y)) break;
   }
 }
@@ -134,6 +145,7 @@ function poisonTick(state: GameState): void {
   state.party = mapParty(state.party, (c) => {
     if (c.dead || !c.statuses.some((s) => s.id === 'poison')) return c;
     const hp = Math.max(0, c.hp - 1);
+    pushLog(state, `Poison bites ${c.name} for 1.`);
     return { ...c, hp, dead: hp <= 0 };
   });
 }
@@ -188,7 +200,7 @@ function triggerTrap(state: GameState, events: GameEvent[]): void {
       const hp = Math.max(0, c.hp - dmg);
       return { ...c, hp, dead: hp <= 0 };
     });
-    pushLog(state, `Spikes erupt under ${hit.value.name} for ${dmg} damage!`);
+    pushLog(state, `Spikes hit ${hit.value.name} for ${dmg}.`);
     events.push(event('trap', 'spikes'));
   } else if (trap.kind === 'gas') {
     const dmgRoll = rollDie(rng, 4);
@@ -198,7 +210,7 @@ function triggerTrap(state: GameState, events: GameEvent[]): void {
       const hp = Math.max(0, c.hp - dmgRoll.value);
       return { ...c, hp, dead: hp <= 0 };
     });
-    pushLog(state, `A gas vent coughs through the hall for ${dmgRoll.value} damage!`);
+    pushLog(state, `Gas hits the party for ${dmgRoll.value}.`);
     events.push(event('trap', 'gas'));
   } else {
     const living = livingParty(state.party);
@@ -216,7 +228,7 @@ function triggerTrap(state: GameState, events: GameEvent[]): void {
         statuses: [...c.statuses.filter((s) => s.id !== 'poison'), { id: 'poison', remaining: 12, potency: 1 }],
       };
     });
-    pushLog(state, trap.kind === 'poisonNeedle' ? `A poison needle stabs ${hit.value.name}!` : `A poison dart strikes ${hit.value.name}!`);
+    pushLog(state, trap.kind === 'poisonNeedle' ? `A poison needle hits ${hit.value.name} for ${dmgRoll.value}.` : `A poison dart hits ${hit.value.name} for ${dmgRoll.value}.`);
     events.push(event('trap', trap.kind));
   }
   writeRng(state, rng);
@@ -227,12 +239,12 @@ function checkFixedOrBoss(state: GameState): ActionResult | null {
   if (!run) return null;
   if (run.floorIndex === BOSS_TILE.floor && run.x === BOSS_TILE.x && run.y === BOSS_TILE.y) {
     if (!run.defeatedFixed.includes('boss_ossuary') && !state.bossDefeated) {
-      return beginCombat(state, scaleEncounter(BOSS_TILE.monsters, livingParty(state.party).length), 'boss', 'boss_ossuary');
+      return beginCombat(state, scaleEncounter(BOSS_TILE.monsters, state.dungeon?.expeditionPartySize ?? livingParty(state.party).length, true), 'boss', 'boss_ossuary');
     }
   }
   const fixed = FIXED_ENCOUNTERS.find((f) => f.floor === run.floorIndex && f.x === run.x && f.y === run.y);
   if (fixed && !run.defeatedFixed.includes(fixed.id)) {
-    return beginCombat(state, scaleEncounter(fixed.monsters, livingParty(state.party).length), 'fixed', fixed.id);
+    return beginCombat(state, scaleEncounter(fixed.monsters, run.expeditionPartySize || livingParty(state.party).length), 'fixed', fixed.id);
   }
   return null;
 }
@@ -242,7 +254,7 @@ function maybeWander(state: GameState): ActionResult | null {
   if (!run) return null;
   if (run.stepsSinceEncounter < 4) return null;
   let rng = rngOf(state);
-  const chanceRoll = chance(rng, 0.09 + run.floorIndex * 0.02);
+  const chanceRoll = chance(rng, encounterChance(run.floorIndex, run.expeditionPartySize || livingParty(state.party).length));
   rng = chanceRoll.rng;
   writeRng(state, rng);
   if (!chanceRoll.hit) return null;
@@ -250,7 +262,7 @@ function maybeWander(state: GameState): ActionResult | null {
   const pick = pickOne(rngOf(state), table);
   writeRng(state, pick.rng);
   run.stepsSinceEncounter = 0;
-  return beginCombat(state, scaleEncounter(pick.value, livingParty(state.party).length), 'wander', `wander_${run.steps}`);
+  return beginCombat(state, scaleEncounter(pick.value, run.expeditionPartySize || livingParty(state.party).length), 'wander', `wander_${run.steps}`);
 }
 
 export function transitionAt(floorIndex: number, tile: string) {
@@ -385,6 +397,7 @@ export function moveParty(state: GameState, dir: MoveDir, now: number): ActionRe
   run.y = ny;
   run.steps += 1;
   run.stepsSinceEncounter += 1;
+  tickLight(next);
   revealAround(run);
   applyWalkRegen(next, rapid || run.rapidStepChain > 0);
   poisonTick(next);
@@ -399,9 +412,9 @@ export function moveParty(state: GameState, dir: MoveDir, now: number): ActionRe
   }
 
   triggerTrap(next, events);
-  if (partyWiped(next.party)) {
-    next.screen = 'defeat';
-    next.combat = null;
+  if (heroFallen(next.party)) {
+    pushLog(next, `${next.party[0]?.name ?? 'The hero'} falls. The expedition is over.`);
+    carryHeroHome(next);
     return { state: next, events: [...events, event('party_wipe')] };
   }
   const special = checkFixedOrBoss(next);
@@ -430,7 +443,7 @@ export function searchArea(state: GameState): ActionResult {
     if (dist <= 1) found.push(trap.kind === 'spikes' ? 'a pressure plate' : 'tiny dart holes');
   }
   found.push(...revealNearbyCaches(next));
-  const rogue = partyMembers(next.party).some((c) => c.baseClass === 'rogue' && !c.dead);
+  const rogue = partyMembers(next.party).some((c) => (c.baseClass === 'rogue' || c.mercRole === 'scout') && !c.dead);
   if (found.length === 0) {
     pushLog(next, rogue ? 'The rogue finds nothing new.' : 'You search the stones and find nothing.');
   } else {
@@ -454,7 +467,7 @@ export function disarmTrap(state: GameState): ActionResult {
     pushLog(next, 'No armed trap within reach.');
     return { state: next, events: [] };
   }
-  const rogue = partyMembers(next.party).find((c) => c.baseClass === 'rogue' && !c.dead);
+  const rogue = partyMembers(next.party).find((c) => (c.baseClass === 'rogue' || c.mercRole === 'scout') && !c.dead);
   const meal = partyMembers(next.party).reduce((sum, c) => sum + (c.activeMealBuff?.trapBonus ?? 0), 0);
   let rng = rngOf(next);
   const sensed = run.trapSenseUntilStep >= run.steps ? 0.2 : 0;
@@ -508,7 +521,8 @@ export function castExplore(
   caster.utilityReadyAtStep = { ...caster.utilityReadyAtStep, [spellId]: run.steps + spell.cooldownSteps };
   for (const effect of spell.effects) {
     if (effect.type === 'light') {
-      run.lightUntilStep = Math.max(run.lightUntilStep, run.steps + (effect.duration ?? 40));
+      applyLight(run, spellId);
+      revealAround(run);
     }
     if (effect.type === 'detectSecret') {
       run.detectUntilStep = Math.max(run.detectUntilStep, run.steps + (effect.duration ?? 20));
@@ -573,7 +587,15 @@ export function castExplore(
     }
   }
   next.party = mapParty(next.party, (c) => (c.id === caster.id ? caster : c));
-  pushLog(next, `${caster.name} casts ${spell.name}.`);
+  if (spell.effectKinds.includes('light') && next.dungeon) {
+    const profile = activeLight(next.dungeon);
+    pushLog(
+      next,
+      `${caster.name} casts ${spell.name}. ${profile.label} holds for about ${lightStepsLeft(next.dungeon)} steps, out to ${profile.viewDepth} tiles.`,
+    );
+  } else {
+    pushLog(next, `${caster.name} casts ${spell.name}.`);
+  }
   return { state: next, events: [event('cast_explore', spell.name)] };
 }
 
@@ -588,6 +610,18 @@ export function useExploreItem(state: GameState, characterId: string, instanceId
   if (!tmpl.usableInExploration) {
     pushLog(next, `${tmpl.name} cannot be used here.`);
     return { state: next, events: [] };
+  }
+  if (tmpl.lightKind) {
+    if (!next.dungeon || next.screen !== 'dungeon') {
+      pushLog(next, `${tmpl.name} is for the dungeon.`);
+      return { state: next, events: [] };
+    }
+    const current = activeLight(next.dungeon);
+    const incoming = lightProfile(tmpl.lightKind);
+    if (current.id !== 'ambient' && incoming.viewDepth < current.viewDepth && lightStepsLeft(next.dungeon) > incoming.durationSteps) {
+      pushLog(next, `A stronger ${current.label.toLowerCase()} already holds the corridor.`);
+      return { state: next, events: [] };
+    }
   }
   user.inventory = user.inventory
     .map((i) => (i.instanceId === instanceId ? { ...i, quantity: i.quantity - 1 } : i))
@@ -604,6 +638,16 @@ export function useExploreItem(state: GameState, characterId: string, instanceId
     if (tmpl.curePoison) statuses = statuses.filter((s) => s.id !== 'poison');
     return { ...base, hp, mp, statuses };
   });
+  if (tmpl.lightKind && next.dungeon) {
+    applyLight(next.dungeon, tmpl.lightKind);
+    revealAround(next.dungeon);
+    const profile = activeLight(next.dungeon);
+    pushLog(
+      next,
+      `${user.name} lights a ${tmpl.name}. The corridor opens to about ${profile.viewDepth} tiles for ${lightStepsLeft(next.dungeon)} steps.`,
+    );
+    return { state: next, events: [event('use_item', tmpl.name)] };
+  }
   pushLog(next, `${user.name} uses ${tmpl.name}.`);
   return { state: next, events: [event('use_item', tmpl.name)] };
 }
@@ -652,7 +696,7 @@ export function campTick(state: GameState): ActionResult {
       const tablePick = pickOne(rngOf(next), table);
       writeRng(next, tablePick.rng);
       pushLog(next, `Ambush! (${Math.round(risk * 100)}% risk)`);
-      return beginCombat(next, scaleEncounter(tablePick.value, livingParty(next.party).length), 'ambush', `ambush_${next.dungeon.steps}`);
+      return beginCombat(next, scaleEncounter(tablePick.value, next.dungeon.expeditionPartySize || livingParty(next.party).length), 'ambush', `ambush_${next.dungeon.steps}`);
     }
   }
   next.party = mapParty(next.party, (c) => {
@@ -682,6 +726,46 @@ export function breakCamp(state: GameState): ActionResult {
   return { state: next, events: [event('camp_break')] };
 }
 
+export function activeLight(run: DungeonRun): LightProfile {
+  if (run.lightUntilStep >= run.steps && run.lightKind) return lightProfile(run.lightKind);
+  return AMBIENT_SIGHT;
+}
+
+export function lightStepsLeft(run: DungeonRun): number {
+  if (!run.lightKind || run.lightUntilStep < run.steps) return 0;
+  return run.lightUntilStep - run.steps;
+}
+
+export function applyLight(run: DungeonRun, kind: string): void {
+  const profile = lightProfile(kind);
+  const current = activeLight(run);
+  const remaining = lightStepsLeft(run);
+  const incomingLastsLonger = profile.durationSteps >= remaining;
+  if (current.id === 'ambient' || profile.viewDepth > current.viewDepth || profile.id === run.lightKind || incomingLastsLonger) {
+    run.lightKind = profile.id;
+    run.lightUntilStep = run.steps + profile.durationSteps;
+    run.lightWarnShown = false;
+  }
+}
+
+export function tickLight(state: GameState): void {
+  const run = state.dungeon;
+  if (!run || !run.lightKind) return;
+  if (run.lightUntilStep >= run.steps) {
+    const profile = lightProfile(run.lightKind);
+    const left = run.lightUntilStep - run.steps;
+    if (left <= profile.warningSteps && !run.lightWarnShown) {
+      run.lightWarnShown = true;
+      pushLog(state, `${profile.label} is fading. About ${left} steps of light remain.`);
+    }
+    return;
+  }
+  const label = lightProfile(run.lightKind).label;
+  run.lightKind = null;
+  run.lightWarnShown = false;
+  pushLog(state, `${label} goes out. The dark closes in to about ${AMBIENT_SIGHT.viewDepth} tiles.`);
+}
+
 export function viewDepth(run: DungeonRun): number {
-  return run.lightUntilStep >= run.steps ? 5 : 3;
+  return activeLight(run).viewDepth;
 }

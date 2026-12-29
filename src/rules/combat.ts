@@ -1,4 +1,4 @@
-import { monsterTemplate, partyHpScale } from '../data/monsters';
+import { monsterTemplate } from '../data/monsters';
 import { equippedBonuses } from './character';
 import { spellDef } from '../data/spells';
 import { itemTemplate } from '../data/items';
@@ -9,15 +9,18 @@ import {
   canMeleeFromSlot,
   characterAccuracy,
   characterDefense,
+  heroFallen,
   livingParty,
-  partyWiped,
   slotOf,
 } from './derived';
 import { makeId } from './ids';
 import { chance, nextInt, pickOne, rollDie, type RngState } from './rng';
 import { findMember, mapParty, partyMembers, swapSlots } from './party';
+import { deployHero, persistActiveHero } from './heroes';
 import { prepareCombatSpoils } from './loot';
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
+import { refreshDerived } from './character';
+import { xpToReach } from '../data/progression';
 import type {
   ActionResult,
   Character,
@@ -57,15 +60,6 @@ function spawnEnemies(rng: RngState, templateIds: string[]): { rng: RngState; en
   return { rng: cursor, enemies };
 }
 
-function scaleSpawned(enemies: EnemyInstance[], partySize: number): EnemyInstance[] {
-  const scale = partyHpScale(partySize);
-  if (scale === 1) return enemies;
-  return enemies.map((enemy) => {
-    const hp = Math.max(4, Math.round(enemy.maxHp * scale));
-    return { ...enemy, hp, maxHp: hp };
-  });
-}
-
 export function beginCombat(
   state: GameState,
   templateIds: string[],
@@ -77,7 +71,6 @@ export function beginCombat(
   let rng = rngOf(next);
   const spawned = spawnEnemies(rng, templateIds);
   rng = spawned.rng;
-  spawned.enemies = scaleSpawned(spawned.enemies, livingParty(next.party).length);
   const queue: CombatState['queue'] = [];
   partyMembers(next.party).forEach((c) => {
     if (c.dead || c.hp <= 0) return;
@@ -120,6 +113,9 @@ export function beginCombat(
     banner: 'Each companion acts when their turn comes.',
     turnSeq: 0,
     waitingActorId: null,
+    detailLog: [],
+    lastActorId: null,
+    lastTargetId: null,
   };
   next.screen = 'combat';
   next.camp = null;
@@ -188,9 +184,20 @@ function advanceTurn(state: GameState): void {
       const e = combat.enemies.find((en) => en.id === ref.id);
       return !!e && e.hp > 0;
     });
-    state.party = mapParty(state.party, (c) => (c.dead ? c : tickStatusesOnParty(c)));
+    state.party = mapParty(state.party, (c) => {
+      if (c.dead) return c;
+      const before = c.hp;
+      const next = tickStatusesOnParty(c);
+      if (next.hp < before) {
+        combatLog(state, `Poison bites ${c.name} for ${before - next.hp}.`);
+        noteImpact(state, c.id, 'party', next.hp - before, `-${before - next.hp}`, undefined, 'Poison');
+        setBanner(state, `Poison bites ${c.name} for ${before - next.hp}.`);
+        if (next.hp <= 0) combatLog(state, `${c.name} falls.`);
+      }
+      return next;
+    });
     combat.enemies = combat.enemies.map((enemy) => (enemy.hp > 0 ? tickEnemyStatuses(enemy) : enemy));
-    if (livingEnemies(combat).length > 0 && !partyWiped(state.party)) {
+    if (livingEnemies(combat).length > 0 && !heroFallen(state.party)) {
       openRound(state);
     }
   }
@@ -199,6 +206,10 @@ function advanceTurn(state: GameState): void {
 function combatLog(state: GameState, text: string): void {
   if (state.combat) state.combat.log = [...state.combat.log.slice(-80), text];
   pushLog(state, text);
+}
+
+function combatDetail(state: GameState, text: string): void {
+  if (state.combat) state.combat.detailLog = [...state.combat.detailLog.slice(-80), text];
 }
 
 function setBanner(state: GameState, text: string): void {
@@ -218,11 +229,14 @@ function noteImpact(
   side: 'party' | 'enemy',
   delta: number,
   text: string,
+  attackerId?: string,
+  attackerName?: string,
 ): void {
   if (!state.combat) return;
   const seq = state.combat.impactSeq + 1;
   state.combat.impactSeq = seq;
-  state.combat.impacts = [...state.combat.impacts.slice(-12), { seq, targetId, side, delta, text }];
+  state.combat.lastTargetId = targetId;
+  state.combat.impacts = [...state.combat.impacts.slice(-12), { seq, targetId, side, delta, text, attackerId, attackerName }];
 }
 
 function rollPhrase(
@@ -252,6 +266,30 @@ function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
   // Each living companion earns the encounter's full XP so a three-floor delve can reach later spells.
   const share = living.length ? xp : 0;
   state.party = mapParty(state.party, (c) => (c.dead || c.hp <= 0 ? c : { ...c, xp: c.xp + share }));
+  state.party = mapParty(state.party, (c) => {
+    if (!c.mercRole || c.dead || c.hp <= 0) return c;
+    let grown = c;
+    while (grown.level < 9 && grown.xp >= xpToReach(grown.level + 1)) {
+      grown = refreshDerived({ ...grown, level: grown.level + 1 });
+      grown.hp = grown.maxHp;
+      grown.controller = 'ai';
+      grown.mercRole = c.mercRole;
+      grown.stance = c.stance ?? 'balanced';
+      if (c.mercRole === 'mender') {
+        grown.knownSpellIds = ['clr_minor_heal', 'clr_cure_poison'];
+        grown.combatQuickSlots = ['clr_minor_heal', 'clr_cure_poison', null];
+        grown.mp = grown.maxMp;
+      } else {
+        grown.knownSpellIds = [];
+        grown.combatQuickSlots = [null, null, null];
+        grown.exploreQuickSlots = [null, null, null];
+        grown.maxMp = 0;
+        grown.mp = 0;
+      }
+      combatLog(state, `${grown.name} reaches level ${grown.level}.`);
+    }
+    return grown;
+  });
   const result = {
     kind: 'victory' as const,
     xpEach: share,
@@ -301,8 +339,8 @@ function finishDefeat(state: GameState, events: GameEvent[]): ActionResult {
   state.camp = null;
   if (combat) {
     combat.result = result;
-    combat.banner = 'The company falls.';
-    combatLog(state, `Defeat. Fallen: ${result.fallenAllies.join(', ') || 'the whole company'}. No spoils.`);
+    combat.banner = 'The hero falls.';
+    combatLog(state, `Defeat. ${state.party[0]?.name ?? 'The hero'} falls. The expedition ends.`);
     state.screen = 'combat';
   } else {
     state.screen = 'defeat';
@@ -317,7 +355,7 @@ export function settleCombat(state: GameState, events: GameEvent[]): ActionResul
   while (state.combat && !state.combat.result && guard < 40) {
     guard += 1;
     if (livingEnemies(state.combat).length === 0) return finishVictory(state, events);
-    if (partyWiped(state.party)) return finishDefeat(state, events);
+    if (heroFallen(state.party)) return finishDefeat(state, events);
     const actor = currentActor(state.combat);
     if (!actor) {
       state.combat.turnIndex = 0;
@@ -333,6 +371,11 @@ export function settleCombat(state: GameState, events: GameEvent[]): ActionResul
         combatLog(state, `${c.name} cannot act.`);
         advanceTurn(state);
         continue;
+      }
+      if (c.controller === 'ai') {
+        state.combat.waitingActorId = null;
+        state.combat.banner = `${c.name} is acting.`;
+        return { state, events };
       }
       if (state.combat.waitingActorId !== c.id) {
         state.combat.waitingActorId = c.id;
@@ -358,7 +401,7 @@ export function settleCombat(state: GameState, events: GameEvent[]): ActionResul
   if (state.combat && !state.combat.result && livingEnemies(state.combat).length === 0) {
     return finishVictory(state, events);
   }
-  if (partyWiped(state.party)) return finishDefeat(state, events);
+  if (heroFallen(state.party)) return finishDefeat(state, events);
   return { state, events };
 }
 
@@ -373,6 +416,11 @@ export function combatAdvance(state: GameState): ActionResult {
   if (actor.side === 'party') {
     const member = findMember(settled.state.party, actor.id);
     if (!member || member.dead || member.hp <= 0) {
+      advanceTurn(settled.state);
+      return settleCombat(settled.state, events);
+    }
+    if (member.controller === 'ai') {
+      resolveMercTurn(settled.state, member);
       advanceTurn(settled.state);
       return settleCombat(settled.state, events);
     }
@@ -433,9 +481,7 @@ export function acknowledgeCombat(state: GameState): ActionResult {
     return { state: next, events: [] };
   }
   if (next.combat.result.kind === 'defeat') {
-    next.screen = 'defeat';
-    next.combat = null;
-    pushLog(next, 'The party falls in the dark.');
+    carryHeroHome(next);
     return { state: next, events: [event('combat_ack')] };
   }
   next.combat = null;
@@ -461,7 +507,15 @@ function resolveEnemyTurn(state: GameState, enemy: EnemyInstance): void {
   const pool = preferFront.hit && front.length > 0 ? front : living;
   const picked = pickOne(rng, pool);
   rng = picked.rng;
-  const target = picked.value;
+  let target = picked.value;
+  const hero = state.party[0];
+  const guardian = living.find((c) => c.mercRole === 'guardian' && c.id !== hero?.id);
+  if (hero && target.id === hero.id && guardian) {
+    const guardChance = guardian.stance === 'cautious' ? 0.8 : guardian.stance === 'aggressive' ? 0.35 : 0.6;
+    const intercept = chance(rng, guardChance);
+    rng = intercept.rng;
+    if (intercept.hit) target = guardian;
+  }
   const slot = slotOf(state.party, target.id);
   const die = rollDie(rng, 20);
   rng = die.rng;
@@ -504,38 +558,105 @@ function resolveEnemyTurn(state: GameState, enemy: EnemyInstance): void {
       );
     }
   }
-  const verb =
-    result.outcome === 'crit'
-      ? 'critically hits'
-      : result.outcome === 'glance'
-        ? 'grazes'
-        : result.outcome === 'hit'
-          ? 'hits'
-          : 'misses';
-  combatLog(state, casting.hit ? `${enemy.name} hurls a bone-bolt at ${target.name}.` : `${enemy.name} attacks ${target.name}.`);
-  combatLog(state, rollPhrase(die.value, accuracy, def, casting.hit ? 'hit' : result.outcome));
+  combatDetail(state, rollPhrase(die.value, accuracy, def, casting.hit ? 'hit' : result.outcome));
+  if (state.combat) {
+    state.combat.lastActorId = enemy.id;
+    state.combat.lastTargetId = target.id;
+  }
   if (dmg > 0 && enemy.special === 'poison') combatLog(state, `${target.name} may be poisoned.`);
   if (dmg > 0 && enemy.special === 'drain') combatLog(state, `${enemy.name} drinks a little life from the wound.`);
   if (dmg > 0 && enemy.special === 'chill') combatLog(state, `${target.name} is chilled and slowed.`);
   if (dmg > 0 && enemy.special === 'shock') combatLog(state, `The shock rides the hit.`);
   if (dmg > 0) {
     const after = Math.max(0, before - dmg);
-    combatLog(state, `${enemy.name} ${verb} ${target.name} for ${dmg}. HP ${before} → ${after}.`);
-    noteImpact(state, target.id, 'party', -dmg, hitFloat(result.outcome, dmg));
-    setBanner(state, `${enemy.name} ${verb} ${target.name} for ${dmg}.`);
+    const blow = enemy.special === 'bolt' && casting.hit ? 'blasts' : enemy.category === 'beast' ? 'bites' : 'hits';
+    combatLog(state, `${enemy.name} ${blow} ${target.name} for ${dmg}.`);
+    noteImpact(state, target.id, 'party', -dmg, `-${dmg}`, enemy.id, enemy.name);
+    setBanner(state, `${enemy.name} ${blow} ${target.name} for ${dmg}.`);
     if (after <= 0) combatLog(state, `${target.name} falls.`);
   } else {
     combatLog(state, `${enemy.name} misses ${target.name}.`);
-    noteImpact(state, target.id, 'party', 0, 'MISS');
+    noteImpact(state, target.id, 'party', 0, 'MISS', enemy.id, enemy.name);
     setBanner(state, `${enemy.name} misses ${target.name}.`);
   }
+}
+
+function resolveMercTurn(state: GameState, merc: Character): void {
+  if (!state.combat) return;
+  const stance = merc.stance ?? 'balanced';
+  const living = livingParty(state.party);
+  const foes = livingEnemies(state.combat);
+  if (!foes.length) return;
+  if (state.combat) state.combat.lastActorId = merc.id;
+  const hurt = [...living].sort((a, b) => a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp))[0];
+  const poisoned = living.find((c) => c.statuses.some((s) => s.id === 'poison'));
+  const low = merc.hp / Math.max(1, merc.maxHp);
+  if (stance === 'cautious' && low < 0.35) {
+    applyDefend(state, merc);
+    return;
+  }
+  if (merc.mercRole === 'mender') {
+    if (poisoned && merc.knownSpellIds.includes('clr_cure_poison') && merc.mp >= 3) {
+      applyCast(state, merc, 'clr_cure_poison', poisoned.id);
+      return;
+    }
+    const threshold = stance === 'aggressive' ? 0.45 : stance === 'cautious' ? 0.85 : 0.7;
+    if (hurt && hurt.hp / Math.max(1, hurt.maxHp) < threshold && merc.knownSpellIds.includes('clr_minor_heal') && merc.mp >= 2) {
+      applyCast(state, merc, 'clr_minor_heal', hurt.id);
+      return;
+    }
+  }
+  if (merc.mercRole === 'guardian' && stance !== 'aggressive') {
+    const hero = state.party[0];
+    if (hero && hero.hp / Math.max(1, hero.maxHp) < 0.45 && stance === 'cautious') {
+      applyDefend(state, merc);
+      return;
+    }
+  }
+  const target = [...foes].sort((a, b) => a.hp - b.hp)[0];
+  applyAttack(state, merc, target.id);
+}
+
+export function carryHeroHome(state: GameState): void {
+  const hero = state.party[0];
+  const penalty = Math.min(state.gold, Math.max(12, Math.round(state.gold * 0.15)));
+  state.gold = Math.max(0, state.gold - penalty);
+  if (hero) {
+    state.party[0] = { ...hero, dead: false, hp: Math.max(1, Math.round(hero.maxHp * 0.25)), statuses: [] };
+  }
+  const heroRecord = state.heroes.find((entry) => entry.id === state.activeHeroId);
+  if (heroRecord) {
+    for (const merc of heroRecord.mercenaries) {
+      const live = state.party.find((slot) => slot?.id === merc.character.id);
+      if ((live && (live.dead || live.hp <= 0)) || merc.character.dead || merc.character.hp <= 0) {
+        merc.needsRecovery = true;
+        merc.character = { ...(live ?? merc.character), dead: true, hp: 0 };
+      }
+    }
+    heroRecord.fieldIds = heroRecord.fieldIds.filter((id) => !heroRecord.mercenaries.find((merc) => merc.character.id === id)?.needsRecovery);
+  }
+  state.screen = 'town';
+  state.townBuilding = 'square';
+  state.dungeon = null;
+  state.combat = null;
+  state.camp = null;
+  state.chest = null;
+  state.loot = null;
+  state.pendingTransition = null;
+  if (state.activeHeroId) {
+    persistActiveHero(state);
+    deployHero(state, state.activeHeroId);
+  }
+  pushLog(state, `${hero?.name ?? 'The hero'} is carried back to Hearthwatch. The purse is lighter by ${penalty} gold.`);
 }
 
 function requirePlayerTurn(state: GameState): Character | null {
   if (!state.combat || state.combat.phase !== 'resolve') return null;
   const actor = currentActor(state.combat);
   if (!actor || actor.side !== 'party') return null;
-  return findMember(state.party, actor.id) ?? null;
+  const member = findMember(state.party, actor.id) ?? null;
+  if (!member || member.controller === 'ai') return null;
+  return member;
 }
 
 function applyAttack(state: GameState, actor: Character, targetId: string): void {
@@ -582,17 +703,20 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
         : result.outcome === 'hit'
           ? 'hits'
           : 'misses';
-  combatLog(state, `${actor.name} attacks ${enemy.name}.`);
-  combatLog(state, rollPhrase(die.value, acc, enemy.defense, result.outcome));
+  combatDetail(state, rollPhrase(die.value, acc, enemy.defense, result.outcome));
+  if (state.combat) {
+    state.combat.lastActorId = actor.id;
+    state.combat.lastTargetId = enemy.id;
+  }
   if (dmg > 0) {
     const after = Math.max(0, before - dmg);
-    combatLog(state, `${actor.name} ${verb} ${enemy.name} for ${dmg}. HP ${before} → ${after}.`);
-    noteImpact(state, enemy.id, 'enemy', -dmg, hitFloat(result.outcome, dmg));
+    combatLog(state, `${actor.name} ${verb} ${enemy.name} for ${dmg}.`);
+    noteImpact(state, enemy.id, 'enemy', -dmg, hitFloat(result.outcome, dmg), actor.id, actor.name);
     setBanner(state, `${actor.name} ${verb} ${enemy.name} for ${dmg}.`);
     if (after <= 0) combatLog(state, `${enemy.name} falls.`);
   } else {
     combatLog(state, `${actor.name} misses ${enemy.name}.`);
-    noteImpact(state, enemy.id, 'enemy', 0, 'MISS');
+    noteImpact(state, enemy.id, 'enemy', 0, 'MISS', actor.id, actor.name);
     setBanner(state, `${actor.name} misses ${enemy.name}.`);
   }
 }
@@ -649,8 +773,8 @@ function applyCast(
       e.id === enemy.id ? { ...e, hp: Math.max(0, e.hp - dmg), statuses: e.statuses.filter((s) => s.id !== 'sleep') } : e,
     );
     const after = Math.max(0, before - dmg);
-    combatLog(state, `${caster.name} casts ${spell.name} on ${enemy.name} for ${dmg}. HP ${before} → ${after}.`);
-    noteImpact(state, enemy.id, 'enemy', -dmg, `-${dmg}`);
+    combatLog(state, `${caster.name} casts ${spell.name} on ${enemy.name} for ${dmg}.`);
+    noteImpact(state, enemy.id, 'enemy', -dmg, `-${dmg}`, caster.id, caster.name);
     setBanner(state, `${caster.name} casts ${spell.name} on ${enemy.name} for ${dmg}.`);
     if (after <= 0) combatLog(state, `${enemy.name} falls.`);
   };
@@ -689,7 +813,7 @@ function applyCast(
         const before = target?.hp ?? 0;
         state.party = mapParty(state.party, (c) => (c.id === tid ? applyHeal(c, power) : c));
         const after = findMember(state.party, tid)?.hp ?? before;
-        combatLog(state, `${caster.name} casts ${spell.name} on ${target?.name ?? 'an ally'}, restoring ${after - before} HP. HP ${before} → ${after}.`);
+        combatLog(state, `${caster.name} heals ${target?.name ?? 'an ally'} for ${after - before}.`);
         noteImpact(state, tid, 'party', after - before, `+${after - before}`);
         setBanner(state, `${caster.name} heals ${target?.name ?? 'an ally'} for ${after - before}.`);
       }
@@ -774,7 +898,6 @@ function applyItem(state: GameState, actor: Character, instanceId: string, targe
   const tid = targetId ?? actor.id;
   const before = findMember(state.party, tid);
   const hpBefore = before?.hp ?? 0;
-  const mpBefore = before?.mp ?? 0;
   state.party = mapParty(state.party, (c) => {
     if (c.id === actor.id) {
       const inventory = c.inventory
@@ -796,10 +919,9 @@ function applyItem(state: GameState, actor: Character, instanceId: string, targe
   });
   const healed = findMember(state.party, tid);
   const hpAfter = healed?.hp ?? hpBefore;
-  const mpAfter = healed?.mp ?? mpBefore;
   combatLog(
     state,
-    `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name}.${tmpl.healAmount ? ` HP ${hpBefore} → ${hpAfter}.` : ''}${tmpl.restoreMp ? ` MP ${mpBefore} → ${mpAfter}.` : ''}`,
+    `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name}${tmpl.healAmount ? ` and restores ${hpAfter - hpBefore}` : ''}.`,
   );
   setBanner(state, `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name}.`);
   if (tmpl.healAmount && healed) noteImpact(state, healed.id, 'party', hpAfter - hpBefore, `+${hpAfter - hpBefore}`);

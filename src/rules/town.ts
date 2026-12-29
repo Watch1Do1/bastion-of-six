@@ -15,11 +15,24 @@ import { findMember, mapParty, occupiedCount, partyMembers, replaceMember } from
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
 import type { ActionResult, Character, GameState, TownBuilding } from './types';
 import { createDungeonRun } from './explore';
+import { refreshHirePool } from './mercenaries';
+import { persistActiveHero } from './heroes';
+import { carryHeroHome } from './combat';
+import { heroFallen } from './derived';
 
 export function enterBuilding(state: GameState, building: TownBuilding): ActionResult {
   const next = cloneState(state);
   next.townBuilding = building;
   if (building !== 'tavern') next.tavernGuestId = null;
+  if (building === 'tavern') {
+    persistActiveHero(next);
+    const hero = next.party[0];
+    if (hero) {
+      next.tavernGuestId = hero.id;
+      next.selectedCharacterId = hero.id;
+    }
+    refreshHirePool(next);
+  }
   return { state: next, events: [event('enter_building', building)] };
 }
 
@@ -58,7 +71,7 @@ export function innRest(state: GameState, now: number): ActionResult {
     };
   });
   next.lastSaveAt = now;
-  pushLog(next, 'The inn is quiet. The party wakes whole.');
+  pushLog(next, 'The Lantern Lodge is quiet. The party wakes whole.');
   return { state: next, events: [event('inn_rest', 'Full recovery.')] };
 }
 
@@ -71,11 +84,11 @@ export function templeHeal(state: GameState): ActionResult {
     return { ...c, hp: c.maxHp };
   });
   if (next.gold < cost) {
-    pushLog(next, 'The temple asks more gold than you carry.');
+    pushLog(next, 'The Stillwater Sanctum asks more gold than you carry.');
     return { state: cloneState(state), events: [event('no_gold')] };
   }
   next.gold -= cost;
-  pushLog(next, cost === 0 ? 'The temple finds no wounds to close.' : `The temple heals the living for ${cost} gold.`);
+  pushLog(next, cost === 0 ? 'The Stillwater Sanctum finds no wounds to close.' : `The Stillwater Sanctum heals the living for ${cost} gold.`);
   return { state: next, events: [event('temple_heal')] };
 }
 
@@ -111,7 +124,7 @@ export function templeCure(state: GameState): ActionResult {
   }
   next.gold -= TEMPLE_CURE_COST;
   next.party = mapParty(next.party, (c) => ({ ...c, statuses: c.statuses.filter((s) => s.id !== 'poison') }));
-  pushLog(next, 'The temple draws out the poison.');
+  pushLog(next, 'The Stillwater Sanctum draws out the poison.');
   return { state: next, events: [event('temple_cure')] };
 }
 
@@ -161,7 +174,7 @@ export function storeSell(state: GameState, instanceId: string, characterId: str
   }
   const tmpl = resolveItem(item);
   if (tmpl.cursed && item.isIdentified && Object.values(seller.equipment).includes(instanceId)) {
-    pushLog(next, 'A cursed piece must be unbound at the temple before it can be sold.');
+    pushLog(next, 'A cursed piece must be unbound at the Stillwater Sanctum before it can be sold.');
     return { state: next, events: [] };
   }
   const value = Math.max(1, Math.round((item.isIdentified ? tmpl.baseValueGold : Math.round(tmpl.baseValueGold * 0.35)) * 0.5));
@@ -189,7 +202,7 @@ export function equipItem(state: GameState, characterId: string, instanceId: str
   const wornId = character.equipment[slot];
   const worn = wornId ? character.inventory.find((i) => i.instanceId === wornId) : undefined;
   if (worn?.isIdentified && resolveItem(worn).cursed) {
-    pushLog(next, `${character.name} cannot set aside a cursed piece. The temple can break it.`);
+    pushLog(next, `${character.name} cannot set aside a cursed piece. The Stillwater Sanctum can break it.`);
     return { state: next, events: [] };
   }
   character.equipment[slot] = instanceId;
@@ -240,6 +253,21 @@ export function trainLevelUp(state: GameState, characterId: string): ActionResul
   const grown = refreshDerived(bumped);
   grown.hp = grown.maxHp;
   grown.mp = grown.maxMp;
+  if (character.mercRole) {
+    grown.controller = 'ai';
+    grown.mercRole = character.mercRole;
+    grown.stance = character.stance ?? 'balanced';
+    if (character.mercRole === 'mender') {
+      grown.knownSpellIds = ['clr_minor_heal', 'clr_cure_poison'];
+      grown.combatQuickSlots = ['clr_minor_heal', 'clr_cure_poison', null];
+    } else {
+      grown.knownSpellIds = [];
+      grown.combatQuickSlots = [null, null, null];
+      grown.exploreQuickSlots = [null, null, null];
+      grown.maxMp = 0;
+      grown.mp = 0;
+    }
+  }
   const defaults = defaultQuickSlots(grown.knownSpellIds);
   grown.combatQuickSlots = grown.combatQuickSlots.map((id, i) => id ?? defaults.combatQuickSlots[i]) as Character['combatQuickSlots'];
   grown.exploreQuickSlots = grown.exploreQuickSlots.map((id, i) => id ?? defaults.exploreQuickSlots[i]) as Character['exploreQuickSlots'];
@@ -284,13 +312,14 @@ export function enterDungeon(state: GameState): ActionResult {
     return { state: next, events: [] };
   }
   next.dungeon = createDungeonRun();
+  next.dungeon.expeditionPartySize = Math.max(1, occupiedCount(next.party));
   next.dungeon.mealBuffId = partyMembers(next.party).find((c) => c.activeMealBuff)?.activeMealBuff?.buffId ?? null;
   next.screen = 'dungeon';
   next.combat = null;
   next.camp = null;
   next.pendingTransition = null;
   next.tavernGuestId = null;
-  pushLog(next, 'Lanterns lit, the party enters the Sunken Ossuary.');
+  pushLog(next, 'The party steps into the dim Sunken Ossuary. A torch or a light spell will open the corridor.');
   return { state: next, events: [event('enter_dungeon')] };
 }
 
@@ -320,7 +349,11 @@ export function giveItem(state: GameState, fromId: string, toId: string, instanc
   const item = from.inventory.find((i) => i.instanceId === instanceId);
   if (!item) return { state: next, events: [] };
   if (cursedWorn(from, instanceId)) {
-    pushLog(next, `${from.name} cannot pass on a cursed piece. The temple can break it.`);
+    pushLog(next, `${from.name} cannot pass on a cursed piece. The Stillwater Sanctum can break it.`);
+    return { state: next, events: [] };
+  }
+  if (to.controller === 'ai' && item.isIdentified && resolveItem(item).rarity === 'relic') {
+    pushLog(next, 'Relics stay with the hero.');
     return { state: next, events: [] };
   }
   const slot = equippedSlotOf(from, instanceId);
@@ -340,7 +373,7 @@ export function dropItem(state: GameState, characterId: string, instanceId: stri
   const item = character.inventory.find((i) => i.instanceId === instanceId);
   if (!item) return { state: next, events: [] };
   if (cursedWorn(character, instanceId)) {
-    pushLog(next, `${character.name} cannot drop a cursed piece. The temple can break it.`);
+    pushLog(next, `${character.name} cannot drop a cursed piece. The Stillwater Sanctum can break it.`);
     return { state: next, events: [] };
   }
   const slot = equippedSlotOf(character, instanceId);
@@ -360,6 +393,10 @@ export function setQuickSlot(
   spellId: string | null,
 ): ActionResult {
   const next = cloneState(state);
+  if (next.screen === 'combat') {
+    pushLog(next, 'Quick slots can be changed outside combat.');
+    return { state: next, events: [] };
+  }
   const character = findMember(next.party, characterId);
   if (!character) return { state: next, events: [] };
   if (spellId) {
@@ -387,6 +424,11 @@ export function setQuickSlot(
 
 export function returnToTown(state: GameState, now: number): ActionResult {
   const next = cloneState(state);
+  if (heroFallen(next.party) || next.lastCombatResult?.kind === 'defeat') {
+    carryHeroHome(next);
+    next.lastSaveAt = now;
+    return { state: next, events: [event('return_town')] };
+  }
   next.screen = 'town';
   next.townBuilding = 'square';
   next.dungeon = null;

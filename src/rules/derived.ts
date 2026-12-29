@@ -56,6 +56,12 @@ export function partyWiped(party: PartySlots): boolean {
   return livingParty(party).length === 0;
 }
 
+/** The expedition ends when the hero falls, even if mercenaries still stand. */
+export function heroFallen(party: PartySlots): boolean {
+  const hero = party[0];
+  return !hero || hero.dead || hero.hp <= 0;
+}
+
 export function slotOf(party: PartySlots, characterId: string): number {
   return party.findIndex((c) => c?.id === characterId);
 }

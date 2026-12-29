@@ -351,20 +351,22 @@ export function playableMonsters(): MonsterTemplate[] {
   return Object.values(MONSTERS);
 }
 
-/** Trim and soften encounters for smaller companies. */
-export function scaleEncounter(templateIds: string[], partySize: number): string[] {
+/** Party size changes how many monsters appear. Monster stats stay fixed. Bosses stay as authored. */
+export function scaleEncounter(templateIds: string[], partySize: number, boss = false): string[] {
+  if (boss) return [...templateIds];
   const size = Math.max(1, partySize);
-  let next = [...templateIds];
-  if (size <= 2 && next.length > 2) next = next.slice(0, 2);
-  if (size <= 2 && next.length === 2 && next.every((id) => monsterTemplate(id).tier >= 3)) {
-    next = next.slice(0, 1);
-  }
-  if (size === 3 && next.length > 3) next = next.slice(0, 3);
-  return next;
+  const base = [...templateIds];
+  if (size <= 1) return base.slice(0, 1);
+  if (size <= 3) return base.slice(0, Math.min(2, base.length));
+  if (size === 4) return base;
+  const extra = base[0];
+  return extra ? [...base, extra] : base;
 }
 
-export function partyHpScale(partySize: number): number {
-  if (partySize <= 2) return 0.88;
-  if (partySize === 3) return 0.94;
-  return 1;
+export function encounterChance(floorIndex: number, partySize: number): number {
+  const base = 0.08 + floorIndex * 0.02;
+  const size = Math.max(1, partySize);
+  if (size <= 1) return base * 0.72;
+  if (size <= 3) return base;
+  return Math.min(0.22, base * 1.28);
 }

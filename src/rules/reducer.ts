@@ -24,9 +24,11 @@ import {
   combatItem,
   combatTimeout,
   setTurnTimer,
+  carryHeroHome,
 } from './combat';
-import { firstEmptySlot, mapParty, occupiedCount, partyMembers, setSlot, swapSlots } from './party';
+import { swapSlots } from './party';
 import { cloneState, event, pushLog } from './stateUtil';
+import { isPortraitId, isSheetHand } from '../data/sheet';
 import {
   enterBuilding,
   enterDungeon,
@@ -60,9 +62,25 @@ import {
   templeUncurse,
 } from './loot';
 import { createNewGame } from './newGame';
+import { HERO_CAP, deployHero, heroFromCharacter, persistActiveHero } from './heroes';
+import {
+  claimFreeMercenary,
+  claimStarters,
+  dismissMercenary,
+  hireMercenary,
+  recoverMercenary,
+  setMercField,
+  setMercStance,
+} from './mercenaries';
 import type { ActionResult, Character, GameAction, GameState } from './types';
 
 export function applyAction(state: GameState, action: GameAction): ActionResult {
+  const result = applyActionInner(state, action);
+  persistActiveHero(result.state);
+  return result;
+}
+
+function applyActionInner(state: GameState, action: GameAction): ActionResult {
   switch (action.type) {
     case 'NEW_GAME':
       return { state: createNewGame(action.seed, action.now), events: [event('new_game')] };
@@ -70,24 +88,86 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
       return { state: cloneState(action.state), events: [event('load')] };
     case 'ADD_CHARACTER': {
       const next = cloneState(state);
-      const slot = action.slotIndex ?? firstEmptySlot(next.party);
-      if (slot < 0 || slot > 5 || next.party[slot]) {
-        pushLog(next, 'That marching slot is already filled.');
+      if (next.heroes.length >= HERO_CAP) {
+        pushLog(next, 'Six heroes is the limit for one account.');
         return { state: next, events: [] };
       }
-      next.party = setSlot(next.party, slot, action.character);
-      next.selectedCharacterId = action.character.id;
+      const hero = heroFromCharacter(action.character, next.heroes.length === 0 ? next.gold || 120 : 80);
+      next.heroes = [...next.heroes, hero];
+      if (!next.activeHeroId) deployHero(next, hero.id);
+      pushLog(next, `${action.character.name} is ready.`);
       return { state: next, events: [event('add_character', action.character.name)] };
+    }
+    case 'OPEN_CHARACTER_SELECT': {
+      const next = cloneState(state);
+      if (next.screen !== 'town' && next.screen !== 'select' && next.screen !== 'title') {
+        pushLog(next, 'Heroes can be switched only in town.');
+        return { state: next, events: [] };
+      }
+      persistActiveHero(next);
+      next.screen = 'select';
+      next.dungeon = null;
+      next.combat = null;
+      return { state: next, events: [event('select')] };
+    }
+    case 'PLAY_HERO': {
+      const next = cloneState(state);
+      if (next.screen !== 'select' && next.screen !== 'town' && next.screen !== 'create') {
+        pushLog(next, 'Heroes can be switched only in town.');
+        return { state: next, events: [] };
+      }
+      if (!next.heroes.some((hero) => hero.id === action.heroId)) return { state: next, events: [] };
+      deployHero(next, action.heroId);
+      next.screen = 'town';
+      next.townBuilding = 'square';
+      pushLog(next, `${next.party[0]?.name ?? 'The hero'} takes the lantern.`);
+      return { state: next, events: [event('play_hero', action.heroId)] };
+    }
+    case 'BEGIN_CREATE_HERO': {
+      const next = cloneState(state);
+      if (next.heroes.length >= HERO_CAP) {
+        pushLog(next, 'Six heroes is the limit for one account.');
+        return { state: next, events: [] };
+      }
+      next.screen = 'create';
+      return { state: next, events: [event('create_hero')] };
+    }
+    case 'HIRE_MERCENARY':
+      return hireMercenary(state, action.offerId);
+    case 'CLAIM_STARTERS':
+      return claimStarters(state);
+    case 'CLAIM_FREE_MERCENARY':
+      return claimFreeMercenary(state);
+    case 'SET_MERC_FIELD':
+      return setMercField(state, action.mercenaryId, action.fielded);
+    case 'SET_MERC_STANCE':
+      return setMercStance(state, action.mercenaryId, action.stance);
+    case 'DISMISS_MERCENARY':
+      return dismissMercenary(state, action.mercenaryId);
+    case 'TEMPLE_RECOVER_MERC':
+      return recoverMercenary(state, action.mercenaryId);
+    case 'SET_PLAYBACK_SPEED': {
+      const next = cloneState(state);
+      next.playbackSpeed = action.speed;
+      return { state: next, events: [event('playback', action.speed)] };
+    }
+    case 'SET_COMBAT_DETAILS': {
+      const next = cloneState(state);
+      next.showCombatDetails = action.show;
+      return { state: next, events: [event('combat_details')] };
     }
     case 'REMOVE_CHARACTER': {
       const next = cloneState(state);
-      const slot = next.party.findIndex((c) => c?.id === action.characterId);
-      if (slot >= 0) next.party = setSlot(next.party, slot, null);
-      return { state: next, events: [event('remove_character')] };
+      if (next.party[0]?.id === action.characterId) {
+        pushLog(next, 'The hero stays with this roster.');
+        return { state: next, events: [] };
+      }
+      return dismissMercenary(next, action.characterId);
     }
     case 'REORDER_PARTY': {
       const next = cloneState(state);
-      if (action.fromIndex < 0 || action.toIndex < 0 || action.fromIndex > 5 || action.toIndex > 5) {
+      if (action.fromIndex <= 0 || action.toIndex <= 0 || action.fromIndex > 5 || action.toIndex > 5) {
+        pushLog(next, 'The hero keeps the first place. Mercenaries never lead.');
         return { state: next, events: [] };
       }
       next.party = swapSlots(next.party, action.fromIndex, action.toIndex);
@@ -95,20 +175,32 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
     }
     case 'FINISH_CREATION': {
       const next = cloneState(state);
-      if (occupiedCount(next.party) === 0) {
-        pushLog(next, 'Raise at least one adventurer.');
+      const hero = next.heroes[next.heroes.length - 1];
+      if (!hero) {
+        pushLog(next, 'Raise a hero before entering Hearthwatch.');
         return { state: next, events: [] };
+      }
+      deployHero(next, hero.id);
+      const leader = next.party[0];
+      if (leader && !leader.inventory.some((item) => item.templateId === 'camp_kit')) {
+        leader.inventory.push(
+          { instanceId: `${leader.id}_kit`, templateId: 'camp_kit', isIdentified: true, quantity: 2 },
+          { instanceId: `${leader.id}_pot`, templateId: 'con_potion', isIdentified: true, quantity: 2 },
+          { instanceId: `${leader.id}_torch`, templateId: 'con_torch', isIdentified: true, quantity: 2 },
+        );
+        next.party[0] = leader;
       }
       next.screen = 'town';
       next.townBuilding = 'square';
-      const leader = partyMembers(next.party)[0];
-      next.selectedCharacterId = leader.id;
-      leader.inventory.push(
-        { instanceId: `${leader.id}_kit`, templateId: 'camp_kit', isIdentified: true, quantity: 2 },
-        { instanceId: `${leader.id}_pot`, templateId: 'con_potion', isIdentified: true, quantity: 2 },
-      );
-      next.party = mapParty(next.party, (c) => (c.id === leader.id ? leader : c));
-      pushLog(next, 'The company takes rooms in Hearthwatch.', action.now);
+      next.selectedCharacterId = hero.id;
+      persistActiveHero(next);
+      if (!hero.startersClaimed) {
+        const claimed = claimStarters(next);
+        claimed.state.screen = 'town';
+        pushLog(claimed.state, `${hero.character.name} takes rooms in Hearthwatch.`, action.now);
+        return { state: claimed.state, events: [event('enter_town')] };
+      }
+      pushLog(next, `${hero.character.name} takes rooms in Hearthwatch.`, action.now);
       return { state: next, events: [event('enter_town')] };
     }
     case 'TAVERN_ENTER':
@@ -222,8 +314,28 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
       next.selectedCharacterId = action.characterId;
       return { state: next, events: [] };
     }
+    case 'SET_SHEET_HAND': {
+      const next = cloneState(state);
+      if (!isSheetHand(action.handId)) return { state: next, events: [] };
+      next.party = next.party.map((member) =>
+        member && member.id === action.characterId ? { ...member, sheetHand: action.handId } : member,
+      ) as typeof next.party;
+      return { state: next, events: [] };
+    }
+    case 'SET_PORTRAIT': {
+      const next = cloneState(state);
+      if (!isPortraitId(action.portraitId)) return { state: next, events: [] };
+      next.party = next.party.map((member) =>
+        member && member.id === action.characterId ? { ...member, portraitId: action.portraitId } : member,
+      ) as typeof next.party;
+      return { state: next, events: [] };
+    }
     case 'DISMISS_END': {
       const next = cloneState(state);
+      if (next.screen === 'defeat' || next.lastCombatResult?.kind === 'defeat') {
+        carryHeroHome(next);
+        return { state: next, events: [event('dismiss_end')] };
+      }
       next.screen = 'town';
       next.townBuilding = 'square';
       next.dungeon = null;

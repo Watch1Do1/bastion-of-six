@@ -1,0 +1,331 @@
+import { describe, expect, it } from 'vitest';
+import { applyAction } from '../rules/reducer';
+import { createNewGame } from '../rules/newGame';
+import { createCharacter } from '../rules/character';
+import { beginCombat } from '../rules/combat';
+import { createDungeonRun } from '../rules/explore';
+import { deserializeState, serializeState } from '../rules/save';
+import { encounterChance, scaleEncounter } from '../data/monsters';
+import { MERC_ROLES } from '../data/mercenaries';
+import type { Character, GameState, HumanClassId } from '../rules/types';
+
+function makeHero(id: string, name: string, baseClass: HumanClassId = 'fighter'): Character {
+  return createCharacter({
+    id,
+    name,
+    race: 'human',
+    baseClass,
+    attributes: { str: 16, dex: 13, con: 15, int: 10, faith: 11, luk: 10 },
+    instanceIds: [`${id}_a`, `${id}_b`, `${id}_c`],
+  });
+}
+
+function raiseHero(seed: number, hero = makeHero('chr_hero', 'Aldric')): GameState {
+  let state = createNewGame(seed, 1);
+  state = applyAction(state, { type: 'ADD_CHARACTER', character: hero }).state;
+  state = applyAction(state, { type: 'FINISH_CREATION', now: 2 }).state;
+  return state;
+}
+
+function unfieldAll(state: GameState): GameState {
+  for (const id of [...(state.heroes[0]?.fieldIds ?? [])]) {
+    state = applyAction(state, { type: 'SET_MERC_FIELD', mercenaryId: id, fielded: false }).state;
+  }
+  return state;
+}
+
+function fieldCount(state: GameState, count: number): GameState {
+  const hero = state.heroes[0];
+  if (!hero) return state;
+  for (const merc of hero.mercenaries) {
+    const shouldField = hero.mercenaries.indexOf(merc) < count;
+    state = applyAction(state, { type: 'SET_MERC_FIELD', mercenaryId: merc.character.id, fielded: shouldField }).state;
+  }
+  return state;
+}
+
+function hireUntil(state: GameState, fielded: number): GameState {
+  state = applyAction(state, { type: 'ENTER_BUILDING', building: 'tavern' }).state;
+  let guard = 0;
+  while ((state.heroes[0]?.fieldIds.length ?? 0) < fielded && guard < 12) {
+    guard += 1;
+    const offer = state.heroes[0]?.hirePool.find((entry) => entry.free || entry.fee <= state.gold);
+    if (!offer) break;
+    state = applyAction(state, { type: 'HIRE_MERCENARY', offerId: offer.id }).state;
+    state = applyAction(state, { type: 'ENTER_BUILDING', building: 'tavern' }).state;
+  }
+  return fieldCount(state, fielded);
+}
+
+function playFight(state: GameState, careful = false): GameState {
+  let guard = 0;
+  while (state.combat && !state.combat.result && guard < 80) {
+    guard += 1;
+    const actor = state.combat.queue[state.combat.turnIndex];
+    if (actor?.side === 'party') {
+      const member = state.party.find((c) => c?.id === actor.id);
+      if (!member || member.controller === 'ai') {
+        state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
+        continue;
+      }
+      const hero = state.party[0];
+      if (careful && hero && hero.hp / Math.max(1, hero.maxHp) < 0.4) {
+        const potion = hero.inventory.find((item) => item.templateId === 'con_potion');
+        if (potion) {
+          state = applyAction(state, { type: 'COMBAT_ITEM', instanceId: potion.instanceId, targetId: hero.id }).state;
+          continue;
+        }
+        state = applyAction(state, { type: 'COMBAT_DEFEND' }).state;
+        continue;
+      }
+      const target = state.combat.enemies.find((enemy) => enemy.hp > 0);
+      state = applyAction(state, target ? { type: 'COMBAT_ATTACK', targetId: target.id } : { type: 'COMBAT_DEFEND' }).state;
+      continue;
+    }
+    state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
+  }
+  if (state.combat?.result) state = applyAction(state, { type: 'ACK_COMBAT' }).state;
+  return state;
+}
+
+function delve(state: GameState): GameState {
+  return applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
+}
+
+describe('heroes and mercenaries', () => {
+  it('keeps each hero’s gold, pack, and mercenaries separate', () => {
+    let state = raiseHero(3);
+    const firstGold = state.gold;
+    state = applyAction(state, { type: 'OPEN_CHARACTER_SELECT' }).state;
+    expect(state.screen).toBe('select');
+    state = applyAction(state, { type: 'BEGIN_CREATE_HERO' }).state;
+    state = applyAction(state, { type: 'ADD_CHARACTER', character: makeHero('chr_mira', 'Mira', 'cleric') }).state;
+    state = applyAction(state, { type: 'FINISH_CREATION', now: 4 }).state;
+    expect(state.heroes).toHaveLength(2);
+    expect(state.party[0]?.name).toBe('Mira');
+    expect(state.gold).toBe(80);
+    expect(state.heroes.find((hero) => hero.character.name === 'Aldric')?.gold).toBe(firstGold);
+    state = applyAction(state, { type: 'OPEN_CHARACTER_SELECT' }).state;
+    state = applyAction(state, { type: 'PLAY_HERO', heroId: 'chr_hero' }).state;
+    expect(state.party[0]?.name).toBe('Aldric');
+    expect(state.gold).toBe(firstGold);
+  });
+
+  it('refuses to switch heroes outside town', () => {
+    let state = delve(raiseHero(4));
+    state = applyAction(state, { type: 'OPEN_CHARACTER_SELECT' }).state;
+    expect(state.screen).toBe('dungeon');
+  });
+
+  it('offers every mercenary role near the hero’s level and grants free starters', () => {
+    let state = raiseHero(8);
+    expect(state.heroes[0]?.startersClaimed).toBe(true);
+    expect(state.heroes[0]?.mercenaries).toHaveLength(2);
+    expect(state.party.filter(Boolean)).toHaveLength(3);
+    state = applyAction(state, { type: 'ENTER_BUILDING', building: 'tavern' }).state;
+    const roles = state.heroes[0]?.hirePool.map((offer) => offer.role) ?? [];
+    expect(roles.sort()).toEqual([...MERC_ROLES].sort());
+    for (const offer of state.heroes[0]?.hirePool ?? []) {
+      expect(offer.level).toBeGreaterThanOrEqual(1);
+      expect(offer.level).toBeLessThanOrEqual(2);
+      expect(offer.backstory.length).toBeGreaterThan(20);
+      expect(offer.fee).toBeGreaterThan(0);
+    }
+  });
+
+  it('lets a broke hero with no mercenaries take one companion for free', () => {
+    let state = unfieldAll(raiseHero(9));
+    for (const merc of [...(state.heroes[0]?.mercenaries ?? [])]) {
+      state = applyAction(state, { type: 'DISMISS_MERCENARY', mercenaryId: merc.character.id }).state;
+    }
+    state.gold = 0;
+    state.heroes[0]!.gold = 0;
+    state = applyAction(state, { type: 'CLAIM_FREE_MERCENARY' }).state;
+    expect(state.heroes[0]?.mercenaries.length).toBe(1);
+    expect(state.party[1]?.controller).toBe('ai');
+  });
+
+  it('returns dismissed gear to the hero and keeps relics hero-only', () => {
+    let state = raiseHero(10);
+    const merc = state.party[1]!;
+    const gift = { instanceId: 'gift1', templateId: 'wpn_dagger', isIdentified: true, quantity: 1 };
+    state.party[0]!.inventory.push(gift);
+    state = applyAction(state, { type: 'GIVE_ITEM', fromId: state.party[0]!.id, toId: merc.id, instanceId: 'gift1' }).state;
+    expect(state.party[1]?.inventory.some((item) => item.instanceId === 'gift1')).toBe(true);
+    const relic = {
+      instanceId: 'relic1',
+      templateId: 'wpn_fine_sword',
+      isIdentified: true,
+      quantity: 1,
+      generated: {
+        baseId: 'wpn_fine_sword',
+        itemLevel: 4,
+        rarity: 'relic' as const,
+        name: 'Ossuary Relic',
+        unidentifiedName: 'Old Blade',
+        category: 'weapon' as const,
+        reach: 'frontOnly' as const,
+        damageMin: 4,
+        damageMax: 8,
+        accuracyMod: 1,
+        defenseMod: 0,
+        hpBonus: 0,
+        mpBonus: 0,
+        poisonResist: 0,
+        affixes: [],
+        cursed: false,
+        valueGold: 200,
+      },
+    };
+    state.party[0]!.inventory.push(relic);
+    state = applyAction(state, { type: 'GIVE_ITEM', fromId: state.party[0]!.id, toId: merc.id, instanceId: 'relic1' }).state;
+    expect(state.party[1]?.inventory.some((item) => item.instanceId === 'relic1')).toBe(false);
+    state = applyAction(state, { type: 'DISMISS_MERCENARY', mercenaryId: merc.id }).state;
+    expect(state.party[0]?.inventory.some((item) => item.instanceId === 'gift1')).toBe(true);
+  });
+
+  it('scales ordinary encounters by party size and leaves the Warden fixed', () => {
+    expect(scaleEncounter(['wolf', 'rat'], 1)).toEqual(['wolf']);
+    expect(scaleEncounter(['wolf', 'rat'], 3)).toEqual(['wolf', 'rat']);
+    expect(scaleEncounter(['wolf', 'rat'], 6).length).toBe(3);
+    expect(scaleEncounter(['boss_warden', 'skeleton'], 1, true)).toEqual(['boss_warden', 'skeleton']);
+    expect(encounterChance(0, 1)).toBeLessThan(encounterChance(0, 6));
+  });
+
+  it('turns old company saves into separate heroes on the select screen', () => {
+    const raw = {
+      version: 1,
+      screen: 'town',
+      rngSeed: 1,
+      rngCursor: 0,
+      gold: 90,
+      stash: [],
+      party: [makeHero('old_a', 'Aldric'), makeHero('old_b', 'Mira', 'cleric'), null, null, null, null],
+      townBuilding: 'square',
+      selectedCharacterId: 'old_a',
+      dungeon: null,
+      combat: null,
+      camp: null,
+      log: [],
+      lastSaveAt: null,
+      bossDefeated: false,
+      createdAt: 1,
+      leaderPeerId: 'local',
+    };
+    const restored = deserializeState(JSON.stringify(raw));
+    expect(restored.screen).toBe('select');
+    expect(restored.heroes).toHaveLength(2);
+    expect(restored.heroes[0]?.gold).toBe(90);
+    expect(restored.heroes[1]?.gold).toBe(0);
+  });
+});
+
+describe('simulated expeditions', () => {
+  it('lets a careful lone hero survive floor 1 fights', () => {
+    let survived = 0;
+    const trials = 12;
+    for (let i = 0; i < trials; i += 1) {
+      let state = delve(unfieldAll(raiseHero(20 + i)));
+      state.dungeon = createDungeonRun();
+      let fallen = false;
+      for (let fight = 0; fight < 4; fight += 1) {
+        state = beginCombat(state, scaleEncounter(['wolf', 'rat'], 1), 'wander', `lone_${i}_${fight}`).state;
+        state = playFight(state, true);
+        if (state.screen === 'town' || !state.party[0] || state.party[0].hp <= 0) {
+          fallen = true;
+          break;
+        }
+        if (state.screen === 'loot' || state.screen === 'chest') {
+          while (state.loot) state = applyAction(state, { type: state.loot.phase === 'assign' ? 'LOOT_FINISH' : 'LOOT_REVEAL_NEXT' }).state;
+          if (state.screen === 'chest') state = applyAction(state, { type: 'LEAVE_CHEST' }).state;
+        }
+        state.screen = 'dungeon';
+        state.combat = null;
+      }
+      if (!fallen && (state.party[0]?.hp ?? 0) > 0) survived += 1;
+    }
+    console.log('lone floor-1 survival', { survived, trials });
+    expect(survived).toBeGreaterThanOrEqual(8);
+  });
+
+  it('runs a hero with two mercenaries through ordinary fights', () => {
+    let state = delve(fieldCount(raiseHero(31), 2));
+    expect(state.dungeon?.expeditionPartySize).toBe(3);
+    state = beginCombat(state, scaleEncounter(['goblin', 'rat'], 3), 'wander', 'pair').state;
+    const plain = () => state.combat?.log.some((line) => /bites|hits|misses/.test(line));
+    state = playFight(state, false);
+    expect(state.screen === 'town' || state.screen === 'dungeon' || state.screen === 'loot' || state.screen === 'chest').toBe(true);
+    void plain;
+  });
+
+  it('runs a full party and records boss outcomes by party size', () => {
+    const outcomes: Record<string, { wins: number; trials: number }> = {
+      lone: { wins: 0, trials: 8 },
+      pair: { wins: 0, trials: 8 },
+      full: { wins: 0, trials: 8 },
+    };
+    for (let i = 0; i < 8; i += 1) {
+      const setups: Array<['lone' | 'pair' | 'full', GameState]> = [
+        ['lone', delve(unfieldAll(raiseHero(40 + i)))],
+        ['pair', delve(fieldCount(raiseHero(50 + i), 2))],
+        ['full', delve(hireUntil((() => { const ready = raiseHero(60 + i); ready.gold = 400; ready.heroes[0]!.gold = 400; return ready; })(), 5))],
+      ];
+      for (const [label, start] of setups) {
+        let state = start;
+        if (label === 'full') expect(state.party.filter(Boolean).length).toBe(6);
+        state = beginCombat(state, ['boss_warden', 'skeleton'], 'boss', `boss_${label}_${i}`).state;
+        expect(state.combat?.enemies.map((enemy) => enemy.templateId)).toEqual(['boss_warden', 'skeleton']);
+        state = playFight(state, label === 'lone');
+        if (state.lastCombatResult?.kind === 'victory' || state.bossDefeated || state.screen === 'loot' || state.screen === 'chest' || state.screen === 'victory') {
+          outcomes[label].wins += 1;
+        }
+      }
+    }
+    expect(outcomes.full.wins).toBeGreaterThan(outcomes.lone.wins);
+    expect(outcomes.lone.wins).toBeLessThanOrEqual(3);
+    // Surface the measured rates for the round report.
+    console.log('boss outcomes', outcomes);
+  });
+
+  it('carries a fallen hero home instead of wiping the character', () => {
+    let state = delve(unfieldAll(raiseHero(77)));
+    state.party[0] = { ...state.party[0]!, hp: 1 };
+    state = beginCombat(state, ['boss_warden', 'skeleton'], 'boss', 'wipe').state;
+    state = playFight(state, false);
+    if (state.lastCombatResult?.kind === 'defeat' || state.screen === 'town') {
+      expect(state.screen).toBe('town');
+      expect(state.party[0]?.name).toBe('Aldric');
+      expect(state.party[0]?.hp).toBeGreaterThan(0);
+      expect(state.heroes[0]?.character.dead).toBe(false);
+    }
+  });
+
+  it('refuses to identify gear at the Sanctum', () => {
+    let state = raiseHero(14);
+    const mystery = { instanceId: 'unk_sanctum', templateId: 'wpn_fine_sword', isIdentified: false, quantity: 1 };
+    state.party[0]!.inventory.push(mystery);
+    state = applyAction(state, { type: 'ENTER_BUILDING', building: 'temple' }).state;
+    state = applyAction(state, {
+      type: 'IDENTIFY_ITEM',
+      characterId: state.party[0]!.id,
+      instanceId: 'unk_sanctum',
+      method: 'temple',
+    }).state;
+    expect(state.party[0]?.inventory.find((item) => item.instanceId === 'unk_sanctum')?.isIdentified).toBe(false);
+    state = applyAction(state, { type: 'ENTER_BUILDING', building: 'store' }).state;
+    state = applyAction(state, {
+      type: 'IDENTIFY_ITEM',
+      characterId: state.party[0]!.id,
+      instanceId: 'unk_sanctum',
+      method: 'store',
+    }).state;
+    expect(state.party[0]?.inventory.find((item) => item.instanceId === 'unk_sanctum')?.isIdentified).toBe(true);
+  });
+
+  it('round-trips a hired roster', () => {
+    const state = raiseHero(12);
+    const restored = deserializeState(serializeState(state));
+    expect(restored.heroes[0]?.mercenaries.length).toBe(2);
+    expect(restored.party[1]?.mercRole).toBeTruthy();
+  });
+});

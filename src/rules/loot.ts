@@ -470,6 +470,10 @@ export function identifyItem(
     return { state: next, events: [] };
   }
   const tmpl = resolveItem(item);
+  if (method === 'temple') {
+    pushLog(next, 'The Stillwater Sanctum does not name unknown gear. Take it to The Brass Needle.');
+    return { state: next, events: [] };
+  }
   if (method === 'spell') {
     const caster = findMember(next.party, casterId ?? characterId);
     if (!caster || !caster.knownSpellIds.includes('mag_identify') || caster.mp < 3) {
@@ -480,13 +484,17 @@ export function identifyItem(
     next.party = replaceMember(next.party, caster);
     pushLog(next, `${caster.name} reads the item.`);
   } else {
-    const cost = IDENTIFY_COST[tmpl.rarity] + (method === 'temple' ? 4 : 0);
+    if (next.screen === 'town' && next.townBuilding !== 'store') {
+      pushLog(next, 'Unknown gear is named at The Brass Needle.');
+      return { state: next, events: [] };
+    }
+    const cost = IDENTIFY_COST[tmpl.rarity];
     if (next.gold < cost) {
       pushLog(next, 'Not enough gold to identify that.');
       return { state: next, events: [] };
     }
     next.gold -= cost;
-    pushLog(next, `${method === 'temple' ? 'The temple' : 'The store'} names the item for ${cost} gold.`);
+    pushLog(next, `The Brass Needle names the item for ${cost} gold.`);
   }
   item.isIdentified = true;
   if (holder) {
@@ -521,7 +529,7 @@ export function templeUncurse(state: GameState, characterId: string, instanceId:
   if (holder.equipment.armor === instanceId) delete holder.equipment.armor;
   if (holder.equipment.offHand === instanceId) delete holder.equipment.offHand;
   next.party = replaceMember(next.party, holder);
-  pushLog(next, `The temple breaks the curse on ${tmpl.name}. The piece is spent.`);
+  pushLog(next, `The Stillwater Sanctum breaks the curse on ${tmpl.name}. The piece is spent.`);
   return { state: next, events: [event('uncurse', tmpl.name)] };
 }
 
@@ -641,7 +649,8 @@ function springChestTrap(state: GameState, chest: ChestEncounter): void {
 }
 
 function partyWipedSafe(state: GameState): boolean {
-  return livingParty(state.party).length === 0;
+  const hero = state.party[0];
+  return !hero || hero.dead || hero.hp <= 0;
 }
 
 export function revealNearbyCaches(state: GameState): string[] {

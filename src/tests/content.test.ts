@@ -48,7 +48,8 @@ function castNow(state: GameState, casterId: string, spellId: string, targetId?:
       return applyAction(state, { type: 'COMBAT_CAST', spellId, targetId, slotA: 0, slotB: 1 }).state;
     }
     if (actor?.side === 'party') {
-      state = applyAction(state, { type: 'COMBAT_DEFEND' }).state;
+      const member = state.party.find((c) => c?.id === actor.id);
+      state = applyAction(state, member?.controller === 'ai' ? { type: 'COMBAT_ADVANCE' } : { type: 'COMBAT_DEFEND' }).state;
       guard += 1;
       continue;
     }
@@ -176,9 +177,9 @@ describe('monster traits', () => {
     expect(MONSTERS.cultist.special).toBe('bolt');
   });
 
-  it('poisons from a spider and trims a large pack for two adventurers', () => {
+  it('poisons from a spider and trims a large pack for a small party', () => {
     expect(scaleEncounter(['goblin', 'rat', 'rat'], 2)).toHaveLength(2);
-    expect(scaleEncounter(['goblin', 'rat', 'rat'], 6)).toHaveLength(3);
+    expect(scaleEncounter(['goblin', 'rat', 'rat'], 6)).toHaveLength(4);
     const fighter = hero({ id: 'chr_f', name: 'Aldric', race: 'human', baseClass: 'fighter' });
     let state = fightState([fighter], 2);
     state = beginCombat(state, ['spider'], 'wander', 'spider').state;
@@ -187,7 +188,8 @@ describe('monster traits', () => {
     for (let i = 0; i < 12 && state.combat && !state.combat.result; i++) {
       const actor = state.combat.queue[state.combat.turnIndex];
       if (actor?.side === 'party') {
-        state = applyAction(state, { type: 'COMBAT_DEFEND' }).state;
+        const member = state.party.find((c) => c?.id === actor.id);
+        state = applyAction(state, member?.controller === 'ai' ? { type: 'COMBAT_ADVANCE' } : { type: 'COMBAT_DEFEND' }).state;
       } else {
         state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
       }

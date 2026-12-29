@@ -109,7 +109,8 @@ describe('formation and persistence', () => {
     expect(restored.party[0]?.promotedClass).toBeNull();
     expect(restored.party[0]?.aura.unlocked).toBe(false);
     expect(restored.party[0]?.secondaryDiscipline).toBeNull();
-    expect(restored.party[1]).toBeNull();
+    expect(restored.party[0]?.name).toBe('Aldric');
+    expect(restored.heroes).toHaveLength(1);
     expect(restored.gold).toBe(120);
   });
 });
@@ -127,6 +128,9 @@ describe('combat loop', () => {
     });
     state = applyAction(state, { type: 'ADD_CHARACTER', character: fighter }).state;
     state = applyAction(state, { type: 'FINISH_CREATION', now: 2 }).state;
+    for (const id of [...(state.heroes[0]?.fieldIds ?? [])]) {
+      state = applyAction(state, { type: 'SET_MERC_FIELD', mercenaryId: id, fielded: false }).state;
+    }
     state = applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
     state.dungeon = createDungeonRun();
     const started = beginCombat(state, ['rat'], 'wander', 'test_rat');
@@ -161,6 +165,9 @@ describe('combat loop', () => {
     });
     state = applyAction(state, { type: 'ADD_CHARACTER', character: fighter }).state;
     state = applyAction(state, { type: 'FINISH_CREATION', now: 2 }).state;
+    for (const id of [...(state.heroes[0]?.fieldIds ?? [])]) {
+      state = applyAction(state, { type: 'SET_MERC_FIELD', mercenaryId: id, fielded: false }).state;
+    }
     state = applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
     state.dungeon = createDungeonRun();
     state = beginCombat(state, ['rat', 'rat'], 'wander', 'test_rats').state;
@@ -175,7 +182,7 @@ describe('combat loop', () => {
     }
     const hpBefore = state.combat!.enemies.find((e) => e.id === first)!.hp;
     state = applyAction(state, { type: 'COMBAT_ATTACK', targetId: first }).state;
-    expect(state.combat?.log.some((line) => line.includes('Aldric attacks'))).toBe(true);
+    expect(state.combat?.log.some((line) => line.includes('Aldric') && (line.includes('hits') || line.includes('misses') || line.includes('crits') || line.includes('grazes')))).toBe(true);
     expect((state.combat?.enemies.find((e) => e.id === first)?.hp ?? 0) <= hpBefore).toBe(true);
   });
 
@@ -191,6 +198,9 @@ describe('combat loop', () => {
     });
     state = applyAction(state, { type: 'ADD_CHARACTER', character: fighter }).state;
     state = applyAction(state, { type: 'FINISH_CREATION', now: 2 }).state;
+    for (const id of [...(state.heroes[0]?.fieldIds ?? [])]) {
+      state = applyAction(state, { type: 'SET_MERC_FIELD', mercenaryId: id, fielded: false }).state;
+    }
     state = applyAction(state, { type: 'SET_TURN_TIMER', seconds: 25 }).state;
     expect(state.turnTimerSeconds).toBe(25);
     state = applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
@@ -204,7 +214,7 @@ describe('combat loop', () => {
     expect(state.combat?.waitingActorId).toBe('chr_f');
     state = applyAction(state, { type: 'COMBAT_TIMEOUT' }).state;
     expect(state.combat?.log.some((line) => line.includes('Time ran out') && line.includes('Aldric'))).toBe(true);
-    expect(state.combat?.log.some((line) => line.includes('Aldric attacks'))).toBe(true);
+    expect(state.combat?.log.some((line) => line.includes('Aldric') && (line.includes('hits') || line.includes('misses') || line.includes('crits') || line.includes('grazes')))).toBe(true);
   });
 
   it('can turn the turn timer off for solo play', () => {

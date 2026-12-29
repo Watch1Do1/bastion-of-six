@@ -119,7 +119,7 @@ export const RELICS: RelicDef[] = [
 
 export const CURSE_NOTES = [
   'The piece clings. It will not leave the hand until the curse is broken.',
-  'A cold hunger sits in the grip. The temple can break it.',
+  'A cold hunger sits in the grip. The Stillwater Sanctum can break it.',
 ];
 
 export function gearBase(id: string): GearBase {

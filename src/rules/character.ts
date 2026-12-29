@@ -106,6 +106,9 @@ export function createCharacter(opts: {
     combatQuickSlots: [null, null, null],
     exploreQuickSlots: [null, null, null],
     dead: false,
+    controller: 'player',
+    sheetHand: 'patrick',
+    portraitId: 'lantern',
   };
   const ready = refreshDerived(draft);
   return { ...ready, hp: ready.maxHp, mp: ready.maxMp, ...defaultQuickSlots(ready.knownSpellIds) };

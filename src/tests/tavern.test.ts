@@ -15,40 +15,28 @@ function townState() {
     attributes: { str: 15, dex: 12, con: 14, int: 9, faith: 10, luk: 11 },
     instanceIds: ['a1', 'a2', 'a3'],
   });
-  const b = createCharacter({
-    id: 'chr_b',
-    name: 'Mira',
-    race: 'human',
-    baseClass: 'cleric',
-    attributes: { str: 10, dex: 11, con: 12, int: 10, faith: 16, luk: 10 },
-    instanceIds: ['b1', 'b2'],
-  });
   state = applyAction(state, { type: 'ADD_CHARACTER', character: a, slotIndex: 0 }).state;
-  state = applyAction(state, { type: 'ADD_CHARACTER', character: b, slotIndex: 4 }).state;
   state = applyAction(state, { type: 'FINISH_CREATION', now: 2 }).state;
   return state;
 }
 
 describe('party slots and tavern', () => {
-  it('keeps a fixed six-slot marching order with empty slots', () => {
+  it('keeps a fixed six-slot marching order with the hero in front', () => {
     const state = townState();
     expect(state.party).toHaveLength(6);
     expect(state.party[0]?.name).toBe('Aldric');
-    expect(state.party[4]?.name).toBe('Mira');
-    expect(state.party[1]).toBeNull();
+    expect(state.party[0]?.controller).toBe('player');
+    expect(state.heroes).toHaveLength(1);
     expect(adjacentSlots(4)).toEqual([3, 5]);
   });
 
-  it('lets only one character enter The Gilded Flagon and receive a meal', () => {
+  it('seats the hero at The Gilded Flagon and serves a meal', () => {
     let state = townState();
     state = applyAction(state, { type: 'ENTER_BUILDING', building: 'tavern' }).state;
-    expect(state.tavernGuestId).toBeNull();
-    state = applyAction(state, { type: 'TAVERN_ENTER', characterId: 'chr_b' }).state;
-    expect(state.tavernGuestId).toBe('chr_b');
+    expect(state.tavernGuestId).toBe('chr_a');
     state = applyAction(state, { type: 'TAVERN_MEAL', mealId: 'drink_ossuary_stout' }).state;
-    expect(state.party[4]?.activeMealBuff?.name).toBe('Ossuary Dark Stout');
-    expect(state.party[4]?.activeMealBuff?.remainingExpeditions).toBe(1);
-    expect(state.party[0]?.activeMealBuff).toBeNull();
+    expect(state.party[0]?.activeMealBuff?.name).toBe('Ossuary Dark Stout');
+    expect(state.party[0]?.activeMealBuff?.remainingExpeditions).toBe(1);
   });
 
   it('stores The Gilded Flagon as a named tavern with drinks and food', () => {
