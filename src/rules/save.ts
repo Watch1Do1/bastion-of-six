@@ -32,21 +32,25 @@ export function deserializeState(raw: string): GameState {
   if (parsed.chest === undefined) parsed.chest = null;
   if (parsed.loot === undefined) parsed.loot = null;
   if (parsed.pendingTransition === undefined) parsed.pendingTransition = null;
-  if (parsed.combatCommandMode !== 'onYourTurn') parsed.combatCommandMode = 'planAhead';
+  if (typeof parsed.turnTimerSeconds !== 'number' || Number.isNaN(parsed.turnTimerSeconds)) {
+    parsed.turnTimerSeconds = 25;
+  }
+  parsed.turnTimerSeconds = Math.max(0, Math.min(90, Math.round(parsed.turnTimerSeconds)));
   if (parsed.pendingBossVictory === undefined) parsed.pendingBossVictory = false;
   if (parsed.lastCombatResult && parsed.lastCombatResult.coffer === undefined) {
     parsed.lastCombatResult.coffer = false;
   }
   if (parsed.dungeon && parsed.dungeon.revealedCaches === undefined) parsed.dungeon.revealedCaches = [];
+  if (parsed.dungeon && parsed.dungeon.trapSenseUntilStep === undefined) parsed.dungeon.trapSenseUntilStep = -1;
+  if (parsed.dungeon && parsed.dungeon.magicSenseUntilStep === undefined) parsed.dungeon.magicSenseUntilStep = -1;
   if (parsed.combat) {
     parsed.combat.impacts = parsed.combat.impacts ?? [];
     parsed.combat.impactSeq = parsed.combat.impactSeq ?? 0;
     parsed.combat.result = parsed.combat.result ?? null;
-    parsed.combat.phase = parsed.combat.phase ?? 'command';
-    parsed.combat.commands = parsed.combat.commands ?? {};
+    parsed.combat.phase = 'resolve';
     parsed.combat.banner = parsed.combat.banner ?? '';
-    parsed.combat.commandMode = parsed.combat.commandMode ?? parsed.combatCommandMode ?? 'planAhead';
-    parsed.combat.actedThisRound = parsed.combat.actedThisRound ?? [];
+    parsed.combat.turnSeq = parsed.combat.turnSeq ?? 1;
+    parsed.combat.waitingActorId = parsed.combat.waitingActorId ?? null;
   }
   return parsed;
 }

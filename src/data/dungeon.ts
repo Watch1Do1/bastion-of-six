@@ -116,9 +116,9 @@ export const CHESTS: ChestDef[] = [
 ];
 
 export const FIXED_ENCOUNTERS: FixedEncounter[] = [
-  { id: 'fix_f1_vault', floor: 0, x: 13, y: 10, monsters: ['skeleton', 'skeleton'] },
-  { id: 'fix_f2_hall', floor: 1, x: 10, y: 9, monsters: ['orc', 'cultist'] },
-  { id: 'fix_f3_guard', floor: 2, x: 12, y: 7, monsters: ['wight', 'ghoul'] },
+  { id: 'fix_f1_vault', floor: 0, x: 13, y: 10, monsters: ['skeleton', 'wolf'] },
+  { id: 'fix_f2_hall', floor: 1, x: 10, y: 9, monsters: ['orc', 'spider'] },
+  { id: 'fix_f3_guard', floor: 2, x: 12, y: 7, monsters: ['plated', 'wisp'] },
 ];
 
 export const BOSS_TILE = { floor: 2, x: 8, y: 13, monsters: ['boss_warden', 'skeleton'] };

@@ -132,15 +132,15 @@ describe('combat loop', () => {
     const started = beginCombat(state, ['rat'], 'wander', 'test_rat');
     expect(started.state.screen).toBe('combat');
     expect(started.state.combat?.enemies.length).toBe(1);
-    expect(started.state.combat?.phase).toBe('command');
-    expect(started.state.combat?.commandMode).toBe('planAhead');
+    expect(started.state.combat?.phase).toBe('resolve');
     const target = started.state.combat!.enemies[0].id;
-    let current = applyAction(started.state, { type: 'COMBAT_RESOLVE_ROUND' }).state;
+    let current = started.state;
     let guard = 0;
     while (current.screen === 'combat' && !current.combat?.result && guard < 40) {
       guard += 1;
-      if (current.combat!.phase === 'command') {
-        current = applyAction(current, { type: 'COMBAT_RESOLVE_ROUND' }).state;
+      const actor = current.combat!.queue[current.combat!.turnIndex];
+      if (actor?.side === 'party') {
+        current = applyAction(current, { type: 'COMBAT_ATTACK', targetId: current.combat!.enemies.find((e) => e.hp > 0)?.id ?? target }).state;
         continue;
       }
       current = applyAction(current, { type: 'COMBAT_ADVANCE' }).state;
@@ -149,7 +149,7 @@ describe('combat loop', () => {
     expect(target).toBeTruthy();
   });
 
-  it('lets on-your-turn combat keep tentative orders editable until the actor confirms', () => {
+  it('lets a companion act only on their own turn', () => {
     let state = createNewGame(7, 1);
     const fighter = createCharacter({
       id: 'chr_f',
@@ -161,70 +161,55 @@ describe('combat loop', () => {
     });
     state = applyAction(state, { type: 'ADD_CHARACTER', character: fighter }).state;
     state = applyAction(state, { type: 'FINISH_CREATION', now: 2 }).state;
-    state = applyAction(state, { type: 'SET_COMBAT_COMMAND_MODE', mode: 'onYourTurn' }).state;
     state = applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
     state.dungeon = createDungeonRun();
     state = beginCombat(state, ['rat', 'rat'], 'wander', 'test_rats').state;
-    expect(state.combat?.commandMode).toBe('onYourTurn');
     expect(state.combat?.phase).toBe('resolve');
     const first = state.combat!.enemies[0].id;
-    const second = state.combat!.enemies[1].id;
-    state = applyAction(state, {
-      type: 'COMBAT_SET_COMMAND',
-      characterId: 'chr_f',
-      command: { kind: 'attack', targetId: first },
-    }).state;
-    state = applyAction(state, {
-      type: 'COMBAT_SET_COMMAND',
-      characterId: 'chr_f',
-      command: { kind: 'attack', targetId: second },
-    }).state;
-    expect(state.combat?.commands.chr_f).toEqual({ kind: 'attack', targetId: second });
+    const actor = state.combat!.queue[state.combat!.turnIndex];
+    if (actor?.side === 'enemy') {
+      const before = state.combat!.enemies[0].hp;
+      state = applyAction(state, { type: 'COMBAT_ATTACK', targetId: first }).state;
+      expect(state.combat!.enemies[0].hp).toBe(before);
+      state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
+    }
+    const hpBefore = state.combat!.enemies.find((e) => e.id === first)!.hp;
+    state = applyAction(state, { type: 'COMBAT_ATTACK', targetId: first }).state;
+    expect(state.combat?.log.some((line) => line.includes('Aldric attacks'))).toBe(true);
+    expect((state.combat?.enemies.find((e) => e.id === first)?.hp ?? 0) <= hpBefore).toBe(true);
   });
 
-  it('retargets a planned attack when the mark dies before the order resolves', () => {
-    let state = createNewGame(3, 1);
+  it('defaults to a basic attack when the turn timer runs out', () => {
+    let state = createNewGame(5, 1);
     const fighter = createCharacter({
-      id: 'chr_a',
+      id: 'chr_f',
       name: 'Aldric',
       race: 'human',
       baseClass: 'fighter',
-      attributes: { str: 18, dex: 18, con: 16, int: 8, faith: 9, luk: 12 },
+      attributes: { str: 16, dex: 18, con: 14, int: 8, faith: 9, luk: 10 },
       instanceIds: ['s', 'l', 'b'],
     });
-    const second = createCharacter({
-      id: 'chr_b',
-      name: 'Branna',
-      race: 'human',
-      baseClass: 'fighter',
-      attributes: { str: 18, dex: 8, con: 16, int: 8, faith: 9, luk: 12 },
-      instanceIds: ['s2', 'l2', 'b2'],
-    });
     state = applyAction(state, { type: 'ADD_CHARACTER', character: fighter }).state;
-    state = applyAction(state, { type: 'ADD_CHARACTER', character: second }).state;
     state = applyAction(state, { type: 'FINISH_CREATION', now: 2 }).state;
+    state = applyAction(state, { type: 'SET_TURN_TIMER', seconds: 25 }).state;
+    expect(state.turnTimerSeconds).toBe(25);
     state = applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
     state.dungeon = createDungeonRun();
-    state = beginCombat(state, ['rat', 'rat'], 'wander', 'test_rats').state;
-    const mark = state.combat!.enemies[0].id;
-    state.combat!.enemies[0].hp = 1;
-    state = applyAction(state, {
-      type: 'COMBAT_SET_COMMAND',
-      characterId: 'chr_a',
-      command: { kind: 'attack', targetId: mark },
-    }).state;
-    state = applyAction(state, {
-      type: 'COMBAT_SET_COMMAND',
-      characterId: 'chr_b',
-      command: { kind: 'attack', targetId: mark },
-    }).state;
-    state = applyAction(state, { type: 'COMBAT_RESOLVE_ROUND' }).state;
-    if (state.combat) state.combat.enemies[0].hp = 0;
+    state = beginCombat(state, ['rat'], 'wander', 'timeout_rat').state;
     let guard = 0;
-    while (state.combat && !state.combat.result && state.combat.phase === 'resolve' && guard < 12) {
+    while (state.combat && !state.combat.result && state.combat.queue[state.combat.turnIndex]?.side === 'enemy' && guard < 6) {
       guard += 1;
       state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
     }
-    expect(state.combat?.log.some((line) => line.includes('is down') && line.includes('instead'))).toBe(true);
+    expect(state.combat?.waitingActorId).toBe('chr_f');
+    state = applyAction(state, { type: 'COMBAT_TIMEOUT' }).state;
+    expect(state.combat?.log.some((line) => line.includes('Time ran out') && line.includes('Aldric'))).toBe(true);
+    expect(state.combat?.log.some((line) => line.includes('Aldric attacks'))).toBe(true);
+  });
+
+  it('can turn the turn timer off for solo play', () => {
+    let state = createNewGame(5, 1);
+    state = applyAction(state, { type: 'SET_TURN_TIMER', seconds: 0 }).state;
+    expect(state.turnTimerSeconds).toBe(0);
   });
 });

@@ -22,10 +22,8 @@ import {
   combatDefend,
   combatFlee,
   combatItem,
-  combatConfirmTurn,
-  combatResolveRound,
-  combatSetCommand,
-  setCombatCommandMode,
+  combatTimeout,
+  setTurnTimer,
 } from './combat';
 import { firstEmptySlot, mapParty, occupiedCount, partyMembers, setSlot, swapSlots } from './party';
 import { cloneState, event, pushLog } from './stateUtil';
@@ -205,14 +203,10 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
       return combatAdvanceEnemy(state);
     case 'COMBAT_ADVANCE':
       return combatAdvance(state);
-    case 'COMBAT_SET_COMMAND':
-      return combatSetCommand(state, action.characterId, action.command);
-    case 'COMBAT_RESOLVE_ROUND':
-      return combatResolveRound(state);
-    case 'COMBAT_CONFIRM_TURN':
-      return combatConfirmTurn(state);
-    case 'SET_COMBAT_COMMAND_MODE':
-      return setCombatCommandMode(state, action.mode);
+    case 'COMBAT_TIMEOUT':
+      return combatTimeout(state);
+    case 'SET_TURN_TIMER':
+      return setTurnTimer(state, action.seconds);
     case 'SET_QUICK_SLOT':
       return setQuickSlot(state, action.characterId, action.mode, action.index, action.spellId);
     case 'GIVE_ITEM':

@@ -1,8 +1,9 @@
 import { CHESTS, type ChestDef } from '../data/dungeon';
-import { IDENTIFY_COST, isGear, itemDisplayName, itemTemplate } from '../data/items';
+import { IDENTIFY_COST, isGear } from '../data/items';
+import { generateGear, itemIsGear, itemLabel, resolveItem } from './gear';
 import { combatLootTable, encounterCategory, lootTable, type LootTable } from '../data/loot';
 import { characterAccuracy, characterDefense, livingParty, slotOf } from './derived';
-import { equippedTemplate } from './character';
+import { equippedTemplate, refreshDerived } from './character';
 import { makeId } from './ids';
 import { findMember, mapParty, partyMembers, replaceMember } from './party';
 import { chance, nextInt, pickOne, rollDie, type RngState } from './rng';
@@ -37,16 +38,15 @@ export function cacheRevealed(state: GameState, cacheId: string): boolean {
   return run.detectUntilStep >= run.steps;
 }
 
-function weightedPick(rng: RngState, table: LootTable): { rng: RngState; templateId: string; unidentifiedChance: number } {
+function weightedPick(rng: RngState, table: LootTable): { rng: RngState; entry: LootTable['entries'][number] } {
   const total = table.entries.reduce((sum, e) => sum + e.weight, 0);
   const roll = nextInt(rng, 1, Math.max(1, total));
   let cursor = roll.value;
   for (const entry of table.entries) {
     cursor -= entry.weight;
-    if (cursor <= 0) return { rng: roll.rng, templateId: entry.templateId, unidentifiedChance: entry.unidentifiedChance };
+    if (cursor <= 0) return { rng: roll.rng, entry };
   }
-  const last = table.entries[table.entries.length - 1];
-  return { rng: roll.rng, templateId: last.templateId, unidentifiedChance: last.unidentifiedChance };
+  return { rng: roll.rng, entry: table.entries[table.entries.length - 1] };
 }
 
 export function rollLootContents(
@@ -58,15 +58,37 @@ export function rollLootContents(
   cursor = goldRoll.rng;
   const items: ItemInstance[] = [];
   for (let i = 0; i < table.itemRolls; i++) {
+    const gearRoll = chance(cursor, table.gearChance);
+    cursor = gearRoll.rng;
     const pick = weightedPick(cursor, table);
     cursor = pick.rng;
+    const wantsGear = pick.entry.kind === 'gear' || (gearRoll.hit && table.source !== 'coffer') || (table.source === 'coffer' && gearRoll.hit);
+    if (pick.entry.kind === 'nothing' && !wantsGear) continue;
     const idRoll = makeId(cursor, 'itm');
     cursor = idRoll.rng;
-    const hide = chance(cursor, isGear(pick.templateId) ? pick.unidentifiedChance : Math.min(0.2, pick.unidentifiedChance));
+    if (wantsGear || pick.entry.kind === 'gear') {
+      const made = generateGear(cursor, {
+        itemLevel: table.itemLevel,
+        relicChance: table.source === 'boss' ? 0.35 : table.floor >= 2 ? 0.04 : 0.015,
+      });
+      cursor = made.rng;
+      const hide = chance(cursor, pick.entry.unidentifiedChance || 0.5);
+      cursor = hide.rng;
+      items.push({
+        instanceId: idRoll.id,
+        templateId: made.templateId,
+        isIdentified: !hide.hit,
+        quantity: 1,
+        generated: made.gear,
+      });
+      continue;
+    }
+    const templateId = pick.entry.templateId ?? 'con_potion';
+    const hide = chance(cursor, isGear(templateId) ? pick.entry.unidentifiedChance : Math.min(0.2, pick.entry.unidentifiedChance));
     cursor = hide.rng;
     items.push({
       instanceId: idRoll.id,
-      templateId: pick.templateId,
+      templateId,
       isIdentified: !hide.hit,
       quantity: 1,
     });
@@ -118,7 +140,7 @@ export function prepareCombatSpoils(state: GameState): void {
   state.loot = {
     title: combat.result.coffer ? 'The coffer is opened' : 'A purse is counted',
     gold: combat.result.gold,
-    items: combat.result.coffer ? rolled.items : rolled.items.filter((item) => !isGear(item.templateId)).slice(0, 1),
+    items: combat.result.coffer ? rolled.items : rolled.items.filter((item) => !itemIsGear(item)).slice(0, 1),
     revealedCount: 0,
     phase: 'gold',
     assignments: {},
@@ -315,7 +337,7 @@ export function equipLoot(state: GameState, instanceId: string): ActionResult {
     pushLog(next, 'Assign the item before equipping it.');
     return { state: next, events: [] };
   }
-  const tmpl = itemTemplate(item.templateId);
+  const tmpl = resolveItem(item);
   if (tmpl.category !== 'weapon' && tmpl.category !== 'armor' && tmpl.category !== 'offhand') {
     pushLog(next, 'That cannot be equipped.');
     return { state: next, events: [] };
@@ -326,8 +348,11 @@ export function equipLoot(state: GameState, instanceId: string): ActionResult {
   if (tmpl.category === 'weapon') character.equipment.mainHand = instanceId;
   if (tmpl.category === 'armor') character.equipment.armor = instanceId;
   if (tmpl.category === 'offhand') character.equipment.offHand = instanceId;
-  next.party = replaceMember(next.party, character);
-  pushLog(next, `${character.name} equips ${itemDisplayName(item.templateId, item.isIdentified)}.`);
+  const grown = refreshDerived(character);
+  grown.hp = Math.min(grown.maxHp, character.hp + Math.max(0, grown.maxHp - character.maxHp));
+  grown.mp = Math.min(grown.maxMp, character.mp + Math.max(0, grown.maxMp - character.maxMp));
+  next.party = replaceMember(next.party, grown);
+  pushLog(next, `${character.name} equips ${itemLabel(item)}.`);
   return { state: next, events: [event('loot_equip')] };
 }
 
@@ -372,7 +397,7 @@ export function identifyItem(
     pushLog(next, 'That item is already known.');
     return { state: next, events: [] };
   }
-  const tmpl = itemTemplate(item.templateId);
+  const tmpl = resolveItem(item);
   if (method === 'spell') {
     const caster = findMember(next.party, casterId ?? characterId);
     if (!caster || !caster.knownSpellIds.includes('mag_identify') || caster.mp < 3) {
@@ -409,7 +434,7 @@ export function templeUncurse(state: GameState, characterId: string, instanceId:
   const holder = findMember(next.party, characterId);
   const item = holder?.inventory.find((i) => i.instanceId === instanceId);
   if (!holder || !item) return { state: next, events: [] };
-  const tmpl = itemTemplate(item.templateId);
+  const tmpl = resolveItem(item);
   if (!item.isIdentified || !tmpl.cursed) {
     pushLog(next, 'No curse is named on that item.');
     return { state: next, events: [] };
@@ -429,7 +454,7 @@ export function templeUncurse(state: GameState, characterId: string, instanceId:
 }
 
 export function gearCompare(character: Character, slotIndex: number, item: ItemInstance) {
-  const tmpl = itemTemplate(item.templateId);
+  const tmpl = resolveItem(item);
   if (!item.isIdentified) {
     return { known: false as const, lines: ['Identify this piece to compare it.'] };
   }
@@ -458,6 +483,11 @@ export function gearCompare(character: Character, slotIndex: number, item: ItemI
       `Damage ${beforeDmg ? `${beforeDmg.damageMin}–${beforeDmg.damageMax}` : '1–3'} → ${tmpl.damageMin}–${tmpl.damageMax}`,
     );
   }
+  if (tmpl.hpBonus) lines.push(`Max HP +${tmpl.hpBonus}`);
+  if (tmpl.mpBonus) lines.push(`Max MP +${tmpl.mpBonus}`);
+  if (tmpl.poisonResist) lines.push('Turns aside poison');
+  for (const line of tmpl.affixLines) lines.push(line);
+  if (tmpl.lore) lines.push(tmpl.lore);
   if (current && !current.isIdentified) lines.unshift('Currently worn piece is still unknown.');
   if (tmpl.cursed) lines.push(tmpl.curseNote ?? 'Cursed.');
   return { known: true as const, lines, beforeAcc, afterAcc, beforeDef, afterDef };

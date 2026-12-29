@@ -64,11 +64,13 @@ describe('paced combat', () => {
     let sawRoll = false;
     while (state.screen === 'combat' && !state.combat?.result && guard < 50) {
       guard += 1;
-      if (state.combat!.phase === 'command') {
-        state = applyAction(state, { type: 'COMBAT_RESOLVE_ROUND' }).state;
-        continue;
+      const actor = state.combat!.queue[state.combat!.turnIndex];
+      if (actor?.side === 'party') {
+        const target = state.combat!.enemies.find((e) => e.hp > 0);
+        state = applyAction(state, target ? { type: 'COMBAT_ATTACK', targetId: target.id } : { type: 'COMBAT_DEFEND' }).state;
+      } else {
+        state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
       }
-      state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
       if (state.combat?.log.some((line) => line.includes('d20') || line.includes('Natural'))) sawRoll = true;
     }
     expect(sawRoll).toBe(true);

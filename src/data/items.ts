@@ -378,6 +378,38 @@ export const ITEMS: Record<string, ItemTemplate> = {
     baseValueGold: 85,
     requiredLevel: 1,
   },
+  off_kite: {
+    templateId: 'off_kite',
+    name: 'Kite Shield',
+    unidentifiedName: 'Unknown Shield',
+    category: 'offhand',
+    rarity: 'common',
+    reach: 'frontOnly',
+    damageMin: 0,
+    damageMax: 0,
+    accuracyMod: 0,
+    defenseMod: 2,
+    usableInExploration: false,
+    usableInCombat: false,
+    baseValueGold: 96,
+    requiredLevel: 1,
+  },
+  off_hearth_aegis: {
+    templateId: 'off_hearth_aegis',
+    name: 'Hearthwatch Aegis',
+    unidentifiedName: 'Unknown Shield',
+    category: 'offhand',
+    rarity: 'relic',
+    reach: 'frontOnly',
+    damageMin: 0,
+    damageMax: 0,
+    accuracyMod: 0,
+    defenseMod: 3,
+    usableInExploration: false,
+    usableInCombat: false,
+    baseValueGold: 280,
+    requiredLevel: 1,
+  },
   off_tower: {
     templateId: 'off_tower',
     name: 'Ossuary Shield',
@@ -489,6 +521,8 @@ export function itemDisplayName(templateId: string, identified: boolean): string
   const tmpl = itemTemplate(templateId);
   return identified ? tmpl.name : tmpl.unidentifiedName;
 }
+
+export { itemLabel, itemIsGear, resolveItem } from '../rules/gear';
 
 export function isGear(templateId: string): boolean {
   const cat = itemTemplate(templateId).category;

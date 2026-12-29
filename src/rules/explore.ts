@@ -7,7 +7,7 @@ import {
   findStart,
   tileAt,
 } from '../data/dungeon';
-import { FLOOR_WANDER, AMBUSH_TABLES } from '../data/monsters';
+import { FLOOR_WANDER, AMBUSH_TABLES, scaleEncounter } from '../data/monsters';
 import { itemTemplate } from '../data/items';
 import { revealNearbyCaches } from './loot';
 import { spellDef } from '../data/spells';
@@ -28,6 +28,11 @@ import type {
 import { FACING_DELTA, MAP_SIZE } from './types';
 import { livingParty, partyWiped } from './derived';
 import { findMember, mapParty, partyMembers, swapSlots } from './party';
+import { itemLabel } from './gear';
+
+function itemLabelSafe(item: { templateId: string; isIdentified: boolean; instanceId: string; quantity: number }): string {
+  return itemLabel(item);
+}
 
 function emptyReveal(): boolean[][] {
   return Array.from({ length: MAP_SIZE }, () => Array.from({ length: MAP_SIZE }, () => false));
@@ -54,6 +59,8 @@ export function createDungeonRun(): DungeonRun {
     rapidStepChain: 0,
     lightUntilStep: -1,
     detectUntilStep: -1,
+    trapSenseUntilStep: -1,
+    magicSenseUntilStep: -1,
     consecutiveRestsOnFloor: 0,
     stepsSinceEncounter: 99,
     mealBuffId: null,
@@ -217,12 +224,12 @@ function checkFixedOrBoss(state: GameState): ActionResult | null {
   if (!run) return null;
   if (run.floorIndex === BOSS_TILE.floor && run.x === BOSS_TILE.x && run.y === BOSS_TILE.y) {
     if (!run.defeatedFixed.includes('boss_ossuary') && !state.bossDefeated) {
-      return beginCombat(state, BOSS_TILE.monsters, 'boss', 'boss_ossuary');
+      return beginCombat(state, scaleEncounter(BOSS_TILE.monsters, livingParty(state.party).length), 'boss', 'boss_ossuary');
     }
   }
   const fixed = FIXED_ENCOUNTERS.find((f) => f.floor === run.floorIndex && f.x === run.x && f.y === run.y);
   if (fixed && !run.defeatedFixed.includes(fixed.id)) {
-    return beginCombat(state, fixed.monsters, 'fixed', fixed.id);
+    return beginCombat(state, scaleEncounter(fixed.monsters, livingParty(state.party).length), 'fixed', fixed.id);
   }
   return null;
 }
@@ -240,7 +247,7 @@ function maybeWander(state: GameState): ActionResult | null {
   const pick = pickOne(rngOf(state), table);
   writeRng(state, pick.rng);
   run.stepsSinceEncounter = 0;
-  return beginCombat(state, pick.value, 'wander', `wander_${run.steps}`);
+  return beginCombat(state, scaleEncounter(pick.value, livingParty(state.party).length), 'wander', `wander_${run.steps}`);
 }
 
 export function transitionAt(floorIndex: number, tile: string) {
@@ -447,7 +454,8 @@ export function disarmTrap(state: GameState): ActionResult {
   const rogue = partyMembers(next.party).find((c) => c.baseClass === 'rogue' && !c.dead);
   const meal = partyMembers(next.party).reduce((sum, c) => sum + (c.activeMealBuff?.trapBonus ?? 0), 0);
   let rng = rngOf(next);
-  const skill = (rogue ? 0.75 : 0.35) + meal * 0.1;
+  const sensed = run.trapSenseUntilStep >= run.steps ? 0.2 : 0;
+  const skill = (rogue ? 0.75 : 0.35) + meal * 0.1 + sensed;
   const rolled = chance(rng, skill);
   rng = rolled.rng;
   writeRng(next, rng);
@@ -503,20 +511,58 @@ export function castExplore(
       run.detectUntilStep = Math.max(run.detectUntilStep, run.steps + (effect.duration ?? 20));
       revealNearbyCaches(next);
     }
+    if (effect.type === 'detectTrap') {
+      run.trapSenseUntilStep = Math.max(run.trapSenseUntilStep, run.steps + (effect.duration ?? 20));
+      pushLog(next, 'Armed traps nearby stand out on the stones.');
+    }
+    if (effect.type === 'detectMagic') {
+      run.magicSenseUntilStep = Math.max(run.magicSenseUntilStep, run.steps + (effect.duration ?? 20));
+      run.detectUntilStep = Math.max(run.detectUntilStep, run.steps + (effect.duration ?? 20));
+      revealNearbyCaches(next);
+      const touched = partyMembers(next.party).flatMap((member) =>
+        member.inventory.filter((item) => !item.isIdentified).map((item) => itemLabelSafe(item)),
+      );
+      pushLog(next, touched.length ? `Magic clings to ${touched.slice(0, 4).join(', ')}.` : 'No hidden magic answers nearby.');
+    }
     if (effect.type === 'identify') {
       pushLog(next, 'Choose an unknown item to identify.');
     }
     if (effect.type === 'heal') {
-      const tid = targetId ?? caster.id;
       const power = Math.round(effect.baseValue + (spell.castingStat === 'faith' ? caster.attributes.faith : caster.attributes.int) * spell.scalingRatio);
-      next.party = mapParty(next.party, (c) =>
-        c.id === tid && !c.dead ? { ...c, hp: Math.min(c.maxHp, c.hp + power) } : c,
-      );
+      if (spell.targetType === 'party') {
+        next.party = mapParty(next.party, (c) => (c.dead ? c : { ...c, hp: Math.min(c.maxHp, c.hp + power) }));
+      } else {
+        const tid = targetId ?? caster.id;
+        next.party = mapParty(next.party, (c) =>
+          c.id === tid && !c.dead ? { ...c, hp: Math.min(c.maxHp, c.hp + power) } : c,
+        );
+      }
     }
     if (effect.type === 'curePoison') {
       const tid = targetId ?? caster.id;
       next.party = mapParty(next.party, (c) =>
         c.id === tid ? { ...c, statuses: c.statuses.filter((s) => s.id !== 'poison') } : c,
+      );
+    }
+    if (effect.type === 'regen') {
+      const tid = targetId ?? caster.id;
+      next.party = mapParty(next.party, (c) =>
+        c.id === tid && !c.dead
+          ? {
+              ...c,
+              statuses: [...c.statuses.filter((s) => s.id !== 'regen'), { id: 'regen', remaining: effect.duration ?? 3, potency: effect.baseValue }],
+            }
+          : c,
+      );
+    }
+    if (effect.type === 'resist') {
+      next.party = mapParty(next.party, (c) =>
+        c.dead
+          ? c
+          : {
+              ...c,
+              statuses: [...c.statuses.filter((s) => s.id !== 'resist'), { id: 'resist', remaining: effect.duration ?? 8, potency: effect.baseValue }],
+            },
       );
     }
     if (effect.type === 'swapSlots' && slotA !== undefined && slotB !== undefined) {
@@ -599,10 +645,11 @@ export function campTick(state: GameState): ActionResult {
     next.dungeon.consecutiveRestsOnFloor += 1;
     if (rolled.hit) {
       next.camp.interrupted = true;
-      const tablePick = pickOne(rngOf(next), AMBUSH_TABLES);
+      const table = AMBUSH_TABLES[next.dungeon.floorIndex] ?? AMBUSH_TABLES[0];
+      const tablePick = pickOne(rngOf(next), table);
       writeRng(next, tablePick.rng);
       pushLog(next, `Ambush! (${Math.round(risk * 100)}% risk)`);
-      return beginCombat(next, tablePick.value, 'ambush', `ambush_${next.dungeon.steps}`);
+      return beginCombat(next, scaleEncounter(tablePick.value, livingParty(next.party).length), 'ambush', `ambush_${next.dungeon.steps}`);
     }
   }
   next.party = mapParty(next.party, (c) => {

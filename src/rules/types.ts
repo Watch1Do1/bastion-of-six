@@ -29,6 +29,22 @@ export type WeaponReach = 'frontOnly' | 'frontOrPolearm' | 'ranged';
 export type ItemCategory = 'weapon' | 'armor' | 'offhand' | 'consumable' | 'camp' | 'key';
 export type ItemRarity = 'common' | 'fine' | 'rare' | 'relic';
 export type MagicSchool = 'arcane' | 'divine' | 'aether' | 'verdant' | 'umbral' | 'runic';
+export type SpellUse = 'utility' | 'combat' | 'both';
+export type SpellEffectKind =
+  | 'light'
+  | 'detect'
+  | 'heal'
+  | 'cure'
+  | 'identify'
+  | 'damage'
+  | 'control'
+  | 'buff'
+  | 'debuff'
+  | 'ward'
+  | 'swap'
+  | 'regen'
+  | 'resist'
+  | 'holy';
 export type SpellTarget =
   | 'self'
   | 'singleAlly'
@@ -37,7 +53,22 @@ export type SpellTarget =
   | 'enemyGroup'
   | 'dungeon';
 export type TrapKind = 'spikes' | 'poisonDart' | 'poisonNeedle' | 'gas';
-export type StatusId = 'poison' | 'bless' | 'ward' | 'slow' | 'defend';
+export type StatusId =
+  | 'poison'
+  | 'bless'
+  | 'ward'
+  | 'slow'
+  | 'defend'
+  | 'sleep'
+  | 'hold'
+  | 'fear'
+  | 'regen'
+  | 'resist'
+  | 'sanctuary'
+  | 'hex';
+export type MonsterCategory = 'humanoid' | 'undead' | 'beast' | 'magical' | 'constructed' | 'boss';
+export type MonsterSpecial = 'none' | 'poison' | 'pack' | 'drain' | 'bolt' | 'shock' | 'chill';
+export type AffixStat = 'damage' | 'defense' | 'accuracy' | 'hp' | 'mp' | 'poisonResist';
 export type CombatSide = 'party' | 'enemy';
 export type CastStat = 'int' | 'faith';
 
@@ -66,11 +97,41 @@ export interface AuraSlot {
   unlocked: boolean;
 }
 
+export interface GearAffix {
+  id: string;
+  label: string;
+  kind: 'prefix' | 'suffix';
+  stat: AffixStat;
+  value: number;
+}
+
+export interface GeneratedGear {
+  baseId: string;
+  itemLevel: number;
+  rarity: ItemRarity;
+  name: string;
+  unidentifiedName: string;
+  category: ItemCategory;
+  reach: WeaponReach;
+  damageMin: number;
+  damageMax: number;
+  accuracyMod: number;
+  defenseMod: number;
+  hpBonus: number;
+  mpBonus: number;
+  poisonResist: number;
+  affixes: GearAffix[];
+  cursed: boolean;
+  curseNote?: string;
+  valueGold: number;
+}
+
 export interface ItemInstance {
   instanceId: string;
   templateId: string;
   isIdentified: boolean;
   quantity: number;
+  generated?: GeneratedGear;
 }
 
 export interface StatusEffect {
@@ -130,6 +191,8 @@ export interface EnemyInstance {
   xp: number;
   gold: number;
   undead: boolean;
+  category: MonsterCategory;
+  special: MonsterSpecial;
   statuses: StatusEffect[];
 }
 
@@ -186,8 +249,8 @@ export type PartyCommand =
   | { kind: 'defend' }
   | { kind: 'item'; instanceId: string; targetId?: string };
 
-/** Session combat pacing. Solo defaults to planAhead; co-op later can default to onYourTurn. Host chooses. */
-export type CombatCommandMode = 'planAhead' | 'onYourTurn';
+/** Default seconds for a companion's turn. 0 turns the timer off. */
+export const DEFAULT_TURN_TIMER_SECONDS = 25;
 
 export interface CombatState {
   encounterId: string;
@@ -203,11 +266,11 @@ export interface CombatState {
   impacts: CombatImpact[];
   impactSeq: number;
   result: CombatResult | null;
-  commandMode: CombatCommandMode;
-  phase: 'command' | 'resolve';
-  commands: Record<string, PartyCommand>;
-  actedThisRound: string[];
+  phase: 'resolve';
   banner: string;
+  /** Increments whenever a living companion's turn begins, so the UI can restart the countdown. */
+  turnSeq: number;
+  waitingActorId: string | null;
 }
 
 export interface PendingTransition {
@@ -245,6 +308,8 @@ export interface DungeonRun {
   rapidStepChain: number;
   lightUntilStep: number;
   detectUntilStep: number;
+  trapSenseUntilStep: number;
+  magicSenseUntilStep: number;
   consecutiveRestsOnFloor: number;
   stepsSinceEncounter: number;
   mealBuffId: string | null;
@@ -274,8 +339,8 @@ export interface GameState {
   chest: ChestEncounter | null;
   loot: LootSession | null;
   pendingTransition: PendingTransition | null;
-  /** Host-chosen for the session. Copied onto each fight when it begins. */
-  combatCommandMode: CombatCommandMode;
+  /** Seconds allowed for each companion turn. 0 disables the timer. Host-chosen for later co-op. */
+  turnTimerSeconds: number;
   pendingBossVictory: boolean;
   log: GameLogEntry[];
   lastSaveAt: number | null;
@@ -350,11 +415,9 @@ export type GameAction =
   | { type: 'COMBAT_DEFEND' }
   | { type: 'COMBAT_FLEE' }
   | { type: 'COMBAT_ADVANCE_ENEMY' }
-  | { type: 'COMBAT_SET_COMMAND'; characterId: string; command: PartyCommand }
-  | { type: 'COMBAT_RESOLVE_ROUND' }
-  | { type: 'COMBAT_CONFIRM_TURN' }
   | { type: 'COMBAT_ADVANCE' }
-  | { type: 'SET_COMBAT_COMMAND_MODE'; mode: CombatCommandMode }
+  | { type: 'COMBAT_TIMEOUT' }
+  | { type: 'SET_TURN_TIMER'; seconds: number }
   | { type: 'ACK_COMBAT' }
   | { type: 'SET_QUICK_SLOT'; characterId: string; mode: 'combat' | 'explore'; index: 0 | 1 | 2; spellId: string | null }
   | { type: 'GIVE_ITEM'; fromId: string; toId: string; instanceId: string }

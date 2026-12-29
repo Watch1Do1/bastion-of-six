@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { DISCIPLINES, HUMAN_CLASSES, xpToReach } from '../data/progression';
-import { IDENTIFY_COST, ITEMS, RARITY_LABEL, STORE_STOCK, isGear, itemDisplayName, itemTemplate } from '../data/items';
-import { SPELLS } from '../data/spells';
+import { IDENTIFY_COST, ITEMS, RARITY_LABEL, STORE_STOCK } from '../data/items';
+import { itemIsGear, itemLabel, resolveItem } from '../rules/gear';
+import { SPELLS, spellsForLearner } from '../data/spells';
 import { CITY_NAME, DUNGEON_NAME } from '../data/dungeon';
 import { GILDED_FLAGON, TAVERN_NAME, TEMPLE_CURE_COST, TEMPLE_REVIVE_COST } from '../data/town';
 import { findMember, occupiedCount, partyMembers, slotOfMember } from '../rules/party';
@@ -12,9 +13,9 @@ import { hasSave, loadFromLocalStorage, saveToLocalStorage } from '../rules/save
 import { characterAccuracy, characterDefense, slotOf } from '../rules/derived';
 import { campAmbushChance } from '../rules/resources';
 import { gearCompare } from '../rules/loot';
-import type { Character, CombatImpact, DisciplineId, GameAction, GameState, HumanClassId, ItemInstance, PartyCommand, RaceId } from '../rules/types';
+import type { Character, CombatImpact, DisciplineId, GameAction, GameState, HumanClassId, ItemInstance, RaceId } from '../rules/types';
 import { tileAt } from '../data/dungeon';
-import { drawAutomap, drawDungeonView, type ViewFeedback } from '../render/dungeonView';
+import { drawAutomap, drawDungeonView, enemyHitsForState, type ViewFeedback } from '../render/dungeonView';
 import tavernArt from '../assets/images/tavern_social_hub_1798498023821.jpg';
 import mapArt from '../assets/images/overworld_region_map_1798498023731.jpg';
 import dungeonArt from '../assets/images/dungeon_corridor_hero_1798498023986.jpg';
@@ -36,59 +37,46 @@ function livingCaster(state: GameState): Character | undefined {
   return partyMembers(state.party).find((c) => !c.dead && c.knownSpellIds.length > 0);
 }
 
-function castExploreQuick(state: GameState, act: (a: GameAction) => void, index: number) {
-  const caster = livingCaster(state);
-  const spellId = caster?.exploreQuickSlots[index];
-  if (!caster || !spellId) return;
-  const spell = SPELLS[spellId];
-  if (!spell) return;
-  if (spellId === 'mag_identify') {
-    const owner = partyMembers(state.party).find((c) => c.inventory.some((i) => !i.isIdentified));
-    const item = owner?.inventory.find((i) => !i.isIdentified);
-    if (owner && item) {
-      act({ type: 'IDENTIFY_ITEM', characterId: owner.id, instanceId: item.instanceId, method: 'spell', casterId: caster.id });
-    }
+function livingAllies(state: GameState): Character[] {
+  return partyMembers(state.party).filter((c) => !c.dead && c.hp > 0);
+}
+
+function mostWoundedAllyId(state: GameState): string | undefined {
+  return [...livingAllies(state)].sort((a, b) => a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp))[0]?.id;
+}
+
+function spellNeedsAlly(spellId: string): boolean {
+  return SPELLS[spellId]?.targetType === 'singleAlly';
+}
+
+function spellNeedsEnemy(spellId: string): boolean {
+  return SPELLS[spellId]?.targetType === 'singleEnemy';
+}
+
+function spellIsHeal(spellId: string): boolean {
+  return !!SPELLS[spellId]?.effectKinds.includes('heal');
+}
+
+type AllyPick =
+  | { source: 'combat-cast'; spellId: string; prompt: string; heal: boolean }
+  | { source: 'combat-item'; instanceId: string; prompt: string; heal: boolean }
+  | { source: 'explore-cast'; casterId: string; spellId: string; prompt: string; heal: boolean }
+  | { source: 'explore-item'; characterId: string; instanceId: string; prompt: string; heal: boolean };
+
+function resolveAllyPick(pick: AllyPick, targetId: string, act: (a: GameAction) => void) {
+  if (pick.source === 'combat-cast') {
+    act({ type: 'COMBAT_CAST', spellId: pick.spellId, targetId, slotA: 0, slotB: 5 });
     return;
   }
-  act({
-    type: 'CAST_EXPLORE',
-    casterId: caster.id,
-    spellId,
-    targetId: state.selectedCharacterId ?? caster.id,
-    slotA: 0,
-    slotB: 3,
-  });
-}
-
-function assignCombatQuick(state: GameState, act: (a: GameAction) => void, index: number) {
-  const selected = findMember(state.party, state.selectedCharacterId);
-  const caster = selected && !selected.dead && selected.combatQuickSlots[index] ? selected : livingCaster(state);
-  const spellId = caster?.combatQuickSlots[index];
-  if (!caster || !spellId || !state.combat) return;
-  const spell = SPELLS[spellId];
-  const enemy = state.combat.enemies.find((e) => e.hp > 0);
-  act({
-    type: 'COMBAT_SET_COMMAND',
-    characterId: caster.id,
-    command: {
-      kind: 'cast',
-      spellId,
-      targetId: spell?.targetType === 'singleEnemy' ? enemy?.id : state.selectedCharacterId ?? caster.id,
-      slotA: 0,
-      slotB: 5,
-    },
-  });
-}
-
-function commandLabel(state: GameState, command: PartyCommand | undefined): string {
-  if (!command) return 'No order';
-  if (command.kind === 'defend') return 'Defend';
-  if (command.kind === 'attack') {
-    const foe = state.combat?.enemies.find((e) => e.id === command.targetId);
-    return `Attack ${foe?.name ?? 'foe'}`;
+  if (pick.source === 'combat-item') {
+    act({ type: 'COMBAT_ITEM', instanceId: pick.instanceId, targetId });
+    return;
   }
-  if (command.kind === 'cast') return `Cast ${SPELLS[command.spellId]?.name ?? command.spellId}`;
-  return 'Use item';
+  if (pick.source === 'explore-cast') {
+    act({ type: 'CAST_EXPLORE', casterId: pick.casterId, spellId: pick.spellId, targetId, slotA: 0, slotB: 3 });
+    return;
+  }
+  act({ type: 'USE_ITEM', characterId: pick.characterId, instanceId: pick.instanceId, targetId });
 }
 
 const CLASS_ART: Record<string, string> = {
@@ -151,11 +139,17 @@ export function App() {
   const [sheetOpen, setSheetOpen] = useState(false);
   const [bookOpen, setBookOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
+  const [allyPick, setAllyPick] = useState<AllyPick | null>(null);
+  const [enemySpellId, setEnemySpellId] = useState<string | null>(null);
+  const [selectedEnemyId, setSelectedEnemyId] = useState<string | null>(null);
   const feedbackRef = useRef<ViewFeedback>(null);
   const prevRef = useRef(state);
   const viewRef = useRef<HTMLCanvasElement>(null);
   const mapRef = useRef<HTMLCanvasElement>(null);
+  const selectedEnemyRef = useRef<string | null>(null);
   feedbackRef.current = feedback;
+  selectedEnemyRef.current = selectedEnemyId;
+  const overlayOpen = sheetOpen || bookOpen || optionsOpen;
 
   const act = (action: GameAction) => {
     setState((prev) => {
@@ -181,7 +175,17 @@ export function App() {
         setSheetOpen(false);
         setBookOpen(false);
         setOptionsOpen(false);
+        setAllyPick(null);
+        setEnemySpellId(null);
         if (state.pendingTransition) act({ type: 'CANCEL_TRANSITION' });
+        return;
+      }
+      if (allyPick && e.key >= '1' && e.key <= '6') {
+        const slot = state.party[Number(e.key) - 1];
+        if (slot && !slot.dead && slot.hp > 0) {
+          resolveAllyPick(allyPick, slot.id, act);
+          setAllyPick(null);
+        }
         return;
       }
       if (e.key === 'p' || e.key === 'P') {
@@ -211,25 +215,64 @@ export function App() {
         if (e.key === 'e') act({ type: 'MOVE', dir: 'strafeRight', now });
         if (e.key === 'c') act({ type: 'START_CAMP' });
         if (e.key === 'f') act({ type: 'SEARCH' });
-        if (e.key === '1' || e.key === '2' || e.key === '3') {
-          castExploreQuick(state, act, Number(e.key) - 1);
+        if (!allyPick && (e.key === '1' || e.key === '2' || e.key === '3')) {
+          const caster = livingCaster(state);
+          const spellId = caster?.exploreQuickSlots[Number(e.key) - 1];
+          if (!caster || !spellId) return;
+          if (spellId === 'mag_identify') {
+            const owner = partyMembers(state.party).find((c) => c.inventory.some((i) => !i.isIdentified));
+            const item = owner?.inventory.find((i) => !i.isIdentified);
+            if (owner && item) {
+              act({ type: 'IDENTIFY_ITEM', characterId: owner.id, instanceId: item.instanceId, method: 'spell', casterId: caster.id });
+            }
+            return;
+          }
+          if (spellNeedsAlly(spellId)) {
+            setAllyPick({
+              source: 'explore-cast',
+              casterId: caster.id,
+              spellId,
+              prompt: `Choose who receives ${SPELLS[spellId].name}`,
+              heal: spellIsHeal(spellId),
+            });
+            return;
+          }
+          act({
+            type: 'CAST_EXPLORE',
+            casterId: caster.id,
+            spellId,
+            targetId: caster.id,
+            slotA: 0,
+            slotB: 3,
+          });
         }
       }
-      if (state.screen === 'combat' && state.combat && !state.combat.result) {
-        if (e.key === 'Enter' && state.combat.commandMode === 'planAhead' && state.combat.phase === 'command') {
-          act({ type: 'COMBAT_RESOLVE_ROUND' });
-        }
-        if (e.key === 'Enter' && state.combat.commandMode === 'onYourTurn') {
-          act({ type: 'COMBAT_CONFIRM_TURN' });
-        }
+      if (state.screen === 'combat' && state.combat && !state.combat.result && !allyPick) {
         if (e.key === '1' || e.key === '2' || e.key === '3') {
-          assignCombatQuick(state, act, Number(e.key) - 1);
+          const actorId = state.combat.waitingActorId;
+          const actor = findMember(state.party, actorId);
+          const spellId = actor?.combatQuickSlots[Number(e.key) - 1];
+          if (!actor || !spellId) return;
+          if (spellNeedsAlly(spellId)) {
+            setAllyPick({
+              source: 'combat-cast',
+              spellId,
+              prompt: `Choose who receives ${SPELLS[spellId].name}`,
+              heal: spellIsHeal(spellId),
+            });
+            return;
+          }
+          if (spellNeedsEnemy(spellId)) {
+            setEnemySpellId(spellId);
+            return;
+          }
+          act({ type: 'COMBAT_CAST', spellId, targetId: actor.id, slotA: 0, slotB: 5 });
         }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [state, sheetOpen, bookOpen]);
+  }, [state, sheetOpen, bookOpen, allyPick]);
 
   useEffect(() => {
     if (state.screen !== 'camp') return;
@@ -257,7 +300,7 @@ export function App() {
     let raf = 0;
     const loop = (t: number) => {
       if (viewRef.current && state.dungeon && (state.screen === 'dungeon' || state.screen === 'combat' || state.screen === 'camp')) {
-        drawDungeonView(viewRef.current, state, t, feedbackRef.current);
+        drawDungeonView(viewRef.current, state, t, feedbackRef.current, selectedEnemyRef.current);
       }
       if (mapRef.current && state.dungeon) drawAutomap(mapRef.current, state.dungeon);
       raf = requestAnimationFrame(loop);
@@ -300,15 +343,8 @@ export function App() {
       {state.screen === 'title' && (
         <Title
           saveExists={saveExists}
-          commandMode={state.combatCommandMode}
-          onMode={(mode) => act({ type: 'SET_COMBAT_COMMAND_MODE', mode })}
           onNew={() => {
-            const mode = state.combatCommandMode;
-            setState((prev) => {
-              let next = dispatch(prev, { type: 'NEW_GAME', seed: Date.now() % 1000000, now: Date.now() });
-              next = dispatch(next, { type: 'SET_COMBAT_COMMAND_MODE', mode });
-              return next;
-            });
+            setState((prev) => dispatch(prev, { type: 'NEW_GAME', seed: Date.now() % 1000000, now: Date.now() }));
           }}
           onContinue={() => {
             const loaded = loadFromLocalStorage();
@@ -326,6 +362,13 @@ export function App() {
           mapRef={mapRef}
           onOpenSheet={() => setSheetOpen(true)}
           onOpenBook={() => setBookOpen(true)}
+          overlayOpen={overlayOpen}
+          allyPick={allyPick}
+          setAllyPick={setAllyPick}
+          enemySpellId={enemySpellId}
+          setEnemySpellId={setEnemySpellId}
+          selectedEnemyId={selectedEnemyId}
+          setSelectedEnemyId={setSelectedEnemyId}
         />
       )}
       {sheetOpen && (
@@ -352,14 +395,10 @@ export function App() {
 
 function Title({
   saveExists,
-  commandMode,
-  onMode,
   onNew,
   onContinue,
 }: {
   saveExists: boolean;
-  commandMode: GameState['combatCommandMode'];
-  onMode: (mode: GameState['combatCommandMode']) => void;
   onNew: () => void;
   onContinue: () => void;
 }) {
@@ -377,33 +416,7 @@ function Title({
             Continue Saved Company
           </button>
         </div>
-        <CombatModePicker mode={commandMode} onMode={onMode} />
       </div>
-    </div>
-  );
-}
-
-function CombatModePicker({
-  mode,
-  onMode,
-}: {
-  mode: GameState['combatCommandMode'];
-  onMode: (mode: GameState['combatCommandMode']) => void;
-}) {
-  return (
-    <div className="mode-picker">
-      <p className="muted">Combat commands</p>
-      <button className={mode === 'planAhead' ? 'primary' : ''} onClick={() => onMode('planAhead')}>
-        Plan ahead
-      </button>
-      <button className={mode === 'onYourTurn' ? 'primary' : ''} onClick={() => onMode('onYourTurn')}>
-        On your turn
-      </button>
-      <p className="muted">
-        {mode === 'planAhead'
-          ? 'Choose every companion’s action, then watch the round resolve.'
-          : 'Each companion acts when their turn comes. Tentative orders stay editable until then.'}
-      </p>
     </div>
   );
 }
@@ -574,15 +587,20 @@ function PartyStrip({
   impacts = [],
   onOpenSheet,
   openOnClick = false,
+  allyPick = null,
+  onPickAlly,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
   impacts?: CombatImpact[];
   onOpenSheet?: () => void;
   openOnClick?: boolean;
+  allyPick?: AllyPick | null;
+  onPickAlly?: (id: string) => void;
 }) {
+  const suggested = allyPick?.heal ? mostWoundedAllyId(state) : undefined;
   return (
-    <div className="party-strip">
+    <div className={`party-strip${allyPick ? ' targeting' : ''}`}>
       {Array.from({ length: 6 }).map((_, i) => {
         const c = state.party[i];
         if (!c) {
@@ -594,11 +612,16 @@ function PartyStrip({
           );
         }
         const impact = [...impacts].reverse().find((hit) => hit.targetId === c.id);
+        const valid = !!allyPick && !c.dead && c.hp > 0;
         return (
           <button
             key={c.id}
-            className={`slot-card ${state.selectedCharacterId === c.id ? 'active' : ''} ${c.dead ? 'dead' : ''} ${impact ? 'struck' : ''}`}
+            className={`slot-card ${state.selectedCharacterId === c.id ? 'active' : ''} ${c.dead ? 'dead' : ''} ${impact ? 'struck' : ''} ${valid ? 'valid-target' : ''} ${suggested === c.id ? 'suggested-target' : ''}`}
             onClick={() => {
+              if (allyPick && valid) {
+                onPickAlly?.(c.id);
+                return;
+              }
               act({ type: 'SELECT_CHARACTER', characterId: c.id });
               if (openOnClick) onOpenSheet?.();
             }}
@@ -760,8 +783,8 @@ function Town({
                 {selected.inventory.map((item) => (
                   <div className="menu-item" key={item.instanceId}>
                     <span className={rarityClass(item)}>
-                      {itemDisplayName(item.templateId, item.isIdentified)} ×{item.quantity}
-                      {item.isIdentified ? ` · ${RARITY_LABEL[itemTemplate(item.templateId).rarity]}` : ' · Unknown'}
+                      {itemLabel(item)} ×{item.quantity}
+                      {item.isIdentified ? ` · ${RARITY_LABEL[resolveItem(item).rarity]}` : ' · Unknown'}
                     </span>
                     <span className="row">
                       {!item.isIdentified && (
@@ -775,7 +798,7 @@ function Town({
                             })
                           }
                         >
-                          Identify ({IDENTIFY_COST[itemTemplate(item.templateId).rarity]} gp)
+                          Identify ({IDENTIFY_COST[resolveItem(item).rarity]} gp)
                         </button>
                       )}
                       <button onClick={() => act({ type: 'EQUIP', characterId: selected.id, instanceId: item.instanceId })}>
@@ -858,6 +881,13 @@ function DungeonHud({
   mapRef,
   onOpenSheet,
   onOpenBook,
+  overlayOpen,
+  allyPick,
+  setAllyPick,
+  enemySpellId,
+  setEnemySpellId,
+  selectedEnemyId,
+  setSelectedEnemyId,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
@@ -865,31 +895,44 @@ function DungeonHud({
   mapRef: RefObject<HTMLCanvasElement | null>;
   onOpenSheet: () => void;
   onOpenBook: () => void;
+  overlayOpen: boolean;
+  allyPick: AllyPick | null;
+  setAllyPick: (pick: AllyPick | null) => void;
+  enemySpellId: string | null;
+  setEnemySpellId: (id: string | null) => void;
+  selectedEnemyId: string | null;
+  setSelectedEnemyId: (id: string | null) => void;
 }) {
   const run = state.dungeon;
   const livingEnemies = state.combat?.enemies.filter((e) => e.hp > 0) ?? [];
-  const [targetId, setTargetId] = useState<string | null>(null);
-  const selectedTarget = targetId && livingEnemies.some((e) => e.id === targetId) ? targetId : livingEnemies[0]?.id;
+  const selectedTarget = selectedEnemyId && livingEnemies.some((e) => e.id === selectedEnemyId) ? selectedEnemyId : livingEnemies[0]?.id;
   const casters = partyMembers(state.party).filter((c) => !c.dead && c.knownSpellIds.length > 0);
   const now = () => Date.now();
-  const planner = findMember(state.party, state.selectedCharacterId) ?? partyMembers(state.party).find((c) => !c.dead);
+  const actingId = state.combat?.waitingActorId;
+  const actor = findMember(state.party, actingId ?? null);
 
   const facingName = useMemo(() => ['North', 'East', 'South', 'West'][run?.facing ?? 0], [run?.facing]);
   const turnRef = state.combat?.queue[state.combat.turnIndex];
-  const resolving =
-    state.screen === 'combat' && !!state.combat && !state.combat.result && state.combat.phase === 'resolve';
+  const resolving = state.screen === 'combat' && !!state.combat && !state.combat.result;
   const actingEnemy = resolving && turnRef?.side === 'enemy'
     ? state.combat?.enemies.find((e) => e.id === turnRef?.id)
     : null;
   const actingAlly = resolving && turnRef?.side === 'party' ? findMember(state.party, turnRef.id) : null;
-  const autoAdvance =
-    resolving && (turnRef?.side === 'enemy' || state.combat?.commandMode === 'planAhead');
+  const autoAdvance = resolving && turnRef?.side === 'enemy';
   const standingTile = run ? tileAt(run.floorIndex, run.x, run.y) : '';
   const onTransition = !!run && (
     (run.floorIndex === 0 && (standingTile === 'S' || standingTile === 'X')) ||
     standingTile === '>' ||
     standingTile === '<'
   );
+  const timerSeconds = state.turnTimerSeconds;
+  const [remainMs, setRemainMs] = useState(timerSeconds * 1000);
+  const remainRef = useRef(remainMs);
+  remainRef.current = remainMs;
+
+  useEffect(() => {
+    if (selectedTarget && selectedTarget !== selectedEnemyId) setSelectedEnemyId(selectedTarget);
+  }, [selectedTarget, selectedEnemyId, setSelectedEnemyId]);
 
   useEffect(() => {
     if (!autoAdvance) return;
@@ -897,11 +940,59 @@ function DungeonHud({
     return () => window.clearTimeout(id);
   }, [autoAdvance, state.combat?.turnIndex, state.combat?.round, state.combat?.impactSeq, state.combat?.phase]);
 
+  useEffect(() => {
+    const full = timerSeconds * 1000;
+    remainRef.current = full;
+    setRemainMs(full);
+  }, [state.combat?.turnSeq, timerSeconds]);
+
+  useEffect(() => {
+    if (!actingAlly || !state.combat || state.combat.result || timerSeconds <= 0 || overlayOpen) return;
+    const started = Date.now();
+    const startRemain = remainRef.current;
+    const id = window.setInterval(() => {
+      const left = Math.max(0, startRemain - (Date.now() - started));
+      setRemainMs(left);
+      if (left <= 0) {
+        window.clearInterval(id);
+        setAllyPick(null);
+        setEnemySpellId(null);
+        act({ type: 'COMBAT_TIMEOUT' });
+      }
+    }, 200);
+    return () => window.clearInterval(id);
+  }, [actingAlly?.id, state.combat?.turnSeq, timerSeconds, overlayOpen, state.combat?.result]);
+
+  const clickEnemy = (enemyId: string) => {
+    setSelectedEnemyId(enemyId);
+    if (!actingAlly || allyPick) return;
+    if (enemySpellId) {
+      act({ type: 'COMBAT_CAST', spellId: enemySpellId, targetId: enemyId, slotA: 0, slotB: 5 });
+      setEnemySpellId(null);
+      return;
+    }
+    act({ type: 'COMBAT_ATTACK', targetId: enemyId });
+  };
+
+  const onViewClick = (event: { clientX: number; clientY: number; currentTarget: HTMLCanvasElement }) => {
+    if (state.screen !== 'combat' || !state.combat || state.combat.result) return;
+    const canvas = event.currentTarget;
+    const rect = canvas.getBoundingClientRect();
+    const x = ((event.clientX - rect.left) / rect.width) * canvas.width;
+    const y = ((event.clientY - rect.top) / rect.height) * canvas.height;
+    const hit = enemyHitsForState(state, canvas.width, canvas.height).find((entry) => {
+      const dx = x - entry.x;
+      const dy = y - entry.y;
+      return dx * dx + dy * dy <= entry.r * entry.r;
+    });
+    if (hit) clickEnemy(hit.id);
+  };
+
   return (
     <div className="dungeon-layout">
       <section className="dungeon-main">
         <div className={`view-wrap${state.screen === 'combat' ? ' combat-view' : ''}`}>
-          <canvas ref={viewRef} width={960} height={540} />
+          <canvas ref={viewRef} width={960} height={540} onClick={onViewClick} />
           <div className="compass-banner">Facing {facingName}</div>
         </div>
         <div className="row heading-bar">
@@ -939,8 +1030,8 @@ function DungeonHud({
               <button onClick={onOpenSheet}>Party</button>
               <button onClick={onOpenBook}>Spell Book</button>
             </div>
-            <ExploreQuickSlots state={state} act={act} />
-            <ExploreMagic state={state} act={act} casters={casters} />
+            <ExploreQuickSlots state={state} act={act} setAllyPick={setAllyPick} />
+            <ExploreMagic state={state} act={act} casters={casters} setAllyPick={setAllyPick} />
           </>
         )}
         {state.pendingTransition && (
@@ -1003,18 +1094,43 @@ function DungeonHud({
               <CombatOrders
                 state={state}
                 act={act}
-                planner={planner}
+                actor={actor}
                 selectedTarget={selectedTarget}
-                setTargetId={setTargetId}
                 livingEnemies={livingEnemies}
                 actingEnemy={actingEnemy}
                 actingAlly={actingAlly}
                 onOpenBook={onOpenBook}
+                allyPick={allyPick}
+                setAllyPick={setAllyPick}
+                enemySpellId={enemySpellId}
+                setEnemySpellId={setEnemySpellId}
+                remainMs={remainMs}
+                timerSeconds={timerSeconds}
+                overlayOpen={overlayOpen}
+                onAttackEnemy={clickEnemy}
               />
             )}
           </div>
         )}
-        <PartyStrip state={state} act={act} impacts={state.combat?.impacts ?? []} onOpenSheet={onOpenSheet} />
+        {allyPick && (
+          <div className="target-prompt panel">
+            <strong>{allyPick.prompt}</strong>
+            <span className="muted">Click a party card or press its slot number. Esc cancels.</span>
+            <button onClick={() => setAllyPick(null)}>Cancel</button>
+          </div>
+        )}
+        <PartyStrip
+          state={state}
+          act={act}
+          impacts={state.combat?.impacts ?? []}
+          onOpenSheet={onOpenSheet}
+          allyPick={allyPick}
+          onPickAlly={(id) => {
+            if (!allyPick) return;
+            resolveAllyPick(allyPick, id, act);
+            setAllyPick(null);
+          }}
+        />
       </section>
       <aside className="panel dungeon-side">
         {state.screen === 'combat' && state.combat ? (
@@ -1050,7 +1166,15 @@ function DungeonHud({
   );
 }
 
-function ExploreQuickSlots({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
+function ExploreQuickSlots({
+  state,
+  act,
+  setAllyPick,
+}: {
+  state: GameState;
+  act: (a: GameAction) => void;
+  setAllyPick: (pick: AllyPick | null) => void;
+}) {
   const casters = partyMembers(state.party).filter((c) => !c.dead && c.exploreQuickSlots.some(Boolean));
   if (casters.length === 0) return null;
   return (
@@ -1079,11 +1203,21 @@ function ExploreQuickSlots({ state, act }: { state: GameState; act: (a: GameActi
                   }
                   return;
                 }
+                if (spellNeedsAlly(spellId)) {
+                  setAllyPick({
+                    source: 'explore-cast',
+                    casterId: caster.id,
+                    spellId,
+                    prompt: `Choose who receives ${SPELLS[spellId].name}`,
+                    heal: spellIsHeal(spellId),
+                  });
+                  return;
+                }
                 act({
                   type: 'CAST_EXPLORE',
                   casterId: caster.id,
                   spellId,
-                  targetId: state.selectedCharacterId ?? caster.id,
+                  targetId: caster.id,
                   slotA: 0,
                   slotB: 3,
                 });
@@ -1094,7 +1228,7 @@ function ExploreQuickSlots({ state, act }: { state: GameState; act: (a: GameActi
           ))}
         </div>
       ))}
-      <p className="muted">Quick casts use the selected companion as the heal target. Keys 1–3 cast the selected caster’s slots.</p>
+      <p className="muted">Ally spells ask who receives them. Keys 1–3 cast the selected caster’s slots.</p>
     </div>
   );
 }
@@ -1102,44 +1236,80 @@ function ExploreQuickSlots({ state, act }: { state: GameState; act: (a: GameActi
 function CombatOrders({
   state,
   act,
-  planner,
+  actor,
   selectedTarget,
-  setTargetId,
   livingEnemies,
   actingEnemy,
   actingAlly,
   onOpenBook,
+  allyPick,
+  setAllyPick,
+  enemySpellId,
+  setEnemySpellId,
+  remainMs,
+  timerSeconds,
+  overlayOpen,
+  onAttackEnemy,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
-  planner: Character | undefined;
+  actor: Character | null | undefined;
   selectedTarget: string | undefined;
-  setTargetId: (id: string) => void;
   livingEnemies: { id: string; name: string; hp: number; maxHp: number }[];
   actingEnemy: { name: string } | null | undefined;
   actingAlly: Character | null | undefined;
   onOpenBook: () => void;
+  allyPick: AllyPick | null;
+  setAllyPick: (pick: AllyPick | null) => void;
+  enemySpellId: string | null;
+  setEnemySpellId: (id: string | null) => void;
+  remainMs: number;
+  timerSeconds: number;
+  overlayOpen: boolean;
+  onAttackEnemy: (id: string) => void;
 }) {
   const combat = state.combat!;
-  const planning = combat.commandMode === 'planAhead' && combat.phase === 'command';
-  const waitingTurn = combat.commandMode === 'onYourTurn' && !!actingAlly;
-  const canEdit =
-    !!planner &&
-    !planner.dead &&
-    (planning || (combat.commandMode === 'onYourTurn' && !combat.actedThisRound.includes(planner.id)));
-  const setCommand = (command: PartyCommand) => {
-    if (!planner) return;
-    act({ type: 'COMBAT_SET_COMMAND', characterId: planner.id, command });
+  const canAct = !!actor && !!actingAlly && actor.id === actingAlly.id && !allyPick;
+  const remainSec = Math.ceil(remainMs / 1000);
+  const beginSpell = (spellId: string) => {
+    if (!actor) return;
+    if (spellNeedsAlly(spellId)) {
+      setAllyPick({
+        source: 'combat-cast',
+        spellId,
+        prompt: `Choose who receives ${SPELLS[spellId].name}`,
+        heal: spellIsHeal(spellId),
+      });
+      return;
+    }
+    if (spellNeedsEnemy(spellId)) {
+      setEnemySpellId(spellId);
+      return;
+    }
+    act({ type: 'COMBAT_CAST', spellId, targetId: actor.id, slotA: 0, slotB: 5 });
   };
   return (
     <>
       <h3>
         Combat · Round {combat.round}
-        {planning ? ' · Plan the round' : actingAlly ? ` · ${actingAlly.name}'s turn` : actingEnemy ? ` · ${actingEnemy.name} is acting` : ''}
+        {actingAlly ? ` · ${actingAlly.name}'s turn` : actingEnemy ? ` · ${actingEnemy.name} is acting` : ''}
       </h3>
-      <p className="muted">
-        {combat.commandMode === 'planAhead' ? 'Plan-ahead: orders stay editable until the round resolves.' : 'On your turn: tentative orders stay editable until that companion acts.'}
-      </p>
+      {actingAlly && timerSeconds > 0 && (
+        <div className={`turn-timer${remainSec <= 5 ? ' urgent' : ''}`}>
+          <span>
+            {overlayOpen ? 'Timer paused' : `${remainSec}s`}
+          </span>
+          <div className="turn-timer-bar">
+            <span style={{ width: `${Math.max(0, Math.min(100, (remainMs / (timerSeconds * 1000)) * 100))}%` }} />
+          </div>
+        </div>
+      )}
+      {enemySpellId && (
+        <div className="target-prompt inline">
+          <strong>Choose who receives {SPELLS[enemySpellId]?.name ?? 'the spell'}</strong>
+          <button onClick={() => setEnemySpellId(null)}>Cancel</button>
+        </div>
+      )}
       <div className="turn-order">
         {combat.queue.map((ref, i) => {
           const name =
@@ -1151,111 +1321,94 @@ function CombatOrders({
               ? !!findMember(state.party, ref.id)?.dead
               : (combat.enemies.find((e) => e.id === ref.id)?.hp ?? 0) <= 0;
           return (
-            <span key={`${ref.id}-${i}`} className={`turn-chip${i === combat.turnIndex && combat.phase === 'resolve' ? ' current' : ''}${down ? ' down' : ''}`}>
+            <span key={`${ref.id}-${i}`} className={`turn-chip${i === combat.turnIndex ? ' current' : ''}${down ? ' down' : ''}`}>
               {name}
             </span>
           );
         })}
       </div>
-      <div className="command-list">
-        {partyMembers(state.party)
-          .filter((c) => !c.dead && c.hp > 0)
-          .map((member) => (
-            <button
-              key={member.id}
-              className={planner?.id === member.id ? 'primary' : ''}
-              onClick={() => act({ type: 'SELECT_CHARACTER', characterId: member.id })}
-            >
-              {member.name}: {commandLabel(state, combat.commands[member.id])}
-              {combat.actedThisRound.includes(member.id) ? ' · acted' : combat.commandMode === 'onYourTurn' ? ' · tentative' : ''}
-            </button>
-          ))}
-      </div>
       <div className="enemy-picks">
         {livingEnemies.map((e) => (
-          <button key={e.id} className={selectedTarget === e.id ? 'primary' : ''} onClick={() => setTargetId(e.id)}>
+          <button
+            key={e.id}
+            className={selectedTarget === e.id ? 'primary selected-foe' : ''}
+            onClick={() => onAttackEnemy(e.id)}
+          >
             {e.name} {e.hp}/{e.maxHp}
           </button>
         ))}
       </div>
       <div className="row combat-commit">
-        {planning && (
-          <button className="primary" onClick={() => act({ type: 'COMBAT_RESOLVE_ROUND' })}>
-            Resolve Round
-          </button>
-        )}
-        {waitingTurn && (
-          <button className="primary" onClick={() => act({ type: 'COMBAT_CONFIRM_TURN' })}>
-            Confirm {actingAlly?.name}'s action
-          </button>
-        )}
-        <button onClick={() => act({ type: 'COMBAT_FLEE' })} disabled={!combat.canFlee || (!planning && !waitingTurn)}>
+        <button onClick={() => act({ type: 'COMBAT_FLEE' })} disabled={!combat.canFlee || !actingAlly}>
           Flee
         </button>
       </div>
-      {canEdit && planner && (
+      {canAct && actor && (
         <div className="combat-actions">
-          <button className="primary" disabled={!selectedTarget} onClick={() => selectedTarget && setCommand({ kind: 'attack', targetId: selectedTarget })}>
+          <button className="primary" disabled={!selectedTarget} onClick={() => selectedTarget && act({ type: 'COMBAT_ATTACK', targetId: selectedTarget })}>
             Attack
           </button>
-          <button onClick={() => setCommand({ kind: 'defend' })}>Defend</button>
-          {planner.combatQuickSlots.map((spellId, i) => (
+          <button onClick={() => act({ type: 'COMBAT_DEFEND' })}>Defend</button>
+          {actor.combatQuickSlots.map((spellId, i) => (
             <button
               key={`quick-${i}`}
-              disabled={!spellId || planner.mp < (SPELLS[spellId ?? '']?.manaCost ?? 99)}
-              onClick={() =>
-                spellId &&
-                setCommand({
-                  kind: 'cast',
-                  spellId,
-                  targetId: SPELLS[spellId]?.targetType === 'singleEnemy' ? selectedTarget : state.selectedCharacterId ?? planner.id,
-                  slotA: 0,
-                  slotB: 5,
-                })
-              }
+              disabled={!spellId || actor.mp < (SPELLS[spellId ?? '']?.manaCost ?? 99)}
+              onClick={() => spellId && beginSpell(spellId)}
             >
               {i + 1}. {spellId ? SPELLS[spellId]?.name ?? spellId : '—'}
             </button>
           ))}
-          {planner.knownSpellIds
-            .filter((id) => SPELLS[id]?.allowInCombat)
-            .map((id) => (
-              <button
-                key={id}
-                disabled={planner.mp < (SPELLS[id]?.manaCost ?? 99)}
-                onClick={() =>
-                  setCommand({
-                    kind: 'cast',
-                    spellId: id,
-                    targetId: SPELLS[id].targetType === 'singleEnemy' ? selectedTarget : state.selectedCharacterId ?? planner.id,
-                    slotA: 0,
-                    slotB: 5,
-                  })
-                }
-              >
-                {SPELLS[id].name} ({SPELLS[id].manaCost})
-              </button>
-            ))}
-          {planner.inventory
-            .filter((i) => itemTemplate(i.templateId).usableInCombat)
+          <CombatSpellPicker actor={actor} onCast={beginSpell} />
+          {actor.inventory
+            .filter((i) => resolveItem(i).usableInCombat)
             .map((i) => (
               <button
                 key={i.instanceId}
-                onClick={() => setCommand({ kind: 'item', instanceId: i.instanceId, targetId: state.selectedCharacterId ?? planner.id })}
+                onClick={() =>
+                  setAllyPick({
+                    source: 'combat-item',
+                    instanceId: i.instanceId,
+                    prompt: `Choose who receives ${itemLabel(i)}`,
+                    heal: !!resolveItem(i).healAmount,
+                  })
+                }
               >
-                Use {itemTemplate(i.templateId).name}
+                Use {itemLabel(i)}
               </button>
             ))}
           <button onClick={onOpenBook}>Spell Book</button>
         </div>
       )}
-      {actingEnemy && combat.commandMode === 'onYourTurn' && (
-        <p className="gold">Watching {actingEnemy.name} act… Tentative orders can still be changed.</p>
-      )}
-      {combat.phase === 'resolve' && combat.commandMode === 'planAhead' && (
-        <p className="gold">Resolving in initiative order…</p>
-      )}
+      {actingEnemy && <p className="gold">Watching {actingEnemy.name} act…</p>}
+      {!actingAlly && !actingEnemy && <p className="muted">Click a foe in the view or the list to attack on your turn.</p>}
     </>
+  );
+}
+
+function CombatSpellPicker({
+  actor,
+  onCast,
+}: {
+  actor: Character;
+  onCast: (spellId: string) => void;
+}) {
+  const spells = actor.knownSpellIds.filter((id) => SPELLS[id]?.allowInCombat);
+  const [spellId, setSpellId] = useState(spells[0] ?? '');
+  const spell = SPELLS[spells.includes(spellId) ? spellId : spells[0] ?? ''];
+  if (!spells.length) return null;
+  return (
+    <span className="row combat-spell-pick">
+      <select value={spell?.id ?? ''} onChange={(e) => setSpellId(e.target.value)}>
+        {spells.map((id) => (
+          <option key={id} value={id}>
+            {SPELLS[id].name} ({SPELLS[id].manaCost})
+          </option>
+        ))}
+      </select>
+      <button disabled={!spell || actor.mp < spell.manaCost} onClick={() => spell && onCast(spell.id)}>
+        Cast
+      </button>
+    </span>
   );
 }
 
@@ -1275,8 +1428,19 @@ function OptionsPanel({
           <h2>Options</h2>
           <button onClick={onClose}>Close</button>
         </div>
-        <CombatModePicker mode={state.combatCommandMode} onMode={(mode) => act({ type: 'SET_COMBAT_COMMAND_MODE', mode })} />
-        <p className="muted">The next fight uses this setting. A fight already underway keeps the mode it started with.</p>
+        <div className="mode-picker">
+          <p className="muted">Turn timer</p>
+          {[0, 15, 25, 40].map((seconds) => (
+            <button
+              key={seconds}
+              className={state.turnTimerSeconds === seconds ? 'primary' : ''}
+              onClick={() => act({ type: 'SET_TURN_TIMER', seconds })}
+            >
+              {seconds === 0 ? 'Off' : `${seconds}s`}
+            </button>
+          ))}
+        </div>
+        <p className="muted">Each companion has this long to act. If the clock runs out, they make a basic attack. The timer pauses while Party, Spell Book, or Options is open.</p>
       </div>
     </div>
   );
@@ -1355,31 +1519,49 @@ function SpellBook({
                 </div>
               ))}
             </div>
-            <table className="spell-table">
-              <thead>
-                <tr>
-                  <th>Spell</th>
-                  <th>Mana</th>
-                  <th>Target</th>
-                  <th>Use</th>
-                  <th>Effect</th>
-                </tr>
-              </thead>
-              <tbody>
-                {caster.knownSpellIds.map((id) => {
-                  const spell = SPELLS[id];
-                  return (
-                    <tr key={id}>
-                      <td>{spell?.name ?? id}</td>
-                      <td>{spell?.manaCost ?? '—'}</td>
-                      <td>{spell?.targetType ?? '—'}</td>
-                      <td>{usage(id)}</td>
-                      <td>{spell?.description ?? ''}</td>
-                    </tr>
-                  );
-                })}
-              </tbody>
-            </table>
+            <div className="spell-book-list">
+              {(['utility', 'both', 'combat'] as const).map((use) => {
+                const rows = caster.knownSpellIds.filter((id) => SPELLS[id]?.use === use);
+                if (!rows.length) return null;
+                return (
+                  <div key={use}>
+                    <h3>{use === 'utility' ? 'Utility' : use === 'both' ? 'Utility and combat' : 'Combat'}</h3>
+                    <table className="spell-table">
+                      <thead>
+                        <tr>
+                          <th>Spell</th>
+                          <th>Mana</th>
+                          <th>Role</th>
+                          <th>Tags</th>
+                          <th>Effect</th>
+                        </tr>
+                      </thead>
+                      <tbody>
+                        {rows.map((id) => {
+                          const spell = SPELLS[id];
+                          return (
+                            <tr key={id}>
+                              <td>{spell?.name ?? id}</td>
+                              <td>{spell?.manaCost ?? '—'}</td>
+                              <td>{spell?.role ?? '—'}</td>
+                              <td>{spell?.effectKinds.join(', ') ?? usage(id)}</td>
+                              <td>{spell?.description ?? ''}</td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                );
+              })}
+              <p className="muted">
+                Still to learn:{' '}
+                {spellsForLearner(learnerOf(caster))
+                  .filter((spell) => !caster.knownSpellIds.includes(spell.id))
+                  .map((spell) => `${spell.name} (Lv ${spell.unlockLevel})`)
+                  .join(', ') || 'none'}
+              </p>
+            </div>
           </>
         )}
       </div>
@@ -1457,7 +1639,7 @@ function CharacterSheet({
           return (
             <div className="menu-item" key={slotName}>
               <span>
-                {slotName}: {item ? itemDisplayName(item.templateId, item.isIdentified) : '—'}
+                {slotName}: {item ? itemLabel(item) : '—'}
               </span>
               {item && canManage && (
                 <button onClick={() => act({ type: 'UNEQUIP', characterId: selected.id, slot: slotName })}>Unequip</button>
@@ -1480,12 +1662,12 @@ function CharacterSheet({
         {selected.inventory.map((item) => (
           <div className="menu-item" key={item.instanceId}>
             <span className={rarityClass(item)}>
-              {itemDisplayName(item.templateId, item.isIdentified)} ×{item.quantity}
+              {itemLabel(item)} ×{item.quantity}
             </span>
             {canManage && (
               <span className="row">
                 <button onClick={() => act({ type: 'EQUIP', characterId: selected.id, instanceId: item.instanceId })}>Equip</button>
-                {itemTemplate(item.templateId).usableInExploration && (
+                {resolveItem(item).usableInExploration && (
                   <button
                     onClick={() =>
                       act({
@@ -1533,16 +1715,19 @@ function ExploreMagic({
   state,
   act,
   casters,
+  setAllyPick,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
   casters: Character[];
+  setAllyPick: (pick: AllyPick | null) => void;
 }) {
   const [casterId, setCasterId] = useState(casters[0]?.id ?? '');
   const caster = casters.find((c) => c.id === casterId) ?? casters[0];
   const spells = caster?.knownSpellIds.filter((id) => SPELLS[id]?.allowInExploration && id !== 'mag_identify') ?? [];
+  const [spellId, setSpellId] = useState(spells[0] ?? '');
   const users = partyMembers(state.party).filter((c) => !c.dead);
-  const targetId = state.selectedCharacterId ?? caster?.id ?? users[0]?.id;
+  const chosen = spells.includes(spellId) ? spellId : spells[0];
   return (
     <div className="panel explore-tools">
       {caster && (
@@ -1557,23 +1742,39 @@ function ExploreMagic({
               ))}
             </select>
           </label>
-          {spells.map((id) => (
-            <button
-              key={id}
-              onClick={() =>
-                act({
-                  type: 'CAST_EXPLORE',
+          <select value={chosen ?? ''} onChange={(e) => setSpellId(e.target.value)}>
+            {spells.map((id) => (
+              <option key={id} value={id}>
+                {SPELLS[id].name} ({SPELLS[id].manaCost})
+              </option>
+            ))}
+          </select>
+          <button
+            disabled={!spells.length}
+            onClick={() => {
+              if (!chosen) return;
+              if (spellNeedsAlly(chosen)) {
+                setAllyPick({
+                  source: 'explore-cast',
                   casterId: caster.id,
-                  spellId: id,
-                  targetId,
-                  slotA: 0,
-                  slotB: 3,
-                })
+                  spellId: chosen,
+                  prompt: `Choose who receives ${SPELLS[chosen].name}`,
+                  heal: spellIsHeal(chosen),
+                });
+                return;
               }
-            >
-              {SPELLS[id].name}
-            </button>
-          ))}
+              act({
+                type: 'CAST_EXPLORE',
+                casterId: caster.id,
+                spellId: chosen,
+                targetId: caster.id,
+                slotA: 0,
+                slotB: 3,
+              });
+            }}
+          >
+            Cast
+          </button>
           {caster?.knownSpellIds.includes('mag_identify') &&
             users.flatMap((user) =>
               user.inventory
@@ -1591,7 +1792,7 @@ function ExploreMagic({
                       })
                     }
                   >
-                    Identify {itemDisplayName(item.templateId, false)} ({user.name})
+                    Identify {itemLabel({ ...item, isIdentified: false })} ({user.name})
                   </button>
                 )),
             )}
@@ -1600,20 +1801,21 @@ function ExploreMagic({
       <div className="row" style={{ marginTop: caster ? '0.45rem' : 0 }}>
         {users.flatMap((user) =>
           user.inventory
-            .filter((i) => itemTemplate(i.templateId).usableInExploration && i.templateId !== 'camp_kit')
+            .filter((i) => resolveItem(i).usableInExploration && i.templateId !== 'camp_kit')
             .map((i) => (
               <button
                 key={i.instanceId}
                 onClick={() =>
-                  act({
-                    type: 'USE_ITEM',
+                  setAllyPick({
+                    source: 'explore-item',
                     characterId: user.id,
                     instanceId: i.instanceId,
-                    targetId: targetId ?? user.id,
+                    prompt: `Choose who receives ${itemLabel(i)}`,
+                    heal: !!resolveItem(i).healAmount,
                   })
                 }
               >
-                {user.name}: {itemTemplate(i.templateId).name}
+                {user.name}: {itemLabel(i)}
               </button>
             )),
         )}
@@ -1726,7 +1928,12 @@ function EndScreen({ state, act }: { state: GameState; act: (a: GameAction) => v
 
 function rarityClass(item: ItemInstance): string {
   if (!item.isIdentified) return 'rarity-unknown';
-  return `rarity-${itemTemplate(item.templateId).rarity}`;
+  return `rarity-${resolveItem(item).rarity}`;
+}
+
+function learnerOf(character: Character): string {
+  if (character.race === 'elf') return character.disciplines[0] ?? 'aether';
+  return character.baseClass ?? 'fighter';
 }
 
 function IdentifyList({
@@ -1740,7 +1947,7 @@ function IdentifyList({
 }) {
   const rows = partyMembers(state.party).flatMap((member) =>
     member.inventory
-      .filter((item) => !item.isIdentified || (method === 'temple' && itemTemplate(item.templateId).cursed))
+      .filter((item) => !item.isIdentified || (method === 'temple' && resolveItem(item).cursed))
       .map((item) => ({ member, item })),
   );
   if (rows.length === 0) return <p className="muted">No unknown or cursed pieces need attention.</p>;
@@ -1750,7 +1957,7 @@ function IdentifyList({
       {rows.map(({ member, item }) => (
         <div className="menu-item" key={item.instanceId}>
           <span className={rarityClass(item)}>
-            {member.name}: {itemDisplayName(item.templateId, item.isIdentified)}
+            {member.name}: {itemLabel(item)}
           </span>
           <span className="row">
             {!item.isIdentified && (
@@ -1759,10 +1966,10 @@ function IdentifyList({
                   act({ type: 'IDENTIFY_ITEM', characterId: member.id, instanceId: item.instanceId, method })
                 }
               >
-                Identify ({IDENTIFY_COST[itemTemplate(item.templateId).rarity] + (method === 'temple' ? 4 : 0)} gp)
+                Identify ({IDENTIFY_COST[resolveItem(item).rarity] + (method === 'temple' ? 4 : 0)} gp)
               </button>
             )}
-            {method === 'temple' && item.isIdentified && itemTemplate(item.templateId).cursed && (
+            {method === 'temple' && item.isIdentified && resolveItem(item).cursed && (
               <button onClick={() => act({ type: 'TEMPLE_UNCURSE', characterId: member.id, instanceId: item.instanceId })}>
                 Break Curse (40 gp)
               </button>
@@ -1868,9 +2075,9 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
               onClick={() => setSelectedItem(item.instanceId)}
               style={{ animationDelay: `${i * 40}ms` }}
             >
-              <strong>{itemDisplayName(item.templateId, item.isIdentified)}</strong>
+              <strong>{itemLabel(item)}</strong>
               <span>
-                {item.isIdentified ? RARITY_LABEL[itemTemplate(item.templateId).rarity] : 'Unidentified'}
+                {item.isIdentified ? RARITY_LABEL[resolveItem(item).rarity] : 'Unidentified'}
               </span>
             </button>
           ))}
@@ -1889,7 +2096,7 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
             {loot.items.map((item) => (
               <div className="menu-item" key={item.instanceId}>
                 <button className={rarityClass(item)} onClick={() => setSelectedItem(item.instanceId)}>
-                  {itemDisplayName(item.templateId, item.isIdentified)}
+                  {itemLabel(item)}
                 </button>
                 <select
                   value={loot.assignments[item.instanceId] ?? ''}
@@ -1926,8 +2133,8 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
         </label>
         {current && (
           <div className={`loot-card ${rarityClass(current)}`}>
-            <strong>{itemDisplayName(current.templateId, current.isIdentified)}</strong>
-            <span>{current.isIdentified ? RARITY_LABEL[itemTemplate(current.templateId).rarity] : 'Unknown until identified'}</span>
+            <strong>{itemLabel(current)}</strong>
+            <span>{current.isIdentified ? RARITY_LABEL[resolveItem(current).rarity] : 'Unknown until identified'}</span>
           </div>
         )}
         {comparison && (
@@ -1974,7 +2181,7 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
             >
               Assign to {comparer?.name}
             </button>
-            {isGear(current.templateId) && (
+            {itemIsGear(current) && (
               <button className="primary" onClick={() => act({ type: 'LOOT_EQUIP', instanceId: current.instanceId })}>
                 Equip Now
               </button>

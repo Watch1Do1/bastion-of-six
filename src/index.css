@@ -86,9 +86,9 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
   overflow: hidden;
   gap: 0.28rem;
 }
-.play-lock .view-wrap { flex: 1 1 160px; min-height: 132px; overflow: hidden; }
-.play-lock .view-wrap canvas { width: 100%; height: 100%; object-fit: contain; background: #120f0c; }
-.play-lock .view-wrap.combat-view { flex: 0 0 34%; min-height: 200px; }
+.play-lock .view-wrap { flex: 1 1 160px; min-height: 160px; overflow: hidden; }
+.play-lock .view-wrap canvas { width: 100%; height: 100%; object-fit: fill; background: #120f0c; display: block; }
+.play-lock .view-wrap.combat-view { flex: 0 0 40%; min-height: 200px; }
 .play-lock .dungeon-side { min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding: 0.5rem; }
 .play-lock .dungeon-side h3 { margin: 0.1rem 0; }
 .play-lock .dungeon-side .automap { flex: 0 0 auto; }
@@ -208,6 +208,33 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
 }
 .slot-card.active { border-color: var(--gold); }
 .slot-card.dead { opacity: 0.5; }
+.party-strip.targeting .slot-card { opacity: 0.45; }
+.slot-card.valid-target {
+  opacity: 1;
+  border-color: #7dcea0;
+  box-shadow: 0 0 0 1px #7dcea0, 0 0 12px rgba(125, 206, 160, 0.35);
+  cursor: pointer;
+}
+.slot-card.suggested-target {
+  border-color: #ffe08a;
+  box-shadow: 0 0 0 2px #ffe08a, 0 0 14px rgba(255, 224, 138, 0.4);
+}
+.target-prompt {
+  display: flex; gap: 0.6rem; align-items: center; flex-wrap: wrap;
+  padding: 0.45rem 0.7rem; border-color: var(--gold); margin: 0.2rem 0;
+}
+.target-prompt.inline { margin: 0.25rem 0; }
+.turn-timer { display: flex; align-items: center; gap: 0.45rem; margin: 0.2rem 0 0.35rem; }
+.turn-timer span { min-width: 4.5rem; color: var(--gold-2); font-variant-numeric: tabular-nums; }
+.turn-timer.urgent span { color: #ffb0a0; }
+.turn-timer-bar { flex: 1; height: 8px; background: #2a2018; border: 1px solid #3d3428; }
+.turn-timer-bar > span { display: block; height: 100%; background: var(--gold); }
+.enemy-picks button.selected-foe { box-shadow: 0 0 0 1px var(--gold); }
+@media (max-height: 680px) {
+  .play-lock .view-wrap.combat-view { min-height: 168px; flex-basis: 36%; }
+  .play-lock .slot-card { min-height: 44px; }
+  .play-lock .combat-actions button { padding: 0.18rem 0.36rem; }
+}
 .slot-card .who { font-size: 0.85rem; color: var(--gold-2); }
 .bar { height: 7px; background: #2a2018; margin-top: 3px; }
 .bar > span { display: block; height: 100%; }
@@ -215,12 +242,12 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
 .bar.mp > span { background: var(--mp); }
 
 .view-wrap { position: relative; background: #000; border: 1px solid #3a3228; }
-.view-wrap canvas { width: 100%; height: auto; display: block; }
-.view-wrap.combat-view canvas { height: 220px; object-fit: contain; object-position: center center; }
+.view-wrap canvas { width: 100%; height: 100%; display: block; }
+.view-wrap.combat-view canvas { height: 100%; object-fit: fill; object-position: center center; }
 .play-lock .view-wrap.combat-view canvas {
   width: 100%;
   height: 100%;
-  object-fit: contain;
+  object-fit: fill;
   object-position: center center;
 }
 .automap canvas { width: 100%; height: auto; image-rendering: pixelated; border: 1px solid #3a3228; }
@@ -277,11 +304,15 @@ input, select {
 .character-sheet h3 { margin: 0.45rem 0 0.2rem; }
 .character-sheet .menu-item { padding: 0.22rem 0; }
 .sheet-head img { width: 72px; height: 72px; object-fit: cover; border: 1px solid #6a5838; }
+.spell-book .overlay-card, .spell-book { max-height: 92vh; }
+.spell-book-list { max-height: 36vh; overflow: auto; margin-top: 0.4rem; }
+.spell-book-list h3 { margin: 0.55rem 0 0.15rem; }
+.combat-spell-pick select { max-width: 180px; }
 .spell-table { width: 100%; border-collapse: collapse; margin-top: 0.6rem; font-size: 0.82rem; }
 .spell-table th, .spell-table td { border-bottom: 1px solid #2a241c; text-align: left; padding: 0.28rem; vertical-align: top; }
 .slot-assign { display: grid; grid-template-columns: 1fr 1fr; gap: 0.6rem; margin-top: 0.5rem; }
 .play-lock .side-combat-log { flex: 1 1 auto; max-height: none; height: auto; min-height: 0; }
-.play-lock .combat-panel { max-height: 46%; overflow: auto; }
+.play-lock .combat-panel { flex: 1 1 auto; max-height: none; min-height: 0; overflow: auto; }
 .combat-commit { margin: 0.25rem 0; }
 .play-lock .quick-slots { max-height: 72px; overflow: auto; }
 .topbar .row { flex-wrap: wrap; justify-content: flex-end; }

@@ -1,4 +1,6 @@
 import { CHESTS, SECRET_DOORS, TRAPS, tileAt } from '../data/dungeon';
+import { monsterTemplate } from '../data/monsters';
+import type { MonsterCategory } from '../rules/types';
 import { isSecretClosed, isWalkable, viewDepth } from '../rules/explore';
 import type { DungeonRun, Facing, GameState } from '../rules/types';
 import { FACING_DELTA } from '../rules/types';
@@ -85,15 +87,54 @@ function drawWall(
 
 export type ViewFeedback = { kind: 'move' | 'turn' | 'bump'; startedAt: number } | null;
 
+export interface EnemyHit {
+  id: string;
+  x: number;
+  y: number;
+  r: number;
+}
+
+export function fitCanvasToWrap(canvas: HTMLCanvasElement): void {
+  const wrap = canvas.parentElement;
+  if (!wrap) return;
+  const w = Math.max(280, Math.floor(wrap.clientWidth));
+  const h = Math.max(140, Math.floor(wrap.clientHeight));
+  if (canvas.width !== w || canvas.height !== h) {
+    canvas.width = w;
+    canvas.height = h;
+  }
+}
+
+export function combatEnemyLayout(count: number, w: number, h: number): { x: number; y: number; r: number }[] {
+  const n = Math.max(1, count);
+  const spread = n <= 1 ? 0 : Math.min(0.28, 0.62 / (n - 1));
+  const start = 0.5 - ((n - 1) * spread) / 2;
+  const y = h * 0.56;
+  const r = Math.max(34, Math.min(w, h) * 0.16);
+  return Array.from({ length: count }, (_, i) => ({
+    x: w * (start + i * spread),
+    y,
+    r,
+  }));
+}
+
+export function enemyHitsForState(state: GameState, w: number, h: number): EnemyHit[] {
+  const enemies = state.combat?.enemies.filter((e) => e.hp > 0) ?? [];
+  const slots = combatEnemyLayout(enemies.length, w, h);
+  return enemies.map((enemy, i) => ({ id: enemy.id, ...slots[i] }));
+}
+
 export function drawDungeonView(
   canvas: HTMLCanvasElement,
   state: GameState,
   timeMs: number,
   feedback: ViewFeedback = null,
+  selectedEnemyId: string | null = null,
 ): void {
   const ctx = canvas.getContext('2d');
   const run = state.dungeon;
   if (!ctx || !run) return;
+  fitCanvasToWrap(canvas);
   const w = canvas.width;
   const h = canvas.height;
   const age = feedback ? timeMs - feedback.startedAt : 9999;
@@ -269,7 +310,7 @@ export function drawDungeonView(
   }
 
   if (state.combat) {
-    drawEnemies(ctx, state, w, h, timeMs);
+    drawEnemies(ctx, state, w, h, timeMs, selectedEnemyId);
     if (state.combat.banner) {
       ctx.fillStyle = 'rgba(12, 10, 8, 0.82)';
       ctx.fillRect(w * 0.12, 10, w * 0.76, 28);
@@ -435,23 +476,90 @@ function drawExitDoor(
   ctx.fillText('EXIT TO HEARTHWATCH', cx, y - 6);
 }
 
+function categoryColors(category: MonsterCategory): { head: string; body: string } {
+  if (category === 'undead' || category === 'boss') return { head: '#ddd6c4', body: '#8d9284' };
+  if (category === 'beast') return { head: '#c4a46a', body: '#8a6230' };
+  if (category === 'magical') return { head: '#9ad7ff', body: '#3d6f9c' };
+  if (category === 'constructed') return { head: '#b7b1a4', body: '#6a6458' };
+  return { head: '#d08a62', body: '#7a3c28' };
+}
+
+function drawMonsterShape(ctx: CanvasRenderingContext2D, category: MonsterCategory, templateId: string) {
+  const colors = categoryColors(category);
+  const kind = monsterTemplate(templateId).category;
+  ctx.fillStyle = colors.head;
+  if (kind === 'beast') {
+    ctx.beginPath();
+    ctx.ellipse(0, -10, 22, 12, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = colors.body;
+    ctx.beginPath();
+    ctx.moveTo(-16, -18);
+    ctx.lineTo(-8, -34);
+    ctx.lineTo(0, -18);
+    ctx.fill();
+    ctx.fillRect(-18, -8, 36, 16);
+  } else if (kind === 'magical') {
+    ctx.beginPath();
+    ctx.arc(0, -18, 16, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(180, 220, 255, 0.45)';
+    ctx.beginPath();
+    ctx.arc(0, -18, 24, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (kind === 'constructed') {
+    ctx.fillStyle = colors.body;
+    ctx.fillRect(-20, -36, 40, 48);
+    ctx.fillStyle = colors.head;
+    ctx.fillRect(-12, -48, 24, 14);
+  } else if (kind === 'undead' || kind === 'boss') {
+    ctx.beginPath();
+    ctx.ellipse(0, -28, 14, 16, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = colors.body;
+    ctx.fillRect(-12, -12, 24, 40);
+    ctx.fillRect(-20, -8, 8, 22);
+    ctx.fillRect(12, -8, 8, 22);
+  } else {
+    ctx.beginPath();
+    ctx.ellipse(0, -28, 16, 18, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = colors.body;
+    ctx.fillRect(-18, -12, 36, 42);
+  }
+  ctx.fillStyle = '#1a1010';
+  ctx.fillRect(-8, kind === 'beast' ? -16 : -32, 5, 5);
+  ctx.fillRect(4, kind === 'beast' ? -16 : -32, 5, 5);
+}
+
 function drawEnemies(
   ctx: CanvasRenderingContext2D,
   state: GameState,
   w: number,
   h: number,
   timeMs: number,
+  selectedEnemyId: string | null,
 ) {
   const enemies = state.combat?.enemies.filter((e) => e.hp > 0) ?? [];
+  const slots = combatEnemyLayout(enemies.length, w, h);
   enemies.forEach((enemy, i) => {
     const impact = [...(state.combat?.impacts ?? [])].reverse().find((hit) => hit.targetId === enemy.id);
     const fresh = !!(impact && state.combat && impact.seq === state.combat.impactSeq);
     const shake = fresh ? Math.sin(timeMs / 28) * 7 : 0;
-    const x = w * (0.32 + i * 0.18) + shake;
-    const y = h * 0.54 + Math.sin(timeMs / 300 + i) * 4;
-    const scale = enemy.templateId === 'boss_warden' ? 1.4 : 1.1;
+    const slot = slots[i];
+    const x = slot.x + shake;
+    const y = slot.y + Math.sin(timeMs / 300 + i) * 3;
+    const scale = (enemy.templateId === 'boss_warden' ? 1.55 : 1.35) * Math.max(0.72, Math.min(1.15, h / 240));
+    const selected = selectedEnemyId === enemy.id;
     ctx.save();
     ctx.translate(x, y);
+    if (selected) {
+      ctx.strokeStyle = '#ffe08a';
+      ctx.lineWidth = 3;
+      ctx.beginPath();
+      ctx.ellipse(0, -6, 34 * scale, 46 * scale, 0, 0, Math.PI * 2);
+      ctx.stroke();
+    }
     ctx.scale(scale, scale);
     if (fresh) {
       ctx.fillStyle = 'rgba(255, 210, 120, 0.28)';
@@ -459,32 +567,27 @@ function drawEnemies(
       ctx.ellipse(0, -8, 28, 40, 0, 0, Math.PI * 2);
       ctx.fill();
     }
-    ctx.fillStyle = enemy.undead ? '#ddd6c4' : '#b45a38';
-    ctx.beginPath();
-    ctx.ellipse(0, -28, 16, 18, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = enemy.undead ? '#b0b6a4' : '#7a3c28';
-    ctx.fillRect(-18, -12, 36, 42);
-    ctx.fillStyle = '#1a1010';
-    ctx.fillRect(-8, -32, 5, 5);
-    ctx.fillRect(4, -32, 5, 5);
+    drawMonsterShape(ctx, enemy.category ?? (enemy.undead ? 'undead' : 'humanoid'), enemy.templateId);
     ctx.restore();
-    ctx.fillStyle = '#f4ead4';
-    ctx.font = '13px Cinzel, serif';
+    ctx.fillStyle = selected ? '#ffe08a' : '#f4ead4';
+    ctx.font = `${Math.max(11, Math.round(h * 0.048))}px Cinzel, serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(`${enemy.name}  ${enemy.hp}/${enemy.maxHp}`, x, y + 52);
+    const labelY = Math.min(h - 22, y + 28 * scale + 14);
+    ctx.fillText(enemy.name, x, labelY);
+    ctx.fillText(`${enemy.hp}/${enemy.maxHp}`, x, labelY + 13);
     const pct = enemy.hp / enemy.maxHp;
+    const barY = Math.min(h - 8, labelY + 18);
     ctx.fillStyle = '#2a1810';
-    ctx.fillRect(x - 36, y + 58, 72, 9);
-    ctx.fillStyle = '#c4453c';
-    ctx.fillRect(x - 36, y + 58, 72 * pct, 9);
+    ctx.fillRect(x - 36, barY, 72, 8);
+    ctx.fillStyle = selected ? '#e6c56a' : '#c4453c';
+    ctx.fillRect(x - 36, barY, 72 * pct, 8);
     if (fresh && impact) {
       ctx.fillStyle = impact.text.startsWith('MISS') ? '#f0f0f0' : impact.text.startsWith('CRIT') ? '#ffe08a' : '#ffd0c4';
-      ctx.font = 'bold 28px Cinzel, serif';
+      ctx.font = 'bold 22px Cinzel, serif';
       ctx.strokeStyle = '#1a1010';
       ctx.lineWidth = 4;
-      ctx.strokeText(impact.text, x, y - 70);
-      ctx.fillText(impact.text, x, y - 70);
+      ctx.strokeText(impact.text, x, Math.max(22, y - 36 * scale));
+      ctx.fillText(impact.text, x, Math.max(22, y - 36 * scale));
     }
   });
 }
@@ -517,6 +620,11 @@ export function drawAutomap(canvas: HTMLCanvasElement, run: DungeonRun): void {
       if (secret && run.detectUntilStep >= run.steps && !run.openedSecrets.includes(secret.id)) {
         ctx.strokeStyle = '#f0d080';
         ctx.strokeRect(vx * cell + 2, vy * cell + 2, cell - 5, cell - 5);
+      }
+      const trap = TRAPS.find((t) => t.floor === run.floorIndex && t.x === x && t.y === y);
+      if (trap && run.trapSenseUntilStep >= run.steps && !run.disarmedTraps.includes(trap.id) && !run.triggeredTraps.includes(trap.id)) {
+        ctx.fillStyle = '#e07070';
+        ctx.fillRect(vx * cell + cell * 0.35, vy * cell + cell * 0.35, cell * 0.3, cell * 0.3);
       }
       const cache = CHESTS.find((c) => c.floor === run.floorIndex && c.x === x && c.y === y);
       if (

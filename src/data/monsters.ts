@@ -1,3 +1,5 @@
+import type { MonsterCategory, MonsterSpecial } from '../rules/types';
+
 export interface MonsterTemplate {
   templateId: string;
   name: string;
@@ -10,6 +12,10 @@ export interface MonsterTemplate {
   xp: number;
   gold: number;
   undead: boolean;
+  category: MonsterCategory;
+  special: MonsterSpecial;
+  specialNote: string;
+  lootNote: string;
   tier: 1 | 2 | 3 | 4;
 }
 
@@ -23,9 +29,31 @@ export const MONSTERS: Record<string, MonsterTemplate> = {
     damageMin: 1,
     damageMax: 3,
     agility: 12,
-    xp: 8,
+    xp: 10,
     gold: 3,
     undead: false,
+    category: 'beast',
+    special: 'pack',
+    specialNote: 'Pack hunters. A second rat in the fight adds a little bite.',
+    lootNote: 'Mostly a purse. Gear is rare.',
+    tier: 1,
+  },
+  wolf: {
+    templateId: 'wolf',
+    name: 'Ossuary Wolf',
+    hp: 14,
+    defense: 12,
+    accuracy: 3,
+    damageMin: 2,
+    damageMax: 5,
+    agility: 13,
+    xp: 16,
+    gold: 4,
+    undead: false,
+    category: 'beast',
+    special: 'pack',
+    specialNote: 'Fast pack hunter. Extra wolves make the bite worse.',
+    lootNote: 'Hides and a few coins.',
     tier: 1,
   },
   goblin: {
@@ -37,9 +65,31 @@ export const MONSTERS: Record<string, MonsterTemplate> = {
     damageMin: 2,
     damageMax: 5,
     agility: 11,
-    xp: 12,
+    xp: 14,
     gold: 6,
     undead: false,
+    category: 'humanoid',
+    special: 'none',
+    specialNote: 'A plain skirmisher with a short blade.',
+    lootNote: 'Often carries a few coins.',
+    tier: 1,
+  },
+  bandit: {
+    templateId: 'bandit',
+    name: 'Road Bandit',
+    hp: 16,
+    defense: 13,
+    accuracy: 3,
+    damageMin: 2,
+    damageMax: 6,
+    agility: 10,
+    xp: 18,
+    gold: 9,
+    undead: false,
+    category: 'humanoid',
+    special: 'none',
+    specialNote: 'A tougher humanoid who fights for the purse.',
+    lootNote: 'Better coin than goblins. Gear still uncommon.',
     tier: 1,
   },
   skeleton: {
@@ -51,9 +101,13 @@ export const MONSTERS: Record<string, MonsterTemplate> = {
     damageMin: 2,
     damageMax: 6,
     agility: 9,
-    xp: 16,
+    xp: 18,
     gold: 5,
     undead: true,
+    category: 'undead',
+    special: 'none',
+    specialNote: 'Undead. Ignores poison and sleep. Holy harm bites harder.',
+    lootNote: 'Bone dust and a little coin.',
     tier: 1,
   },
   orc: {
@@ -65,9 +119,13 @@ export const MONSTERS: Record<string, MonsterTemplate> = {
     damageMin: 3,
     damageMax: 7,
     agility: 10,
-    xp: 24,
+    xp: 26,
     gold: 10,
     undead: false,
+    category: 'humanoid',
+    special: 'none',
+    specialNote: 'A heavy humanoid with a hard swing.',
+    lootNote: 'Deeper purses. Occasional gear.',
     tier: 2,
   },
   cultist: {
@@ -79,9 +137,13 @@ export const MONSTERS: Record<string, MonsterTemplate> = {
     damageMin: 3,
     damageMax: 6,
     agility: 11,
-    xp: 22,
+    xp: 24,
     gold: 12,
     undead: false,
+    category: 'humanoid',
+    special: 'bolt',
+    specialNote: 'Sometimes hurls a bone-bolt instead of striking.',
+    lootNote: 'Ritual scraps and coin.',
     tier: 2,
   },
   ghoul: {
@@ -93,10 +155,86 @@ export const MONSTERS: Record<string, MonsterTemplate> = {
     damageMin: 3,
     damageMax: 8,
     agility: 12,
-    xp: 28,
+    xp: 30,
     gold: 8,
     undead: true,
+    category: 'undead',
+    special: 'chill',
+    specialNote: 'Undead. A hit can chill and slow a companion. Holy harm bites harder.',
+    lootNote: 'Grave goods, rarely.',
     tier: 2,
+  },
+  spider: {
+    templateId: 'spider',
+    name: 'Vault Spider',
+    hp: 15,
+    defense: 13,
+    accuracy: 4,
+    damageMin: 2,
+    damageMax: 5,
+    agility: 14,
+    xp: 22,
+    gold: 4,
+    undead: false,
+    category: 'beast',
+    special: 'poison',
+    specialNote: 'A hit can poison. Fast, and hard to pin.',
+    lootNote: 'Little coin. Venom is the real threat.',
+    tier: 2,
+  },
+  plated: {
+    templateId: 'plated',
+    name: 'Plated Skeleton',
+    hp: 26,
+    defense: 16,
+    accuracy: 4,
+    damageMin: 3,
+    damageMax: 8,
+    agility: 8,
+    xp: 34,
+    gold: 8,
+    undead: true,
+    category: 'undead',
+    special: 'none',
+    specialNote: 'Armored undead. High Defense. Ignores poison and sleep. Weak to holy harm.',
+    lootNote: 'Old mail sometimes survives the fall.',
+    tier: 3,
+  },
+  wisp: {
+    templateId: 'wisp',
+    name: 'Cinder Wisp',
+    hp: 18,
+    defense: 14,
+    accuracy: 5,
+    damageMin: 3,
+    damageMax: 7,
+    agility: 15,
+    xp: 32,
+    gold: 6,
+    undead: false,
+    category: 'magical',
+    special: 'shock',
+    specialNote: 'A magical spark. Hits can add a shock of extra harm.',
+    lootNote: 'Sometimes leaves a charged trinket.',
+    tier: 3,
+  },
+  reliquary: {
+    templateId: 'reliquary',
+    name: 'Ossuary Reliquary',
+    hp: 30,
+    defense: 16,
+    accuracy: 3,
+    damageMin: 3,
+    damageMax: 7,
+    agility: 6,
+    xp: 36,
+    gold: 10,
+    undead: false,
+    category: 'constructed',
+    special: 'none',
+    specialNote: 'A slow construct with thick Defense.',
+    lootNote: 'Worked stone and fittings.',
+    tier: 3,
   },
   wight: {
     templateId: 'wight',
@@ -107,9 +245,13 @@ export const MONSTERS: Record<string, MonsterTemplate> = {
     damageMin: 4,
     damageMax: 9,
     agility: 11,
-    xp: 36,
+    xp: 40,
     gold: 14,
     undead: true,
+    category: 'undead',
+    special: 'drain',
+    specialNote: 'Undead. A hit drinks a little life back. Weak to holy harm.',
+    lootNote: 'Barrow coin and rare grave-gear.',
     tier: 3,
   },
   knight: {
@@ -121,9 +263,13 @@ export const MONSTERS: Record<string, MonsterTemplate> = {
     damageMin: 4,
     damageMax: 10,
     agility: 10,
-    xp: 40,
+    xp: 44,
     gold: 18,
     undead: true,
+    category: 'undead',
+    special: 'none',
+    specialNote: 'A heavy undead blade. Ignores poison and sleep. Weak to holy harm.',
+    lootNote: 'The best ordinary chance at arms.',
     tier: 3,
   },
   boss_warden: {
@@ -135,9 +281,13 @@ export const MONSTERS: Record<string, MonsterTemplate> = {
     damageMin: 5,
     damageMax: 11,
     agility: 12,
-    xp: 220,
+    xp: 240,
     gold: 120,
     undead: true,
+    category: 'boss',
+    special: 'drain',
+    specialNote: 'Boss undead. Drains on a hit and calls the dead. Weak to holy harm.',
+    lootNote: 'The Warden’s coffer can hold a relic.',
     tier: 4,
   },
 };
@@ -145,32 +295,76 @@ export const MONSTERS: Record<string, MonsterTemplate> = {
 export const FLOOR_WANDER: Record<number, string[][]> = {
   0: [
     ['rat', 'rat'],
-    ['goblin', 'goblin'],
+    ['goblin'],
     ['skeleton'],
-    ['goblin', 'rat', 'rat'],
+    ['wolf'],
+    ['bandit'],
+    ['goblin', 'rat'],
+    ['wolf', 'rat'],
   ],
   1: [
-    ['orc', 'goblin'],
+    ['orc'],
     ['cultist', 'cultist'],
     ['ghoul'],
+    ['spider'],
+    ['bandit', 'wolf'],
     ['orc', 'skeleton'],
+    ['spider', 'spider'],
+  ],
+  2: [
+    ['wight'],
+    ['plated'],
+    ['spider', 'spider'],
+    ['wisp'],
+    ['cultist', 'ghoul'],
+    ['reliquary'],
+    ['knight'],
+    ['wight', 'ghoul'],
+  ],
+};
+
+export const AMBUSH_TABLES: Record<number, string[][]> = {
+  0: [
+    ['goblin', 'rat'],
+    ['wolf', 'wolf'],
+    ['bandit'],
+  ],
+  1: [
+    ['ghoul', 'skeleton'],
+    ['orc', 'cultist'],
+    ['spider', 'spider'],
   ],
   2: [
     ['wight', 'ghoul'],
     ['knight'],
-    ['cultist', 'wight'],
-    ['knight', 'skeleton'],
+    ['wisp', 'plated'],
   ],
 };
-
-export const AMBUSH_TABLES: string[][] = [
-  ['goblin', 'goblin', 'rat'],
-  ['ghoul', 'skeleton'],
-  ['orc', 'cultist'],
-];
 
 export function monsterTemplate(id: string): MonsterTemplate {
   const found = MONSTERS[id];
   if (!found) throw new Error(`Unknown monster ${id}`);
   return found;
+}
+
+export function playableMonsters(): MonsterTemplate[] {
+  return Object.values(MONSTERS);
+}
+
+/** Trim and soften encounters for smaller companies. */
+export function scaleEncounter(templateIds: string[], partySize: number): string[] {
+  const size = Math.max(1, partySize);
+  let next = [...templateIds];
+  if (size <= 2 && next.length > 2) next = next.slice(0, 2);
+  if (size <= 2 && next.length === 2 && next.every((id) => monsterTemplate(id).tier >= 3)) {
+    next = next.slice(0, 1);
+  }
+  if (size === 3 && next.length > 3) next = next.slice(0, 3);
+  return next;
+}
+
+export function partyHpScale(partySize: number): number {
+  if (partySize <= 2) return 0.88;
+  if (partySize === 3) return 0.94;
+  return 1;
 }

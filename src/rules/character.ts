@@ -1,5 +1,6 @@
 import { classDef, disciplineDef } from '../data/progression';
 import { itemTemplate } from '../data/items';
+import { resolveItem } from './gear';
 import { SPELLS } from '../data/spells';
 import { maxHpFor, maxMpFor, isCaster, castStatValue } from './resources';
 import type { Attributes, Character, DisciplineId, HumanClassId, ItemInstance, RaceId } from './types';
@@ -41,8 +42,9 @@ export function refreshDerived(character: Character): Character {
     character.race === 'elf' && character.disciplines[0]
       ? disciplineDef(character.disciplines[0])
       : classDef(character.baseClass ?? 'fighter');
-  const maxHp = maxHpFor(character.level, character.attributes.con, hpInfo.hpPerLevel, hpInfo.baseHp);
-  const maxMp = isCaster(character) ? maxMpFor(character.level, castStatValue(character)) : 0;
+  const gearBonus = equippedBonuses(character);
+  const maxHp = maxHpFor(character.level, character.attributes.con, hpInfo.hpPerLevel, hpInfo.baseHp) + gearBonus.hp;
+  const maxMp = (isCaster(character) ? maxMpFor(character.level, castStatValue(character)) : 0) + gearBonus.mp;
   const hpRatio = character.maxHp > 0 ? character.hp / character.maxHp : 1;
   const mpRatio = character.maxMp > 0 ? character.mp / character.maxMp : 1;
   return {
@@ -128,5 +130,19 @@ export function findItem(character: Character, instanceId: string | undefined): 
 
 export function equippedTemplate(character: Character, slot: 'mainHand' | 'offHand' | 'armor') {
   const inst = findItem(character, character.equipment[slot]);
-  return inst ? itemTemplate(inst.templateId) : null;
+  return inst ? resolveItem(inst) : null;
+}
+
+export function equippedBonuses(character: Character): { hp: number; mp: number; poisonResist: number } {
+  let hp = 0;
+  let mp = 0;
+  let poisonResist = 0;
+  for (const slot of ['mainHand', 'offHand', 'armor'] as const) {
+    const worn = equippedTemplate(character, slot);
+    if (!worn) continue;
+    hp += worn.hpBonus;
+    mp += worn.mpBonus;
+    poisonResist += worn.poisonResist;
+  }
+  return { hp, mp, poisonResist };
 }

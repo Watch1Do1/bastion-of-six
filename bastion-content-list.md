@@ -1,0 +1,171 @@
+# Bastion of Six — Spells, Monsters, and Gear
+
+Readable reference for the Sunken Ossuary layer. Promotion spells and second-discipline access are listed as hooks only.
+
+Playable spells: 47. Monster types: 15.
+
+## Spells
+
+### Mage
+
+| Spell | Level | Mana | Use | Role | Tags | Target | Effect |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Detect Secret Doors | 1 | 3 | utility | Detection | detect | dungeon | Reveal hidden doors on the automap for a short time. |
+| Firebolt | 1 | 4 | combat | Damage | damage | singleEnemy | A lance of flame against one foe. |
+| Identify | 1 | 3 | utility | Lore | identify | self | Read the true name and temper of one carried item. |
+| Light | 1 | 2 | utility | Light | light | dungeon | Push back the dark for a stretch of corridors. |
+| Frostbind | 2 | 5 | combat | Control | damage, control | singleEnemy | Ice shards that slow a foe. |
+| Sense the Snare | 2 | 3 | utility | Detection | detect | dungeon | Mark armed traps on the automap and steady the next disarm. |
+| Drowse | 3 | 5 | combat | Control | control | singleEnemy | Lull one living foe to sleep until struck. |
+| Ember Sweep | 3 | 7 | combat | Damage | damage | enemyGroup | A low sheet of fire across the enemy rank. |
+| Continual Light | 4 | 5 | utility | Light | light | dungeon | A steadier lantern that holds the dark back for a long march. |
+| Stonebind | 5 | 6 | combat | Control | control | singleEnemy | Lock a foe in place so they lose their next actions. |
+
+### Cleric
+
+| Spell | Level | Mana | Use | Role | Tags | Target | Effect |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Cure Poison | 1 | 3 | both | Cure | cure | singleAlly | Draw venom from a companion. |
+| Minor Heal | 1 | 2 | both | Healing | heal | singleAlly | A small restoration of flesh. |
+| Bless | 2 | 4 | combat | Protection | buff | party | Steady the party’s aim for a few rounds. |
+| Heal | 2 | 6 | both | Healing | heal | singleAlly | A stronger mending prayer. |
+| Smite | 3 | 5 | combat | Holy | damage, holy | singleEnemy | Sacred force, harsher against the undead. |
+| Ward Against Venom | 3 | 4 | both | Protection | resist, buff | party | A quiet blessing that turns aside poison for a while. |
+| Mend the Company | 4 | 8 | both | Healing | heal | party | A shared prayer that closes lesser wounds across the company. |
+| Rebuke the Restless | 4 | 6 | combat | Holy | damage, holy, control | enemyGroup | Holy pressure that scorches undead and unsettles the living. |
+| Read the Unseen | 5 | 3 | utility | Detection | detect | dungeon | Sense hidden caches and name which carried pieces are touched by magic. |
+| Sanctuary | 5 | 6 | combat | Protection | ward, buff | party | Raise the company’s Defense for a few rounds. |
+
+### Aether
+
+| Spell | Level | Mana | Use | Role | Tags | Target | Effect |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Aether Lantern | 1 | 4 | utility | Light | light, detect | dungeon | Light the way and sense hidden seams in the stone. |
+| Arcane Ward | 1 | 5 | combat | Ward | ward | singleAlly | A kinetic shell that raises Defense. |
+| Force Bolt | 1 | 4 | combat | Damage | damage | singleEnemy | A kinetic bolt that ignores armor’s comfort. |
+| Blink Swap | 2 | 3 | both | Spatial | swap | party | Trade two party slots in a blink of space. |
+| Rift Pulse | 3 | 7 | combat | Damage | damage | enemyGroup | A pressure wave that strikes every foe in the rank. |
+| True Sight | 3 | 5 | utility | Detection | detect | dungeon | See hidden doors, armed traps, and nearby caches at once. |
+| Phase Step | 4 | 4 | combat | Ward | ward | self | Slip half a pace out of the blow and raise your own Defense. |
+| Spatial Anchor | 4 | 6 | combat | Control | control | singleEnemy | Pin a foe to one point in the corridor. |
+| Starlit Corridor | 5 | 5 | utility | Light | light | dungeon | Hang a cold star-light that lasts through a long descent. |
+
+### Verdant
+
+| Spell | Level | Mana | Use | Role | Tags | Target | Effect |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Barkskin | 1 | 4 | combat | Ward | ward | singleAlly | Harden an ally’s skin like living bark. |
+| Briar Lash | 1 | 4 | combat | Damage | damage | singleEnemy | Thorny vines whip one foe. |
+| Verdant Bloom | 1 | 3 | both | Healing | heal | singleAlly | Call a brief surge of living growth to close a wound. |
+| Entangle | 2 | 5 | combat | Control | control | singleEnemy | Roots catch a foe and slow their next strikes. |
+| Sap Mend | 2 | 3 | both | Cure | cure | singleAlly | Draw venom out through living sap. |
+| Living Pulse | 3 | 5 | both | Healing | regen, heal | singleAlly | Set a slow growth that mends an ally over several rounds. |
+| Venom Thorn | 3 | 5 | combat | Damage | damage, debuff | singleEnemy | A poisoned thorn. The undead shrug the venom off. |
+| Grove Shelter | 4 | 6 | combat | Ward | ward | party | Living cover that raises the company’s Defense. |
+| Deep Root | 5 | 7 | both | Healing | heal, regen | singleAlly | A deep mend, then a lingering pulse of growth. |
+
+### Umbral
+
+| Spell | Level | Mana | Use | Role | Tags | Target | Effect |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Mind Hush | 1 | 4 | combat | Control | damage, control | singleEnemy | Cloud a foe’s timing and slow their next strikes. |
+| Night Eye | 1 | 3 | utility | Light | light | dungeon | Let the dark itself show the corridor ahead. |
+| Shade Bolt | 1 | 4 | combat | Damage | damage | singleEnemy | A lance of gathered dark against one foe. |
+| Dread Whisper | 2 | 4 | combat | Control | debuff, control | singleEnemy | A whispered fear that spoils a foe’s aim. |
+| Shadow Step | 2 | 3 | both | Spatial | swap | party | Trade two companions through a fold of shadow. |
+| Hex of Quiet | 3 | 5 | combat | Control | control | singleEnemy | A sleeping hex. Undead do not dream, and do not fall. |
+| Veil of Quiet | 3 | 5 | combat | Debuff | debuff | enemyGroup | Thin the enemy’s notice so their blows land softer. |
+| Gloom Sight | 4 | 4 | utility | Detection | light, detect | dungeon | See farther in the dark and notice armed traps. |
+| Wither | 5 | 6 | combat | Debuff | damage, debuff | singleEnemy | Drain a foe’s strength and leave their aim unsteady. |
+
+### Promotion hooks
+
+- Lay Hands (paladin, level 10): A paladin’s small healing touch. Held for promotion.
+- Sacred Ward (paladin, level 10): A paladin’s brief holy guard. Held for promotion.
+
+Dual-discipline elves later pay 1 extra mana, or cast the second list at reduced power. That access is not granted in this layer.
+
+## Monsters
+
+| Monster | Category | Defense | HP | Damage | Special | XP | Loot |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| Crypt Rat | beast | 11 | 8 | 1–3 | Pack hunters. A second rat in the fight adds a little bite. | 10 | Mostly a purse. Gear is rare. |
+| Ossuary Wolf | beast | 12 | 14 | 2–5 | Fast pack hunter. Extra wolves make the bite worse. | 16 | Hides and a few coins. |
+| Goblin Scout | humanoid | 12 | 12 | 2–5 | A plain skirmisher with a short blade. | 14 | Often carries a few coins. |
+| Road Bandit | humanoid | 13 | 16 | 2–6 | A tougher humanoid who fights for the purse. | 18 | Better coin than goblins. Gear still uncommon. |
+| Rattling Skeleton | undead | 13 | 14 | 2–6 | Undead. Ignores poison and sleep. Holy harm bites harder. | 18 | Bone dust and a little coin. |
+| Ossuary Orc | humanoid | 14 | 20 | 3–7 | A heavy humanoid with a hard swing. | 26 | Deeper purses. Occasional gear. |
+| Bone Cultist | humanoid | 13 | 16 | 3–6 | Sometimes hurls a bone-bolt instead of striking. | 24 | Ritual scraps and coin. |
+| Grave Ghoul | undead | 14 | 22 | 3–8 | Undead. A hit can chill and slow a companion. Holy harm bites harder. | 30 | Grave goods, rarely. |
+| Vault Spider | beast | 13 | 15 | 2–5 | A hit can poison. Fast, and hard to pin. | 22 | Little coin. Venom is the real threat. |
+| Plated Skeleton | undead | 16 | 26 | 3–8 | Armored undead. High Defense. Ignores poison and sleep. Weak to holy harm. | 34 | Old mail sometimes survives the fall. |
+| Cinder Wisp | magical | 14 | 18 | 3–7 | A magical spark. Hits can add a shock of extra harm. | 32 | Sometimes leaves a charged trinket. |
+| Ossuary Reliquary | constructed | 16 | 30 | 3–7 | A slow construct with thick Defense. | 36 | Worked stone and fittings. |
+| Barrow Wight | undead | 15 | 28 | 4–9 | Undead. A hit drinks a little life back. Weak to holy harm. | 40 | Barrow coin and rare grave-gear. |
+| Fallen Knight | undead | 16 | 32 | 4–10 | A heavy undead blade. Ignores poison and sleep. Weak to holy harm. | 44 | The best ordinary chance at arms. |
+| Warden of the Ossuary | boss | 16 | 78 | 5–11 | Boss undead. Drains on a hit and calls the dead. Weak to holy harm. | 240 | The Warden’s coffer can hold a relic. |
+
+### Floor encounter tables
+
+Floor 1:
+- rat, rat
+- goblin
+- skeleton
+- wolf
+- bandit
+- goblin, rat
+- wolf, rat
+
+Floor 2:
+- orc
+- cultist, cultist
+- ghoul
+- spider
+- bandit, wolf
+- orc, skeleton
+- spider, spider
+
+Floor 3:
+- wight
+- plated
+- spider, spider
+- wisp
+- cultist, ghoul
+- reliquary
+- knight
+- wight, ghoul
+
+Companies of two face smaller groups, and foe HP is eased a little.
+
+## Generated gear
+
+Common pieces have no affixes. Fine pieces carry one or two. Rare pieces carry several and a generated name. Relics are hand-made.
+Accuracy affixes stay at +1, and generated weapons cap Accuracy at +2.
+
+Bases: Dagger, Short Sword, Mace, Spear, Shortbow, Ash Wand, Leather Armor, Chain Shirt, Buckler, Kite Shield.
+
+Affixes: Honed (damage), Heavy (damage), True-Edged (accuracy), Warded (defense), Close-Banded (defense), Vital (hp), of the Ossuary (damage), of Warding (defense), of Vigor (hp), of Focus (mp), of Venomward (poisonResist), of the Steady Hand (accuracy).
+
+Relics:
+- Warden Blade: The last blade the Warden trusted. It still remembers the stair.
+- Warden Mail: Rings taken from the Warden’s watch. They sit cold and sure.
+- Hearthwatch Aegis: A town shield carried down and never carried back up.
+
+Ordinary fights often leave gold or a draught. Equipment is uncommon. Chests are the steadier source.
+
+Combat coffer chances:
+- combat_f1_beast: coffer 16%, gear inside coffer 22%
+- combat_f1_humanoid: coffer 20%, gear inside coffer 28%
+- combat_f1_undead: coffer 22%, gear inside coffer 26%
+- combat_f1_magical: coffer 20%, gear inside coffer 24%
+- combat_f1_constructed: coffer 20%, gear inside coffer 24%
+- combat_f2_beast: coffer 18%, gear inside coffer 26%
+- combat_f2_humanoid: coffer 24%, gear inside coffer 32%
+- combat_f2_undead: coffer 26%, gear inside coffer 30%
+- combat_f2_magical: coffer 24%, gear inside coffer 30%
+- combat_f2_constructed: coffer 24%, gear inside coffer 30%
+- combat_f3_beast: coffer 20%, gear inside coffer 30%
+- combat_f3_humanoid: coffer 28%, gear inside coffer 36%
+- combat_f3_undead: coffer 30%, gear inside coffer 34%
+- combat_f3_magical: coffer 28%, gear inside coffer 34%
+- combat_f3_constructed: coffer 28%, gear inside coffer 34%

@@ -1,11 +1,11 @@
 import { monsterTemplate } from './monsters';
-import type { TrapKind } from '../rules/types';
+import type { MonsterCategory, TrapKind } from '../rules/types';
 
-export type MonsterCategory = 'vermin' | 'humanoid' | 'undead' | 'boss';
 export type LootSource = 'wander' | 'fixed' | 'ambush' | 'boss' | 'chest' | 'cache' | 'coffer';
 
 export interface LootEntry {
-  templateId: string;
+  kind: 'item' | 'gear' | 'nothing';
+  templateId?: string;
   weight: number;
   unidentifiedChance: number;
 }
@@ -19,44 +19,18 @@ export interface LootTable {
   goldMin: number;
   goldMax: number;
   itemRolls: number;
+  itemLevel: number;
+  gearChance: number;
   trapChance: number;
   trapKinds: TrapKind[];
   entries: LootEntry[];
 }
 
-const FLOOR1_GEAR: LootEntry[] = [
-  { templateId: 'con_potion', weight: 18, unidentifiedChance: 0.15 },
-  { templateId: 'con_antidote', weight: 10, unidentifiedChance: 0.1 },
-  { templateId: 'wpn_dagger', weight: 8, unidentifiedChance: 0.35 },
-  { templateId: 'off_buckler', weight: 8, unidentifiedChance: 0.32 },
-  { templateId: 'arm_leather', weight: 7, unidentifiedChance: 0.32 },
-  { templateId: 'wpn_fine_sword', weight: 5, unidentifiedChance: 0.5 },
-  { templateId: 'arm_fine_leather', weight: 4, unidentifiedChance: 0.5 },
-  { templateId: 'wpn_grave_kissed', weight: 2, unidentifiedChance: 1 },
-];
-
-const FLOOR2_GEAR: LootEntry[] = [
-  { templateId: 'con_potion', weight: 12, unidentifiedChance: 0.1 },
-  { templateId: 'con_ether', weight: 10, unidentifiedChance: 0.1 },
-  { templateId: 'wpn_spear', weight: 8, unidentifiedChance: 0.45 },
-  { templateId: 'wpn_fine_spear', weight: 7, unidentifiedChance: 0.65 },
-  { templateId: 'arm_chain', weight: 6, unidentifiedChance: 0.55 },
-  { templateId: 'off_fine_buckler', weight: 6, unidentifiedChance: 0.6 },
-  { templateId: 'wpn_ossuary_saber', weight: 4, unidentifiedChance: 0.8 },
-  { templateId: 'arm_banded', weight: 3, unidentifiedChance: 0.8 },
-  { templateId: 'arm_hollow_mail', weight: 2, unidentifiedChance: 1 },
-];
-
-const FLOOR3_GEAR: LootEntry[] = [
-  { templateId: 'con_potion', weight: 10, unidentifiedChance: 0.05 },
-  { templateId: 'con_ether', weight: 8, unidentifiedChance: 0.05 },
-  { templateId: 'wpn_fine_sword', weight: 7, unidentifiedChance: 0.5 },
-  { templateId: 'off_tower', weight: 6, unidentifiedChance: 0.7 },
-  { templateId: 'arm_banded', weight: 6, unidentifiedChance: 0.7 },
-  { templateId: 'wpn_ossuary_saber', weight: 5, unidentifiedChance: 0.75 },
-  { templateId: 'wpn_warden_blade', weight: 2, unidentifiedChance: 0.85 },
-  { templateId: 'wpn_grave_kissed', weight: 2, unidentifiedChance: 1 },
-  { templateId: 'arm_hollow_mail', weight: 2, unidentifiedChance: 1 },
+const CONSUMABLES: LootEntry[] = [
+  { kind: 'item', templateId: 'con_potion', weight: 16, unidentifiedChance: 0.1 },
+  { kind: 'item', templateId: 'con_antidote', weight: 10, unidentifiedChance: 0.08 },
+  { kind: 'item', templateId: 'con_ether', weight: 8, unidentifiedChance: 0.08 },
+  { kind: 'nothing', weight: 18, unidentifiedChance: 0 },
 ];
 
 function combatTable(
@@ -65,8 +39,7 @@ function combatTable(
   cofferChance: number,
   goldMin: number,
   goldMax: number,
-  itemRolls: number,
-  entries: LootEntry[],
+  gearChance: number,
 ): LootTable {
   return {
     id: `combat_f${floor + 1}_${category}`,
@@ -76,23 +49,31 @@ function combatTable(
     cofferChance,
     goldMin,
     goldMax,
-    itemRolls,
+    itemRolls: 1,
+    itemLevel: floor + 1,
+    gearChance,
     trapChance: 0.28 + floor * 0.08,
     trapKinds: floor === 0 ? ['poisonNeedle', 'spikes'] : floor === 1 ? ['poisonNeedle', 'gas', 'poisonDart'] : ['gas', 'spikes', 'poisonNeedle'],
-    entries,
+    entries: CONSUMABLES,
   };
 }
 
 export const LOOT_TABLES: LootTable[] = [
-  combatTable(0, 'vermin', 0.28, 4, 10, 1, FLOOR1_GEAR),
-  combatTable(0, 'humanoid', 0.42, 8, 16, 1, FLOOR1_GEAR),
-  combatTable(0, 'undead', 0.48, 7, 15, 1, FLOOR1_GEAR),
-  combatTable(1, 'vermin', 0.3, 6, 12, 1, FLOOR2_GEAR),
-  combatTable(1, 'humanoid', 0.5, 12, 22, 1, FLOOR2_GEAR),
-  combatTable(1, 'undead', 0.55, 11, 20, 2, FLOOR2_GEAR),
-  combatTable(2, 'vermin', 0.32, 8, 14, 1, FLOOR3_GEAR),
-  combatTable(2, 'humanoid', 0.58, 16, 28, 2, FLOOR3_GEAR),
-  combatTable(2, 'undead', 0.62, 15, 26, 2, FLOOR3_GEAR),
+  combatTable(0, 'beast', 0.16, 4, 10, 0.22),
+  combatTable(0, 'humanoid', 0.2, 8, 16, 0.28),
+  combatTable(0, 'undead', 0.22, 7, 15, 0.26),
+  combatTable(0, 'magical', 0.2, 6, 12, 0.24),
+  combatTable(0, 'constructed', 0.2, 6, 12, 0.24),
+  combatTable(1, 'beast', 0.18, 6, 12, 0.26),
+  combatTable(1, 'humanoid', 0.24, 12, 22, 0.32),
+  combatTable(1, 'undead', 0.26, 11, 20, 0.3),
+  combatTable(1, 'magical', 0.24, 10, 18, 0.3),
+  combatTable(1, 'constructed', 0.24, 10, 18, 0.3),
+  combatTable(2, 'beast', 0.2, 8, 14, 0.3),
+  combatTable(2, 'humanoid', 0.28, 16, 28, 0.36),
+  combatTable(2, 'undead', 0.3, 15, 26, 0.34),
+  combatTable(2, 'magical', 0.28, 14, 24, 0.34),
+  combatTable(2, 'constructed', 0.28, 14, 24, 0.34),
   {
     id: 'combat_boss',
     floor: 2,
@@ -102,13 +83,13 @@ export const LOOT_TABLES: LootTable[] = [
     goldMin: 90,
     goldMax: 130,
     itemRolls: 2,
+    itemLevel: 5,
+    gearChance: 0.85,
     trapChance: 0.35,
     trapKinds: ['gas', 'poisonNeedle'],
     entries: [
-      { templateId: 'wpn_warden_blade', weight: 8, unidentifiedChance: 0.4 },
-      { templateId: 'arm_warden_mail', weight: 8, unidentifiedChance: 0.4 },
-      { templateId: 'off_tower', weight: 5, unidentifiedChance: 0.5 },
-      { templateId: 'con_potion', weight: 4, unidentifiedChance: 0 },
+      { kind: 'gear', weight: 10, unidentifiedChance: 0.45 },
+      { kind: 'item', templateId: 'con_potion', weight: 4, unidentifiedChance: 0 },
     ],
   },
   {
@@ -119,9 +100,14 @@ export const LOOT_TABLES: LootTable[] = [
     goldMin: 28,
     goldMax: 40,
     itemRolls: 2,
+    itemLevel: 2,
+    gearChance: 0.7,
     trapChance: 1,
     trapKinds: ['poisonNeedle'],
-    entries: FLOOR1_GEAR,
+    entries: [
+      { kind: 'gear', weight: 12, unidentifiedChance: 0.55 },
+      { kind: 'item', templateId: 'con_potion', weight: 6, unidentifiedChance: 0.1 },
+    ],
   },
   {
     id: 'chest_f2',
@@ -131,9 +117,14 @@ export const LOOT_TABLES: LootTable[] = [
     goldMin: 42,
     goldMax: 60,
     itemRolls: 2,
+    itemLevel: 3,
+    gearChance: 0.75,
     trapChance: 1,
     trapKinds: ['gas'],
-    entries: FLOOR2_GEAR,
+    entries: [
+      { kind: 'gear', weight: 12, unidentifiedChance: 0.65 },
+      { kind: 'item', templateId: 'con_antidote', weight: 5, unidentifiedChance: 0.1 },
+    ],
   },
   {
     id: 'chest_f3',
@@ -143,9 +134,14 @@ export const LOOT_TABLES: LootTable[] = [
     goldMin: 64,
     goldMax: 88,
     itemRolls: 2,
+    itemLevel: 4,
+    gearChance: 0.8,
     trapChance: 1,
     trapKinds: ['spikes'],
-    entries: FLOOR3_GEAR,
+    entries: [
+      { kind: 'gear', weight: 12, unidentifiedChance: 0.7 },
+      { kind: 'item', templateId: 'con_ether', weight: 5, unidentifiedChance: 0.05 },
+    ],
   },
   {
     id: 'cache_f1',
@@ -155,9 +151,14 @@ export const LOOT_TABLES: LootTable[] = [
     goldMin: 16,
     goldMax: 26,
     itemRolls: 1,
+    itemLevel: 2,
+    gearChance: 0.45,
     trapChance: 0.4,
     trapKinds: ['poisonNeedle'],
-    entries: FLOOR1_GEAR,
+    entries: [
+      { kind: 'gear', weight: 8, unidentifiedChance: 0.5 },
+      { kind: 'item', templateId: 'con_potion', weight: 8, unidentifiedChance: 0.1 },
+    ],
   },
   {
     id: 'cache_f2',
@@ -167,9 +168,14 @@ export const LOOT_TABLES: LootTable[] = [
     goldMin: 24,
     goldMax: 36,
     itemRolls: 2,
+    itemLevel: 3,
+    gearChance: 0.5,
     trapChance: 0.5,
     trapKinds: ['gas', 'poisonDart'],
-    entries: FLOOR2_GEAR,
+    entries: [
+      { kind: 'gear', weight: 8, unidentifiedChance: 0.6 },
+      { kind: 'item', templateId: 'con_ether', weight: 7, unidentifiedChance: 0.1 },
+    ],
   },
   {
     id: 'cache_f3',
@@ -179,9 +185,14 @@ export const LOOT_TABLES: LootTable[] = [
     goldMin: 34,
     goldMax: 50,
     itemRolls: 2,
+    itemLevel: 4,
+    gearChance: 0.55,
     trapChance: 0.55,
     trapKinds: ['spikes', 'gas'],
-    entries: FLOOR3_GEAR,
+    entries: [
+      { kind: 'gear', weight: 9, unidentifiedChance: 0.65 },
+      { kind: 'item', templateId: 'con_potion', weight: 6, unidentifiedChance: 0.05 },
+    ],
   },
 ];
 
@@ -192,20 +203,21 @@ export function lootTable(id: string): LootTable {
 }
 
 export function monsterCategory(templateId: string): MonsterCategory {
-  if (templateId === 'boss_warden') return 'boss';
-  if (templateId === 'rat') return 'vermin';
-  return monsterTemplate(templateId).undead ? 'undead' : 'humanoid';
+  return monsterTemplate(templateId).category;
 }
 
 export function combatLootTable(floor: number, category: MonsterCategory, boss: boolean): LootTable {
   if (boss) return lootTable('combat_boss');
-  return lootTable(`combat_f${floor + 1}_${category === 'boss' ? 'undead' : category}`);
+  const key = category === 'boss' ? 'undead' : category;
+  return lootTable(`combat_f${floor + 1}_${key}`);
 }
 
 export function encounterCategory(templateIds: string[]): MonsterCategory {
   if (templateIds.includes('boss_warden')) return 'boss';
   const cats = templateIds.map(monsterCategory);
   if (cats.includes('undead')) return 'undead';
+  if (cats.includes('constructed')) return 'constructed';
+  if (cats.includes('magical')) return 'magical';
   if (cats.includes('humanoid')) return 'humanoid';
-  return 'vermin';
+  return 'beast';
 }

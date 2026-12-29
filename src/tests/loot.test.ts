@@ -44,7 +44,7 @@ function delve(seed = 21) {
 
 describe('loot tables and economy', () => {
   it('keeps loot tables for each floor, monster category, chest, and cache', () => {
-    expect(LOOT_TABLES.some((t) => t.id === 'combat_f1_vermin')).toBe(true);
+    expect(LOOT_TABLES.some((t) => t.id === 'combat_f1_beast')).toBe(true);
     expect(LOOT_TABLES.some((t) => t.id === 'combat_f3_undead')).toBe(true);
     expect(LOOT_TABLES.some((t) => t.id === 'combat_boss')).toBe(true);
     expect(LOOT_TABLES.some((t) => t.id === 'chest_f1')).toBe(true);
