@@ -45,7 +45,7 @@ export const GILDED_FLAGON: TavernDef = {
       price: 7,
       flavor: 'Gold mead cut with orchard honey, served in a thick cup that keeps the heat.',
       aftertaste: 'The sweetness leaves the well of magic a little quicker to refill on the march.',
-      buff: { mpRegenBonus: 0.1 },
+      buff: { mpRegenBonus: 0.12 },
     },
     {
       id: 'drink_hearth_cider',
@@ -71,8 +71,8 @@ export const GILDED_FLAGON: TavernDef = {
       kind: 'drink',
       price: 8,
       flavor: 'Red wine, clove, and orange rind, kept hot on the hob by the door.',
-      aftertaste: 'It sits warm in the chest, a small comfort against dungeon chill.',
-      buff: { defenseBonus: 1 },
+      aftertaste: 'It sits warm in the chest, and the next quiet working comes back a touch sooner.',
+      buff: { defenseBonus: 1, mpRegenBonus: 0.04 },
     },
     {
       id: 'food_mushroom_barley',
@@ -80,8 +80,8 @@ export const GILDED_FLAGON: TavernDef = {
       kind: 'food',
       price: 10,
       flavor: 'Barley, brown mushrooms, and onion, simmered until the spoon stands.',
-      aftertaste: 'A full bowl leaves the body slower to chill on the next expedition.',
-      buff: { defenseBonus: 1 },
+      aftertaste: 'A full bowl leaves the body slower to chill, and the hands steadier with a hidden plate.',
+      buff: { defenseBonus: 1, trapBonus: 1 },
     },
     {
       id: 'food_roast_boar',
@@ -89,8 +89,8 @@ export const GILDED_FLAGON: TavernDef = {
       kind: 'food',
       price: 14,
       flavor: 'A thick cut of boar with crackling, mustard, and a heel of dark bread.',
-      aftertaste: 'The meal sits heavy and sure; blows land a little truer afterward.',
-      buff: { accuracyBonus: 1 },
+      aftertaste: 'The meal sits heavy and sure; blows land a little truer, and the shoulders stay set.',
+      buff: { accuracyBonus: 1, defenseBonus: 1 },
     },
     {
       id: 'food_pickled_roots',
@@ -99,7 +99,7 @@ export const GILDED_FLAGON: TavernDef = {
       price: 8,
       flavor: 'Sharp roots and vinegar, served cold with salt and a scrap of rye.',
       aftertaste: 'The bite wakes the fingers, useful when a floor plate needs careful hands.',
-      buff: { trapBonus: 1 },
+      buff: { trapBonus: 2 },
     },
     {
       id: 'food_smoked_trout',
@@ -108,7 +108,7 @@ export const GILDED_FLAGON: TavernDef = {
       price: 11,
       flavor: 'River trout smoked over apple wood, with butter and a wedge of lemon.',
       aftertaste: 'Light and clean; the mind stays clearer for quiet casting on the road down.',
-      buff: { mpRegenBonus: 0.1 },
+      buff: { mpRegenBonus: 0.18 },
     },
     {
       id: 'food_bread_cheese',
@@ -142,7 +142,7 @@ export function menuItemById(tavern: TavernDef, itemId: string): TavernMenuItem 
 
 export const INN_REST_COST = 0;
 export const TEMPLE_HEAL_PER_HP = 1;
-export const TEMPLE_REVIVE_COST = 60;
+export const TEMPLE_UNCURSE_COST = 70;
 export const TEMPLE_DRAUGHT_COST = 90;
 export const TEMPLE_CURE_COST = 20;
 

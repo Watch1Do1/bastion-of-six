@@ -63,6 +63,7 @@ export type SpellTarget =
 export type TrapKind = 'spikes' | 'poisonDart' | 'poisonNeedle' | 'gas';
 export type StatusId =
   | 'poison'
+  | 'graveoil'
   | 'bless'
   | 'ward'
   | 'slow'
@@ -135,12 +136,19 @@ export interface GeneratedGear {
   valueGold: number;
 }
 
+export interface HumanBonusChoice {
+  kind: 'one' | 'two';
+  keys: string[];
+}
+
 export interface ItemInstance {
   instanceId: string;
   templateId: string;
   isIdentified: boolean;
   quantity: number;
   generated?: GeneratedGear;
+  /** Set when the Sanctum has broken a curse and the piece stays with the owner. */
+  curseBroken?: boolean;
 }
 
 export interface StatusEffect {
@@ -198,6 +206,16 @@ export interface Character {
   sheetHand?: string;
   /** Placeholder portrait id. Fuller customization can replace this later. */
   portraitId?: string;
+  /** Fractional mana recovered while walking. */
+  mpRegenCarry?: number;
+  /** Rare +1 attribute gains already taken. Hook only; cap 2. */
+  rareAttributeGains?: number;
+  /** Promotion attribute points already spent. Hook only. */
+  promotionAttributeSpend?: number;
+  /** Old saves may respec once under the point-buy rules. */
+  attributeRespecAvailable?: boolean;
+  attributeRules?: 'pointbuy' | 'legacy';
+  humanBonus?: HumanBonusChoice | null;
 }
 
 export interface EnemyInstance {
@@ -313,6 +331,14 @@ export interface CombatState {
   lastTargetName: string | null;
   /** Resolved actions waiting to be shown, so a hit and a later poison tick can play separately. */
   playbackQueue: CombatPlaybackEvent[];
+  /** Round in which the company already tried to flee. One attempt per round. */
+  fleeAttemptedRound?: number | null;
+  abilityUses?: Record<string, number>;
+  wardenCalled?: boolean;
+  ambushReady?: Record<string, boolean>;
+  markedEnemyId?: string | null;
+  interceptBy?: string | null;
+  pendingBlowBonus?: number;
 }
 
 export interface CombatPlaybackEvent {
@@ -433,6 +459,8 @@ export interface HeroRecord {
   fieldIds: string[];
   startersClaimed: boolean;
   hirePool: MercOffer[];
+  /** Last marching order, so the hero can stand in any slot. */
+  formation?: Array<string | null>;
 }
 
 export interface GameState {
@@ -445,7 +473,7 @@ export interface GameState {
   /** Owned heroes. Each keeps a separate purse, pack, and mercenary roster. */
   heroes: HeroRecord[];
   activeHeroId: string | null;
-  /** Fixed marching order. Slot 1 is the active hero. Later slots are mercenaries or, in co-op, other players. */
+  /** Fixed marching order. The hero leads the company and may stand in any slot. */
   party: PartySlots;
   townBuilding: TownBuilding;
   selectedCharacterId: string | null;
@@ -552,6 +580,8 @@ export type GameAction =
   | { type: 'COMBAT_ITEM'; instanceId: string; targetId?: string }
   | { type: 'COMBAT_DEFEND' }
   | { type: 'COMBAT_FLEE' }
+  | { type: 'COMBAT_ABILITY'; abilityId: string; targetId?: string }
+  | { type: 'RESPEC_ATTRIBUTES'; characterId: string; attributes: Attributes; humanBonus?: HumanBonusChoice | null }
   | { type: 'COMBAT_ADVANCE_ENEMY' }
   | { type: 'COMBAT_ADVANCE' }
   | { type: 'COMBAT_TIMEOUT' }
@@ -578,10 +608,15 @@ export const MAP_SIZE = 16;
 export const FRONT_SLOTS = [0, 1, 2];
 export const BACK_SLOTS = [3, 4, 5];
 
-/** Linear 1–6 adjacency: slot 0 touches 1; slot 5 touches 4; middle slots touch two neighbors. */
+/** 2x3 adjacency: same-row neighbors plus the slot directly in front or behind. Empty slots do not pass through. */
 export function adjacentSlots(slotIndex: number): number[] {
-  const out: number[] = [];
-  if (slotIndex > 0) out.push(slotIndex - 1);
-  if (slotIndex < 5) out.push(slotIndex + 1);
-  return out;
+  const table: Record<number, number[]> = {
+    0: [1, 3],
+    1: [0, 2, 4],
+    2: [1, 5],
+    3: [0, 4],
+    4: [1, 3, 5],
+    5: [2, 4],
+  };
+  return table[slotIndex] ?? [];
 }

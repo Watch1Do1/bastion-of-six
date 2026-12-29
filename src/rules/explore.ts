@@ -13,7 +13,7 @@ import { AMBIENT_SIGHT, lightProfile, type LightProfile } from '../data/light';
 import { revealNearbyCaches } from './loot';
 import { spellDef } from '../data/spells';
 import { beginCombat, carryHeroHome } from './combat';
-import { campAmbushChance, campHpRegen, campMpRegen, walkMpRegen } from './resources';
+import { applyWalkMp, campAmbushChance, campHpRegen, campMpRegen } from './resources';
 import {
   canCampHere,
   clearWeakened,
@@ -39,9 +39,11 @@ import type {
 } from './types';
 import { FACING_DELTA, MAP_SIZE } from './types';
 import { heroFallen, livingParty } from './derived';
+import { partyLeader, partyLeaderName } from './leader';
 
 function returnToTownSafe(state: GameState, now: number): void {
-  const fallenMercs = partyMembers(state.party).filter((member) => member.id !== state.party[0]?.id && isFallen(member));
+  const leaderId = partyLeader(state.party)?.id;
+  const fallenMercs = partyMembers(state.party).filter((member) => member.id !== leaderId && isFallen(member));
   const heroRecord = state.heroes.find((entry) => entry.id === state.activeHeroId);
   if (heroRecord) {
     for (const merc of heroRecord.mercenaries) {
@@ -172,18 +174,9 @@ function applyWalkRegen(state: GameState, rapid: boolean): void {
   state.party = mapParty(state.party, (c) => {
     if (c.dead || c.maxMp <= 0) return c;
     const mealBonus = c.activeMealBuff?.mpRegenBonus ?? 0;
-    const gain = walkMpRegen(c.maxMp, mealBonus);
-    return { ...c, mp: Math.min(c.maxMp, c.mp + gain) };
+    const recovered = applyWalkMp(c, mealBonus);
+    return { ...c, mp: recovered.mp, mpRegenCarry: recovered.mpRegenCarry };
   });
-  if (state.dungeon && state.dungeon.steps > 0 && state.dungeon.steps % 100 === 0) {
-    state.party = mapParty(state.party, (c) => {
-      if (c.dead) return c;
-      if (c.baseClass === 'fighter' || c.baseClass === 'cleric') {
-        return { ...c, hp: Math.min(c.maxHp, c.hp + 1) };
-      }
-      return c;
-    });
-  }
 }
 
 function poisonTick(state: GameState): void {
@@ -469,7 +462,7 @@ export function moveParty(state: GameState, dir: MoveDir, now: number): ActionRe
     return { state: next, events: [...events, event('party_wipe')] };
   }
   if (heroFallen(next.party)) {
-    pushLog(next, `${next.party[0]?.name ?? 'The hero'} falls. The company can camp and raise them before the expedition ends.`);
+    pushLog(next, `${partyLeaderName(next)} falls. The company can camp and raise them before the expedition ends.`);
   }
   const special = checkFixedOrBoss(next);
   if (special) return special;
@@ -525,7 +518,8 @@ export function disarmTrap(state: GameState): ActionResult {
   const meal = partyMembers(next.party).reduce((sum, c) => sum + (c.activeMealBuff?.trapBonus ?? 0), 0);
   let rng = rngOf(next);
   const sensed = run.trapSenseUntilStep >= run.steps ? 0.2 : 0;
-  const skill = (rogue ? 0.75 : 0.35) + meal * 0.1 + sensed;
+  const heroLuck = Math.max(0, Math.floor(((partyLeader(next.party)?.attributes.luk ?? 10) - 10) / 2));
+  const skill = (rogue ? 0.75 : 0.35) + meal * 0.1 + sensed + heroLuck * 0.03;
   const rolled = chance(rng, skill);
   rng = rolled.rng;
   writeRng(next, rng);
@@ -612,7 +606,8 @@ export function castExplore(
       return { state: next, events: [event('revive', target.name)] };
     }
     if (effect.type === 'heal') {
-      const power = Math.round(effect.baseValue + (spell.castingStat === 'faith' ? caster.attributes.faith : caster.attributes.int) * spell.scalingRatio);
+      const castStat = spell.castingStat === 'faith' ? caster.attributes.faith : caster.attributes.int;
+      const power = Math.round(effect.baseValue + castStat * spell.scalingRatio + caster.level * 0.6);
       if (spell.targetType === 'party') {
         next.party = mapParty(next.party, (c) => (c.dead ? c : { ...c, hp: Math.min(c.maxHp, c.hp + power) }));
       } else {
@@ -653,7 +648,10 @@ export function castExplore(
       next.party = swapSlots(next.party, slotA, slotB);
     }
   }
-  next.party = mapParty(next.party, (c) => (c.id === caster.id ? caster : c));
+  // Keep the spent mana and cooldown, but leave any heal or cure that landed on the caster.
+  next.party = mapParty(next.party, (c) =>
+    c.id === caster.id ? { ...c, mp: caster.mp, utilityReadyAtStep: caster.utilityReadyAtStep } : c,
+  );
   if (spell.effectKinds.includes('light') && next.dungeon) {
     const profile = activeLight(next.dungeon);
     pushLog(

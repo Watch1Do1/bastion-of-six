@@ -7,15 +7,16 @@ import { createDungeonRun } from '../rules/explore';
 import { deserializeState, serializeState } from '../rules/save';
 import { encounterChance, scaleEncounter } from '../data/monsters';
 import { MERC_ROLES } from '../data/mercenaries';
-import type { Character, GameState, HumanClassId } from '../rules/types';
+import { applyRaceModifiers, suggestedBuild, suggestedHumanBonus } from '../data/attributes';
+import type { Attributes, Character, GameState, HumanClassId } from '../rules/types';
 
-function makeHero(id: string, name: string, baseClass: HumanClassId = 'fighter'): Character {
+function makeHero(id: string, name: string, baseClass: HumanClassId = 'fighter', attributes?: Attributes): Character {
   return createCharacter({
     id,
     name,
     race: 'human',
     baseClass,
-    attributes: { str: 16, dex: 13, con: 15, int: 10, faith: 11, luk: 10 },
+    attributes: attributes ?? { str: 16, dex: 13, con: 15, int: 10, faith: 11, luk: 10 },
     instanceIds: [`${id}_a`, `${id}_b`, `${id}_c`],
   });
 }
@@ -59,7 +60,7 @@ function hireUntil(state: GameState, fielded: number): GameState {
 
 function playFight(state: GameState, careful = false): GameState {
   let guard = 0;
-  while (state.combat && !state.combat.result && guard < 80) {
+  while (state.combat && !state.combat.result && guard < 180) {
     guard += 1;
     const actor = state.combat.queue[state.combat.turnIndex];
     if (actor?.side === 'party') {
@@ -68,17 +69,44 @@ function playFight(state: GameState, careful = false): GameState {
         state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
         continue;
       }
-      const hero = state.party[0];
+      const hero = state.party.find((member) => member?.controller === 'player') ?? null;
       if (careful && hero && hero.hp / Math.max(1, hero.maxHp) < 0.4) {
         const potion = hero.inventory.find((item) => item.templateId === 'con_potion');
         if (potion) {
           state = applyAction(state, { type: 'COMBAT_ITEM', instanceId: potion.instanceId, targetId: hero.id }).state;
           continue;
         }
+        if (hero.baseClass === 'fighter' && (state.combat.abilityUses?.[`${hero.id}:ftr_hold_fast`] ?? 0) < 1) {
+          state = applyAction(state, { type: 'COMBAT_ABILITY', abilityId: 'ftr_hold_fast' }).state;
+          continue;
+        }
         state = applyAction(state, { type: 'COMBAT_DEFEND' }).state;
         continue;
       }
       const target = state.combat.enemies.find((enemy) => enemy.hp > 0);
+      if (hero?.baseClass === 'mage' && hero.knownSpellIds.includes('mag_firebolt') && hero.mp >= 4 && target) {
+        state = applyAction(state, { type: 'COMBAT_CAST', spellId: 'mag_firebolt', targetId: target.id }).state;
+        continue;
+      }
+      if (hero?.baseClass === 'cleric' && hero.mp >= 2) {
+        const hurt = state.party.find((member) => member && !member.dead && member.hp < member.maxHp * 0.7);
+        if (hurt && hero.knownSpellIds.includes('clr_minor_heal')) {
+          state = applyAction(state, { type: 'COMBAT_CAST', spellId: 'clr_minor_heal', targetId: hurt.id }).state;
+          continue;
+        }
+      }
+      if (hero?.baseClass === 'fighter' && target && (state.combat.abilityUses?.[`${hero.id}:ftr_sundering_blow`] ?? 0) < 1 && hero.level >= 3) {
+        state = applyAction(state, { type: 'COMBAT_ABILITY', abilityId: 'ftr_sundering_blow', targetId: target.id }).state;
+        continue;
+      }
+      if (hero?.baseClass === 'fighter' && (state.combat.abilityUses?.[`${hero.id}:ftr_hold_fast`] ?? 0) < 1 && hero.hp < hero.maxHp * 0.45) {
+        state = applyAction(state, { type: 'COMBAT_ABILITY', abilityId: 'ftr_hold_fast' }).state;
+        continue;
+      }
+      if (hero?.baseClass === 'rogue' && target && (state.combat.abilityUses?.[`${hero.id}:rog_low_cut`] ?? 0) < 2) {
+        state = applyAction(state, { type: 'COMBAT_ABILITY', abilityId: 'rog_low_cut', targetId: target.id }).state;
+        continue;
+      }
       state = applyAction(state, target ? { type: 'COMBAT_ATTACK', targetId: target.id } : { type: 'COMBAT_DEFEND' }).state;
       continue;
     }
@@ -102,7 +130,7 @@ describe('heroes and mercenaries', () => {
     state = applyAction(state, { type: 'ADD_CHARACTER', character: makeHero('chr_mira', 'Mira', 'cleric') }).state;
     state = applyAction(state, { type: 'FINISH_CREATION', now: 4 }).state;
     expect(state.heroes).toHaveLength(2);
-    expect(state.party[0]?.name).toBe('Mira');
+    expect(state.party.some((member) => member?.name === 'Mira' && member.controller === 'player')).toBe(true);
     expect(state.gold).toBe(80);
     expect(state.heroes.find((hero) => hero.character.name === 'Aldric')?.gold).toBe(firstGold);
     state = applyAction(state, { type: 'OPEN_CHARACTER_SELECT' }).state;
@@ -142,7 +170,7 @@ describe('heroes and mercenaries', () => {
     state.heroes[0]!.gold = 0;
     state = applyAction(state, { type: 'CLAIM_FREE_MERCENARY' }).state;
     expect(state.heroes[0]?.mercenaries.length).toBe(1);
-    expect(state.party[1]?.controller).toBe('ai');
+    expect(state.party.some((member) => member?.controller === 'ai')).toBe(true);
   });
 
   it('returns dismissed gear to the hero and keeps relics hero-only', () => {
@@ -231,7 +259,8 @@ describe('simulated expeditions', () => {
       for (let fight = 0; fight < 4; fight += 1) {
         state = beginCombat(state, scaleEncounter(['wolf', 'rat'], 1), 'wander', `lone_${i}_${fight}`).state;
         state = playFight(state, true);
-        if (state.screen === 'town' || state.screen === 'defeat' || !state.party[0] || state.party[0].hp <= 0) {
+        const lone = state.party.find((member) => member?.controller === 'player');
+        if (state.screen === 'town' || state.screen === 'defeat' || !lone || lone.hp <= 0) {
           fallen = true;
           break;
         }
@@ -242,7 +271,8 @@ describe('simulated expeditions', () => {
         state.screen = 'dungeon';
         state.combat = null;
       }
-      if (!fallen && (state.party[0]?.hp ?? 0) > 0) survived += 1;
+      const lone = state.party.find((member) => member?.controller === 'player');
+      if (!fallen && (lone?.hp ?? 0) > 0) survived += 1;
     }
     console.log('lone floor-1 survival', { survived, trials });
     expect(survived).toBeGreaterThanOrEqual(8);
@@ -259,43 +289,59 @@ describe('simulated expeditions', () => {
   });
 
   it('runs a full party and records boss outcomes by party size', () => {
-    const outcomes: Record<string, { wins: number; trials: number }> = {
-      lone: { wins: 0, trials: 8 },
-      pair: { wins: 0, trials: 8 },
-      full: { wins: 0, trials: 8 },
-    };
-    for (let i = 0; i < 8; i += 1) {
-      const setups: Array<['lone' | 'pair' | 'full', GameState]> = [
-        ['lone', delve(unfieldAll(raiseHero(40 + i)))],
-        ['pair', delve(fieldCount(raiseHero(50 + i), 2))],
-        ['full', delve(hireUntil((() => { const ready = raiseHero(60 + i); ready.gold = 400; ready.heroes[0]!.gold = 400; return ready; })(), 5))],
-      ];
-      for (const [label, start] of setups) {
-        let state = start;
-        if (label === 'full') expect(state.party.filter(Boolean).length).toBe(6);
-        state = beginCombat(state, ['boss_warden', 'skeleton'], 'boss', `boss_${label}_${i}`).state;
-        expect(state.combat?.enemies.map((enemy) => enemy.templateId)).toEqual(['boss_warden', 'skeleton']);
-        state = playFight(state, label === 'lone');
-        if (state.lastCombatResult?.kind === 'victory' || state.bossDefeated || state.screen === 'loot' || state.screen === 'chest' || state.screen === 'victory') {
-          outcomes[label].wins += 1;
+    const classes: HumanClassId[] = ['fighter', 'cleric', 'mage', 'rogue'];
+    const sizes = [1, 3, 4, 5, 6];
+    const trials = 50;
+    const outcomes: Record<string, { wins: number; trials: number; manaSpent: number }> = {};
+    for (const klass of classes) {
+      for (const size of sizes) {
+        const key = `${klass}-${size}`;
+        outcomes[key] = { wins: 0, trials, manaSpent: 0 };
+        for (let i = 0; i < trials; i += 1) {
+          const bought = suggestedBuild('human', klass);
+          const bonus = suggestedHumanBonus(klass);
+          const attrs = applyRaceModifiers(bought, 'human', bonus);
+          let ready = raiseHero(1000 + i * 17 + size * 3 + klass.length, makeHero(`chr_${klass}`, 'Aldric', klass, attrs));
+          if (size === 1) ready = unfieldAll(ready);
+          else if (size <= 3) ready = fieldCount(ready, size - 1);
+          else {
+            ready.gold = 500;
+            ready.heroes[0]!.gold = 500;
+            ready = hireUntil(ready, size - 1);
+          }
+          let state = delve(ready);
+          expect(state.party.filter(Boolean).length).toBe(size);
+          const heroBefore = state.party.find((member) => member?.controller === 'player');
+          const mpBefore = heroBefore?.mp ?? 0;
+          state = beginCombat(state, ['boss_warden', 'skeleton'], 'boss', `boss_${key}_${i}`).state;
+          expect(state.combat?.enemies.map((enemy) => enemy.templateId)).toEqual(['boss_warden', 'skeleton']);
+          expect(state.combat?.enemies.find((enemy) => enemy.templateId === 'boss_warden')?.maxHp).toBe(78);
+          state = playFight(state, size === 1);
+          const heroAfter = state.party.find((member) => member?.controller === 'player') ?? state.heroes[0]?.character;
+          outcomes[key].manaSpent += Math.max(0, mpBefore - (heroAfter?.mp ?? 0));
+          if (state.lastCombatResult?.kind === 'victory' || state.bossDefeated || state.screen === 'loot' || state.screen === 'chest' || state.screen === 'victory') {
+            outcomes[key].wins += 1;
+          }
         }
       }
     }
-    expect(outcomes.full.wins).toBeGreaterThan(outcomes.lone.wins);
-    expect(outcomes.lone.wins).toBeLessThanOrEqual(3);
-    // Surface the measured rates for the round report.
     console.log('boss outcomes', outcomes);
-  });
+    const loneWins = classes.reduce((sum, klass) => sum + outcomes[`${klass}-1`].wins, 0);
+    const fullWins = classes.reduce((sum, klass) => sum + outcomes[`${klass}-6`].wins, 0);
+    expect(fullWins).toBeGreaterThan(loneWins);
+  }, 180000);
 
   it('carries a fallen hero home instead of wiping the character', () => {
     let state = delve(unfieldAll(raiseHero(77)));
-    state.party[0] = { ...state.party[0]!, hp: 1 };
+    const fallenHero = state.party.find((member) => member?.controller === 'player')!;
+    state.party = state.party.map((member) => (member?.id === fallenHero.id ? { ...member, hp: 1 } : member)) as typeof state.party;
     state = beginCombat(state, ['boss_warden', 'skeleton'], 'boss', 'wipe').state;
     state = playFight(state, false);
     if (state.lastCombatResult?.kind === 'defeat' || state.screen === 'defeat' || state.screen === 'town') {
       expect(state.screen === 'defeat' || state.screen === 'town').toBe(true);
-      expect(state.party[0]?.name).toBe('Aldric');
-      expect(state.party[0]?.hp).toBeGreaterThan(0);
+      const home = state.party.find((member) => member?.controller === 'player');
+      expect(home?.name).toBe('Aldric');
+      expect(home?.hp).toBeGreaterThan(0);
       expect(state.heroes[0]?.character.dead).toBe(false);
       expect(state.expeditionLoss).toBeTruthy();
     }

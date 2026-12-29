@@ -86,10 +86,10 @@ describe('resources and camp', () => {
 });
 
 describe('formation and persistence', () => {
-  it('uses linear 1-6 adjacency', () => {
-    expect(adjacentSlots(0)).toEqual([1]);
-    expect(adjacentSlots(2)).toEqual([1, 3]);
-    expect(adjacentSlots(5)).toEqual([4]);
+  it('uses 2x3 formation adjacency', () => {
+    expect(adjacentSlots(0)).toEqual([1, 3]);
+    expect(adjacentSlots(2)).toEqual([1, 5]);
+    expect(adjacentSlots(5)).toEqual([2, 4]);
   });
 
   it('round-trips save data and keeps promotion/aura fields', () => {

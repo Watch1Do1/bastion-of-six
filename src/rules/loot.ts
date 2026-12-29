@@ -1,3 +1,6 @@
+import { TEMPLE_UNCURSE_COST } from '../data/town';
+import { attrMod } from '../data/attributes';
+import { partyLeader } from './leader';
 import { CHESTS, type ChestDef } from '../data/dungeon';
 import { IDENTIFY_COST, isGear } from '../data/items';
 import { generateGear, itemIsGear, itemLabel, resolveItem } from './gear';
@@ -61,7 +64,7 @@ function rarityRank(rarity: ItemRarity): number {
 export function rollLootContents(
   rng: RngState,
   table: LootTable,
-  opts: { forceGear?: boolean; noGear?: boolean; minRarity?: ItemRarity } = {},
+  opts: { forceGear?: boolean; noGear?: boolean; minRarity?: ItemRarity; luckMod?: number } = {},
 ): { rng: RngState; gold: number; items: ItemInstance[]; trap: TrapKind | null } {
   let cursor = rng;
   const goldRoll = nextInt(cursor, table.goldMin, table.goldMax);
@@ -84,6 +87,7 @@ export function rollLootContents(
       let made = generateGear(cursor, {
         itemLevel: table.itemLevel,
         relicChance: table.source === 'boss' ? 0.35 : table.floor >= 2 ? 0.04 : 0.015,
+        luckMod: opts.luckMod ?? 0,
       });
       cursor = made.rng;
       if (opts.minRarity && !placedGear && rarityRank(made.gear.rarity) < rarityRank(opts.minRarity)) {
@@ -134,6 +138,7 @@ export function rollLootContents(
     let made = generateGear(cursor, {
       itemLevel: table.itemLevel,
       relicChance: table.source === 'boss' ? 0.35 : table.floor >= 2 ? 0.04 : 0.015,
+      luckMod: opts.luckMod ?? 0,
     });
     cursor = made.rng;
     if (opts.minRarity && rarityRank(made.gear.rarity) < rarityRank(opts.minRarity)) {
@@ -189,7 +194,10 @@ export function prepareCombatSpoils(state: GameState): void {
   const rolled = rollLootContents(
     rng,
     table,
-    combat.isBoss ? { forceGear: true, minRarity: 'fine' } : giveGear ? { forceGear: true } : { noGear: true },
+    {
+      ...(combat.isBoss ? { forceGear: true, minRarity: 'fine' as const } : giveGear ? { forceGear: true } : { noGear: true }),
+      luckMod: Math.max(0, attrMod(partyLeader(state.party)?.attributes.luk ?? 10)),
+    },
   );
   rng = rolled.rng;
   let coffer = combat.isBoss || giveGear;
@@ -248,7 +256,7 @@ export function openChest(state: GameState): ActionResult {
   }
   let rng = rngOf(next);
   const table = lootTable(chest.lootTableId);
-  const rolled = rollLootContents(rng, table);
+  const rolled = rollLootContents(rng, table, { luckMod: Math.max(0, attrMod(partyLeader(next.party)?.attributes.luk ?? 10)) });
   rng = rolled.rng;
   writeRng(next, rng);
   beginChestEncounter(next, {
@@ -302,7 +310,8 @@ export function disarmChest(state: GameState): ActionResult {
   const floor = next.dungeon?.floorIndex ?? 0;
   const dc = 12 + floor;
   const dex = Math.floor((actor.attributes.dex - 10) / 2);
-  const skill = dex + (actor.baseClass === 'rogue' ? 4 : 0) + (actor.activeMealBuff?.trapBonus ?? 0);
+  const luck = Math.floor(attrMod(actor.attributes.luk) / 2);
+  const skill = dex + (actor.baseClass === 'rogue' ? 4 : 0) + (actor.activeMealBuff?.trapBonus ?? 0) + luck;
   let rng = rngOf(next);
   const die = rollDie(rng, 20);
   rng = die.rng;
@@ -532,17 +541,29 @@ export function templeUncurse(state: GameState, characterId: string, instanceId:
     pushLog(next, 'No curse is named on that item.');
     return { state: next, events: [] };
   }
-  if (next.gold < 40) {
-    pushLog(next, 'Breaking a curse costs 40 gold.');
+  if (next.gold < TEMPLE_UNCURSE_COST) {
+    pushLog(next, `Breaking a curse costs ${TEMPLE_UNCURSE_COST} gold.`);
     return { state: next, events: [] };
   }
-  next.gold -= 40;
-  holder.inventory = holder.inventory.filter((i) => i.instanceId !== instanceId);
-  if (holder.equipment.mainHand === instanceId) delete holder.equipment.mainHand;
-  if (holder.equipment.armor === instanceId) delete holder.equipment.armor;
-  if (holder.equipment.offHand === instanceId) delete holder.equipment.offHand;
+  next.gold -= TEMPLE_UNCURSE_COST;
+  holder.inventory = holder.inventory.map((entry) => {
+    if (entry.instanceId !== instanceId) return entry;
+    if (entry.generated) {
+      return {
+        ...entry,
+        curseBroken: true,
+        generated: {
+          ...entry.generated,
+          cursed: false,
+          curseNote: undefined,
+          name: entry.generated.name.replace(/^Ill-Omened /, ''),
+        },
+      };
+    }
+    return { ...entry, curseBroken: true };
+  });
   next.party = replaceMember(next.party, holder);
-  pushLog(next, `The Stillwater Sanctum breaks the curse on ${tmpl.name}. The piece is spent.`);
+  pushLog(next, `The Stillwater Sanctum breaks the curse on ${tmpl.name}. ${holder.name} keeps the cleansed piece.`);
   return { state: next, events: [event('uncurse', tmpl.name)] };
 }
 

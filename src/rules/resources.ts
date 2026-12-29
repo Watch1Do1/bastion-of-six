@@ -37,8 +37,18 @@ export function storedMaxHp(hpBase: number, levelHpGains: number[], gearHp: numb
   return Math.max(1, hpBase + levelHpGains.reduce((sum, gain) => sum + gain, 0) + gearHp);
 }
 
+/** Walking recovery is 0.4% of max mana per step. Fractions accumulate; there is no 1-point minimum. */
 export function walkMpRegen(maxMp: number, mealBonus = 0): number {
-  return Math.max(1, Math.round(maxMp * 0.015 * (1 + mealBonus)));
+  if (maxMp <= 0) return 0;
+  return maxMp * 0.004 * (1 + mealBonus);
+}
+
+export function applyWalkMp(character: { mp: number; maxMp: number; mpRegenCarry?: number }, mealBonus = 0): { mp: number; mpRegenCarry: number } {
+  if (character.maxMp <= 0 || character.mp >= character.maxMp) return { mp: character.mp, mpRegenCarry: 0 };
+  const carried = (character.mpRegenCarry ?? 0) + walkMpRegen(character.maxMp, mealBonus);
+  const whole = Math.floor(carried + 1e-9);
+  const mp = Math.min(character.maxMp, character.mp + whole);
+  return { mp, mpRegenCarry: mp >= character.maxMp ? 0 : carried - whole };
 }
 
 export function campMpRegen(maxMp: number): number {

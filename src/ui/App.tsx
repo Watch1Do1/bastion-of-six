@@ -7,7 +7,27 @@ import { CITY_NAME, DUNGEON_NAME } from '../data/dungeon';
 import { GILDED_FLAGON, HEARTHWATCH_BUILDINGS, TEMPLE_CURE_COST } from '../data/town';
 import { findMember, occupiedCount, partyMembers, slotOfMember } from '../rules/party';
 import { createCharacter } from '../rules/character';
-import { applyAction, rollAttributes } from '../rules/reducer';
+import { applyAction } from '../rules/reducer';
+import {
+  ATTR_KEYS,
+  ATTRIBUTE_HELP,
+  POINT_BUY_BUDGET,
+  POINT_BUY_CAP,
+  applyRaceModifiers,
+  blankPointBuy,
+  pointBuyCost,
+  pointBuySpent,
+  rollPointBuy,
+  suggestedBuild,
+  suggestedHumanBonus,
+  validatePointBuy,
+  type AttrKey,
+  type HumanBonus,
+} from '../data/attributes';
+import { abilitiesFor } from '../data/abilities';
+import { pathPreviewFor } from '../data/paths';
+import { partyLeader } from '../rules/leader';
+import { TEMPLE_UNCURSE_COST } from '../data/town';
 import { createTitleState } from '../rules/newGame';
 import { hasSave, loadFromLocalStorage, saveToLocalStorage } from '../rules/save';
 import { characterAccuracy, characterDefense, slotOf } from '../rules/derived';
@@ -541,8 +561,26 @@ function CreateParty({
   const [race, setRace] = useState<RaceId>('human');
   const [klass, setKlass] = useState<HumanClassId>('fighter');
   const [discipline, setDiscipline] = useState<DisciplineId>('aether');
-  const [attrs, setAttrs] = useState(() => rollAttributes(state.rngSeed, 1).attributes);
+  const [attrs, setAttrs] = useState(() => blankPointBuy());
+  const [humanKind, setHumanKind] = useState<'one' | 'two'>('two');
+  const [humanOne, setHumanOne] = useState<AttrKey>('str');
+  const [humanTwo, setHumanTwo] = useState<[AttrKey, AttrKey]>(['str', 'con']);
+  const [rollCursor, setRollCursor] = useState(1);
   const elfChoices = DISCIPLINES.filter((d) => d.race === 'elf' && d.playable);
+  const humanBonus: HumanBonus = humanKind === 'one' ? { kind: 'one', key: humanOne } : { kind: 'two', keys: humanTwo };
+  const finalAttrs = applyRaceModifiers(attrs, race, race === 'human' ? humanBonus : null);
+  const spent = pointBuySpent(attrs);
+  const buyProblem = validatePointBuy(attrs);
+
+  const bump = (key: AttrKey, delta: number) => {
+    setAttrs((current) => {
+      const nextScore = current[key] + delta;
+      if (nextScore < 8 || nextScore > POINT_BUY_CAP) return current;
+      const next = { ...current, [key]: nextScore };
+      if (pointBuySpent(next) > POINT_BUY_BUDGET) return current;
+      return next;
+    });
+  };
 
   const add = () => {
     const id = `chr_${occupiedCount(state.party) + 1}_${Date.now().toString(16)}`;
@@ -552,11 +590,12 @@ function CreateParty({
       race,
       baseClass: race === 'human' ? klass : undefined,
       discipline: race === 'elf' ? discipline : undefined,
-      attributes: attrs,
+      attributes: finalAttrs,
       instanceIds: [0, 1, 2].map((i) => `${id}_g${i}`),
     });
+    character.humanBonus = race === 'human' ? { kind: humanBonus.kind, keys: humanBonus.kind === 'one' ? [humanBonus.key] : [...humanBonus.keys] } : null;
     act({ type: 'ADD_CHARACTER', character });
-    setAttrs(rollAttributes(state.rngSeed + occupiedCount(state.party) + 3, 11).attributes);
+    setAttrs(blankPointBuy());
   };
 
   return (
@@ -597,7 +636,7 @@ function CreateParty({
                       ? `${choice.starterNote} Starts with ${choice.startingSpells.map((id) => SPELLS[id]?.name ?? id).join(', ')}.`
                       : choice.starterNote
                   }
-                  later={`Later: ${choice.promotions[0].name} or ${choice.promotions[1].name}`}
+                  later={`Coming later at the Mentors' Hall: ${choice.promotions[0].name} or ${choice.promotions[1].name}`}
                   onClick={() => setKlass(choice.id)}
                 />
               ))}
@@ -618,28 +657,85 @@ function CreateParty({
                   role={choice.role}
                   stats={`HP ${startingHp(choice.baseHp, attrs.con)} (${choice.baseHp} base, ${conMod(attrs.con) >= 0 ? '+' : ''}${conMod(attrs.con)} from CON) · d${choice.hpDie} each level · Attacks with ${choice.attackStat.toUpperCase()} · Casts with INT`}
                   starters={`Starts with ${choice.startingSpells.map((id) => SPELLS[id]?.name ?? id).join(', ')}`}
-                  later={`Later weave: ${choice.promotions[0].name} or ${choice.promotions[1].name}`}
+                  later={`Coming later: a second discipline, ${choice.promotions[0].name} or ${choice.promotions[1].name}`}
                   onClick={() => setDiscipline(choice.id)}
                 />
               ))}
             </div>
           </>
         )}
-        <div className="stat-grid" style={{ margin: '0.8rem 0' }}>
-          {Object.entries(attrs).map(([k, v]) => (
-            <div key={k}>
-              <div className="muted">{k === 'faith' ? 'FAITH' : k.toUpperCase()}</div>
-              <strong>{v}</strong>
+        <div className="point-buy" style={{ margin: '0.8rem 0' }}>
+          <p className="muted">Each attribute starts at 8. Spend all 24 points. Scores above 13 cost more. Creation stops at 16 before race.</p>
+          <p className="gold">Points spent {spent} / {POINT_BUY_BUDGET}</p>
+          {ATTR_KEYS.map((key) => (
+            <div className="menu-item" key={key}>
+              <span>
+                <strong>{key === 'faith' ? 'FAITH' : key.toUpperCase()}</strong> {attrs[key]}
+                <span className="muted"> · next {attrs[key] >= POINT_BUY_CAP ? '—' : pointBuyCost(attrs[key] + 1) - pointBuyCost(attrs[key])}</span>
+                <span className="muted"> · after race {finalAttrs[key]}</span>
+                <div className="muted">{ATTRIBUTE_HELP[key]}</div>
+              </span>
+              <span className="row">
+                <button onClick={() => bump(key, -1)} disabled={attrs[key] <= 8}>−</button>
+                <button onClick={() => bump(key, 1)} disabled={attrs[key] >= POINT_BUY_CAP || spent + (pointBuyCost(attrs[key] + 1) - pointBuyCost(attrs[key])) > POINT_BUY_BUDGET}>+</button>
+              </span>
             </div>
           ))}
+          {race === 'human' && (
+            <div className="stack">
+              <p className="muted">Humans add +2 total: +2 to one attribute, or +1 to two different attributes.</p>
+              <div className="row">
+                <button className={humanKind === 'one' ? 'primary' : ''} onClick={() => setHumanKind('one')}>+2 to one</button>
+                <button className={humanKind === 'two' ? 'primary' : ''} onClick={() => setHumanKind('two')}>+1 to two</button>
+              </div>
+              {humanKind === 'one' ? (
+                <select value={humanOne} onChange={(e) => setHumanOne(e.target.value as AttrKey)}>
+                  {ATTR_KEYS.map((key) => <option key={key} value={key}>{key.toUpperCase()}</option>)}
+                </select>
+              ) : (
+                <div className="row">
+                  <select value={humanTwo[0]} onChange={(e) => setHumanTwo([e.target.value as AttrKey, humanTwo[1]])}>
+                    {ATTR_KEYS.map((key) => <option key={key} value={key}>{key.toUpperCase()}</option>)}
+                  </select>
+                  <select value={humanTwo[1]} onChange={(e) => setHumanTwo([humanTwo[0], e.target.value as AttrKey])}>
+                    {ATTR_KEYS.map((key) => <option key={key} value={key}>{key.toUpperCase()}</option>)}
+                  </select>
+                </div>
+              )}
+            </div>
+          )}
+          {race === 'elf' && <p className="muted">Elf: +2 DEX, +2 INT, −2 STR, −2 CON. Applied after the buy. The result may reach 18.</p>}
         </div>
         <div className="row">
-          <button onClick={() => setAttrs(rollAttributes(Date.now() % 99991, occupiedCount(state.party) + 5).attributes)}>
-            Reroll Attributes
+          <button
+            onClick={() => {
+              setAttrs(suggestedBuild(race, klass, discipline));
+              if (race === 'human') {
+                const bonus = suggestedHumanBonus(klass);
+                if (bonus.kind === 'one') {
+                  setHumanKind('one');
+                  setHumanOne(bonus.key);
+                } else {
+                  setHumanKind('two');
+                  setHumanTwo(bonus.keys);
+                }
+              }
+            }}
+          >
+            Suggested build
+          </button>
+          <button
+            onClick={() => {
+              const rolled = rollPointBuy(state.rngSeed + rollCursor * 13, rollCursor);
+              setRollCursor((n) => n + 1);
+              setAttrs(rolled.attributes);
+            }}
+          >
+            Roll for me
           </button>
           <button
             className="primary"
-            disabled={state.heroes.length >= 6}
+            disabled={state.heroes.length >= 6 || !!buyProblem || (race === 'human' && humanKind === 'two' && humanTwo[0] === humanTwo[1])}
             onClick={() => {
               add();
               act({ type: 'FINISH_CREATION', now: Date.now() });
@@ -648,6 +744,7 @@ function CreateParty({
             Enter Hearthwatch
           </button>
         </div>
+        {buyProblem && <p className="muted">{buyProblem}</p>}
       </section>
       <section className="panel">
         <h3>One Hero at a Time</h3>
@@ -872,7 +969,7 @@ function Town({
                     Heal Party (1 gp per missing HP)
                   </button>
                   <button onClick={() => act({ type: 'TEMPLE_CURE' })}>Cure Poison ({TEMPLE_CURE_COST} gp)</button>
-                  <button onClick={() => act({ type: 'TEMPLE_BUY_DRAUGHT', characterId: state.party[0]?.id ?? '' })}>
+                  <button onClick={() => act({ type: 'TEMPLE_BUY_DRAUGHT', characterId: partyLeader(state.party)?.id ?? '' })}>
                     Stillwater Draught ({DRAUGHT_PRICE} gp)
                   </button>
                 </div>
@@ -965,6 +1062,11 @@ function Town({
                         Level Up
                       </button>
                       {c.lastHpRoll && <p className="gold hp-roll">{c.lastHpRoll}</p>}
+                      <PathPreview character={c} />
+                      {c.attributeRespecAvailable && c.controller === 'player' && !c.mercRole && (
+                        <RespecPanel character={c} act={act} />
+                      )}
+                      <p className="muted">Rare attribute gains {c.rareAttributeGains ?? 0} / 2. Promotion spend {c.promotionAttributeSpend ?? 0}. Both stay closed for now.</p>
                     </div>
                   );
                 })}
@@ -1420,8 +1522,7 @@ function DungeonHud({
                 </div>
               </div>
             )}
-            <TorchBearer state={state} act={act} />
-            <MarchingOrder state={state} act={act} />
+            <CompanyOrder state={state} act={act} />
             <ExploreQuickSlots state={state} act={act} setAllyPick={setAllyPick} />
             <ExploreItems state={state} act={act} setAllyPick={setAllyPick} />
           </>
@@ -1481,7 +1582,7 @@ function DungeonHud({
                   </p>
                 ) : (
                   <p>
-                    {state.party[0]?.name ?? 'The hero'} is still fallen, or the whole company has fallen. The expedition ends, and the hero is carried back to Hearthwatch. Gold and loot found on this expedition are lost. Experience stays.
+                    {partyLeader(state.party)?.name ?? 'The hero'} is still fallen, or the whole company has fallen. The expedition ends, and the hero is carried back to Hearthwatch. Gold and loot found on this expedition are lost. Experience stays.
                     {state.combat.result.fallenEnemies.length > 0
                       ? ` Downed foes: ${state.combat.result.fallenEnemies.join(', ')}.`
                       : ''}
@@ -1590,48 +1691,34 @@ function DungeonHud({
   );
 }
 
-function TorchBearer({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
+function CompanyOrder({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
   const run = state.dungeon;
   if (!run) return null;
   const bearer = partyMembers(state.party).find((member) => member.id === run.torchBearerId);
   return (
-    <div className="panel">
-      <p className="muted">
-        Torchbearer: {bearer?.name ?? 'none'}. A torch takes one hand, so the bearer cannot use a two-handed weapon, a bow, or a shield while holding it. Light spells need no hand. A lone hero can still fight with a one-handed weapon.
-      </p>
+    <div className="company-order panel">
       <div className="row">
+        <span className="muted">Torch</span>
         {partyMembers(state.party).filter((member) => !member.dead && member.hp > 0).map((member) => (
           <button key={member.id} className={run.torchBearerId === member.id ? 'primary' : ''} onClick={() => act({ type: 'SET_TORCH_BEARER', characterId: member.id })}>
             {member.name}
           </button>
         ))}
-      </div>
-    </div>
-  );
-}
-
-function MarchingOrder({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
-  const members = state.party
-    .map((member, index) => ({ member, index }))
-    .filter((entry) => entry.member && entry.index > 0);
-  if (members.length === 0) return null;
-  return (
-    <div className="march-order panel">
-      <p className="muted">Marching order. The hero stays in front. In a hallway the front three can strike in melee, and a spear can thrust from the back. Fallen companions move to the back and take no turns.</p>
-      <div className="row">
+        <span className="muted">Order</span>
         {state.party.map((member, index) =>
           member ? (
             <span key={member.id} className="march-slot">
-              {index + 1}. {member.name} {index < 3 ? 'Front' : 'Back'}
-              {index > 0 && index < 5 && (
-                <button onClick={() => act({ type: 'REORDER_PARTY', fromIndex: index, toIndex: index + 1 })}>Back</button>
+              {index + 1}.{member.name}{partyLeader(state.party)?.id === member.id ? '*' : ''}{index < 3 ? 'F' : 'B'}
+              {index > 0 && (
+                <button onClick={() => act({ type: 'REORDER_PARTY', fromIndex: index, toIndex: index - 1 })}>‹</button>
               )}
-              {index > 1 && (
-                <button onClick={() => act({ type: 'REORDER_PARTY', fromIndex: index, toIndex: index - 1 })}>Forward</button>
+              {index < 5 && (
+                <button onClick={() => act({ type: 'REORDER_PARTY', fromIndex: index, toIndex: index + 1 })}>›</button>
               )}
             </span>
           ) : null,
         )}
+        {!bearer && <span className="muted">no torch</span>}
       </div>
     </div>
   );
@@ -1831,9 +1918,23 @@ function CombatOrders({
             Item
           </button>
           <button onClick={() => act({ type: 'COMBAT_DEFEND' })}>Defend</button>
-          <button onClick={() => act({ type: 'COMBAT_FLEE' })} disabled={!combat.canFlee}>
+          <button onClick={() => act({ type: 'COMBAT_FLEE' })} disabled={!combat.canFlee || combat.fleeAttemptedRound === combat.round}>
             Flee
           </button>
+          {abilitiesFor(actor.baseClass, actor.level).map((ability) => {
+            const used = combat.abilityUses?.[`${actor.id}:${ability.id}`] ?? 0;
+            const left = Math.max(0, ability.usesPerFight - used);
+            return (
+              <button
+                key={ability.id}
+                disabled={left <= 0}
+                title={ability.summary}
+                onClick={() => act({ type: 'COMBAT_ABILITY', abilityId: ability.id, targetId: selectedTarget ?? undefined })}
+              >
+                {ability.name} ({left})
+              </button>
+            );
+          })}
           <button onClick={() => act({ type: 'COMBAT_BACKUP' })}>Draw backup</button>
         </div>
       )}
@@ -2254,6 +2355,12 @@ function CharacterSheet({
                 </div>
               ))}
             </div>
+            <div className="attr-help">
+              {ATTR_KEYS.map((key) => (
+                <p key={key} className="sheet-note">{ATTRIBUTE_HELP[key]}</p>
+              ))}
+            </div>
+            <PathPreview character={selected} />
             <h3>Equipped</h3>
             {(['mainHand', 'offHand', 'armor'] as const).map((slotName) => {
               const item = equipped(slotName);
@@ -2414,7 +2521,7 @@ function ExploreItems({
 }
 
 function TavernPanel({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
-  const guest = findMember(state.party, state.tavernGuestId) ?? state.party[0];
+  const guest = findMember(state.party, state.tavernGuestId) ?? partyLeader(state.party) ?? state.party.find(Boolean);
   const drinks = GILDED_FLAGON.menu.filter((item) => item.kind === 'drink');
   const food = GILDED_FLAGON.menu.filter((item) => item.kind === 'food');
   const hero = state.heroes.find((entry) => entry.id === state.activeHeroId);
@@ -2571,6 +2678,93 @@ function learnerOf(character: Character): string {
   return character.baseClass ?? 'fighter';
 }
 
+function PathPreview({ character }: { character: Character }) {
+  const paths = pathPreviewFor(character);
+  if (!paths.length) return null;
+  return (
+    <div className="path-preview">
+      <h3>Coming later</h3>
+      <p className="muted">Promotion paths and auras are shown here only. They are not open yet. Auras will touch the 2×3 neighbors: beside you, and the slot in front or behind.</p>
+      {paths.map((path) => (
+        <div key={path.id} className="path-card">
+          <strong>{path.name}</strong>
+          <p className="muted">{path.focus}</p>
+          {path.auras.map((aura) => (
+            <p key={aura.name} className="muted">{aura.name}: {aura.effect}</p>
+          ))}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function RespecPanel({ character, act }: { character: Character; act: (a: GameAction) => void }) {
+  const [attrs, setAttrs] = useState(() => suggestedBuild(character.race, character.baseClass, character.disciplines[0]));
+  const [humanKind, setHumanKind] = useState<'one' | 'two'>('two');
+  const [humanOne, setHumanOne] = useState<AttrKey>('str');
+  const [humanTwo, setHumanTwo] = useState<[AttrKey, AttrKey]>(['str', 'con']);
+  const bonus: HumanBonus = humanKind === 'one' ? { kind: 'one', key: humanOne } : { kind: 'two', keys: humanTwo };
+  const problem = validatePointBuy(attrs);
+  return (
+    <div className="stack">
+      <p className="gold">One free respec under the new attribute rules.</p>
+      {ATTR_KEYS.map((key) => (
+        <div className="row" key={key}>
+          <span>{key.toUpperCase()} {attrs[key]}</span>
+          <button onClick={() => setAttrs((current) => ({ ...current, [key]: Math.max(8, current[key] - 1) }))}>−</button>
+          <button
+            onClick={() =>
+              setAttrs((current) => {
+                const nextScore = current[key] + 1;
+                if (nextScore > 16) return current;
+                const next = { ...current, [key]: nextScore };
+                return pointBuySpent(next) > 24 ? current : next;
+              })
+            }
+          >
+            +
+          </button>
+        </div>
+      ))}
+      {character.race === 'human' && (
+        <div className="row">
+          <button className={humanKind === 'one' ? 'primary' : ''} onClick={() => setHumanKind('one')}>+2 to one</button>
+          <button className={humanKind === 'two' ? 'primary' : ''} onClick={() => setHumanKind('two')}>+1 to two</button>
+          {humanKind === 'one' ? (
+            <select value={humanOne} onChange={(e) => setHumanOne(e.target.value as AttrKey)}>
+              {ATTR_KEYS.map((key) => <option key={key} value={key}>{key}</option>)}
+            </select>
+          ) : (
+            <>
+              <select value={humanTwo[0]} onChange={(e) => setHumanTwo([e.target.value as AttrKey, humanTwo[1]])}>
+                {ATTR_KEYS.map((key) => <option key={key} value={key}>{key}</option>)}
+              </select>
+              <select value={humanTwo[1]} onChange={(e) => setHumanTwo([humanTwo[0], e.target.value as AttrKey])}>
+                {ATTR_KEYS.map((key) => <option key={key} value={key}>{key}</option>)}
+              </select>
+            </>
+          )}
+        </div>
+      )}
+      <button
+        className="primary"
+        disabled={!!problem || (character.race === 'human' && humanKind === 'two' && humanTwo[0] === humanTwo[1])}
+        onClick={() =>
+          act({
+            type: 'RESPEC_ATTRIBUTES',
+            characterId: character.id,
+            attributes: attrs,
+            humanBonus: character.race === 'human' ? { kind: bonus.kind, keys: bonus.kind === 'one' ? [bonus.key] : [...bonus.keys] } : null,
+          })
+        }
+      >
+        Take the free respec
+      </button>
+      {problem && <p className="muted">{problem}</p>}
+    </div>
+  );
+}
+
 function CurseList({
   state,
   act,
@@ -2593,7 +2787,7 @@ function CurseList({
             {member.name}: {itemLabel(item)}
           </span>
           <button onClick={() => act({ type: 'TEMPLE_UNCURSE', characterId: member.id, instanceId: item.instanceId })}>
-            Break Curse (40 gp)
+            Break Curse ({TEMPLE_UNCURSE_COST} gp)
           </button>
         </div>
       ))}

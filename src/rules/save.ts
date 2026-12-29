@@ -3,6 +3,7 @@ import { defaultQuickSlots, refreshDerived } from './character';
 import { startingHp } from './resources';
 import { heroFromCharacter } from './heroes';
 import { emptyParty, normalizeParty } from './party';
+import { clampAttributes } from '../data/attributes';
 import { SAVE_KEY, type Character, type GameState } from './types';
 
 type CharacterAttributes = Character['attributes'] & { pie?: number };
@@ -27,6 +28,16 @@ function normalizeCharacter(member: Character): Character {
   }
   if (!member.sheetHand) member.sheetHand = 'patrick';
   if (!member.portraitId) member.portraitId = 'lantern';
+  if (member.attributes) member.attributes = clampAttributes(member.attributes);
+  if (member.rareAttributeGains == null) member.rareAttributeGains = 0;
+  if (member.promotionAttributeSpend == null) member.promotionAttributeSpend = 0;
+  if (member.mpRegenCarry == null) member.mpRegenCarry = 0;
+  if (member.attributeRules !== 'pointbuy') {
+    member.attributeRules = 'legacy';
+    if (member.controller !== 'ai' && !member.mercRole && member.attributeRespecAvailable !== false) {
+      member.attributeRespecAvailable = true;
+    }
+  }
   if (member.hpBase == null || !Array.isArray(member.levelHpGains)) {
     const info =
       member.race === 'elf' && member.disciplines?.[0]
@@ -147,6 +158,12 @@ export function deserializeState(raw: string): GameState {
     parsed.combat.lastResultText = parsed.combat.lastResultText ?? parsed.combat.banner ?? '';
     parsed.combat.lastTargetName = parsed.combat.lastTargetName ?? null;
     parsed.combat.playbackQueue = parsed.combat.playbackQueue ?? [];
+    parsed.combat.fleeAttemptedRound = parsed.combat.fleeAttemptedRound ?? null;
+    parsed.combat.abilityUses = parsed.combat.abilityUses ?? {};
+    parsed.combat.wardenCalled = !!parsed.combat.wardenCalled;
+    parsed.combat.ambushReady = parsed.combat.ambushReady ?? {};
+    parsed.combat.markedEnemyId = parsed.combat.markedEnemyId ?? null;
+    parsed.combat.interceptBy = parsed.combat.interceptBy ?? null;
     parsed.combat.enemies = parsed.combat.enemies.map((enemy, index) => ({ ...enemy, rank: enemy.rank ?? index }));
   }
   return parsed;

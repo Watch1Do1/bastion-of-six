@@ -45,7 +45,7 @@ export interface RelicDef {
 }
 
 export const GEAR_BASES: GearBase[] = [
-  { id: 'base_dagger', name: 'Dagger', unidentifiedName: 'Unknown Knife', category: 'weapon', reach: 'frontOnly', damageMin: 1, damageMax: 5, accuracyMod: 1, defenseMod: 0, minItemLevel: 1, valueGold: 42 },
+  { id: 'base_dagger', name: 'Dagger', unidentifiedName: 'Unknown Knife', category: 'weapon', reach: 'frontOnly', damageMin: 1, damageMax: 5, accuracyMod: 2, defenseMod: 0, minItemLevel: 1, valueGold: 42 },
   { id: 'base_sword', name: 'Short Sword', unidentifiedName: 'Unknown Blade', category: 'weapon', reach: 'frontOnly', damageMin: 2, damageMax: 7, accuracyMod: 1, defenseMod: 0, minItemLevel: 1, valueGold: 70 },
   { id: 'base_mace', name: 'Mace', unidentifiedName: 'Unknown Haft', category: 'weapon', reach: 'frontOnly', damageMin: 2, damageMax: 6, accuracyMod: 0, defenseMod: 0, minItemLevel: 1, valueGold: 64 },
   { id: 'base_spear', name: 'Spear', unidentifiedName: 'Unknown Haft', category: 'weapon', reach: 'frontOrPolearm', damageMin: 2, damageMax: 8, accuracyMod: 0, defenseMod: 0, minItemLevel: 2, valueGold: 88 },
@@ -54,7 +54,7 @@ export const GEAR_BASES: GearBase[] = [
   { id: 'base_bow', name: 'Shortbow', unidentifiedName: 'Unknown Bow', category: 'weapon', reach: 'ranged', damageMin: 2, damageMax: 7, accuracyMod: 1, defenseMod: 0, minItemLevel: 2, valueGold: 80, twoHanded: true },
   { id: 'base_wand', name: 'Ash Wand', unidentifiedName: 'Unknown Rod', category: 'weapon', reach: 'ranged', damageMin: 1, damageMax: 4, accuracyMod: 1, defenseMod: 0, minItemLevel: 1, valueGold: 74 },
   { id: 'base_leather', name: 'Leather Armor', unidentifiedName: 'Unknown Hide', category: 'armor', reach: 'frontOnly', damageMin: 0, damageMax: 0, accuracyMod: 0, defenseMod: 2, minItemLevel: 1, valueGold: 60 },
-  { id: 'base_chain', name: 'Chain Shirt', unidentifiedName: 'Unknown Mail', category: 'armor', reach: 'frontOnly', damageMin: 0, damageMax: 0, accuracyMod: 0, defenseMod: 4, minItemLevel: 3, valueGold: 150 },
+  { id: 'base_chain', name: 'Chain Shirt', unidentifiedName: 'Unknown Mail', category: 'armor', reach: 'frontOnly', damageMin: 0, damageMax: 0, accuracyMod: -1, defenseMod: 4, minItemLevel: 3, valueGold: 150 },
   { id: 'base_buckler', name: 'Buckler', unidentifiedName: 'Unknown Disc', category: 'offhand', reach: 'frontOnly', damageMin: 0, damageMax: 0, accuracyMod: 0, defenseMod: 1, minItemLevel: 1, valueGold: 40 },
   { id: 'base_shield', name: 'Kite Shield', unidentifiedName: 'Unknown Shield', category: 'offhand', reach: 'frontOnly', damageMin: 0, damageMax: 0, accuracyMod: 0, defenseMod: 2, minItemLevel: 3, valueGold: 96 },
 ];

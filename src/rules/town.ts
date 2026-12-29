@@ -5,13 +5,12 @@ import {
   TEMPLE_CURE_COST,
   TEMPLE_HEAL_PER_HP,
   TEMPLE_DRAUGHT_COST,
-  TEMPLE_REVIVE_COST,
   menuItemById,
 } from '../data/town';
 import { classDef, disciplineDef, xpToReach } from '../data/progression';
 import { levelHpGain } from './resources';
 import { rollDie } from './rng';
-import { defaultQuickSlots, refreshDerived } from './character';
+import { defaultQuickSlots, menderExploreSlots, menderSpells, refreshDerived } from './character';
 import { spellDef } from '../data/spells';
 import { makeId } from './ids';
 import { findMember, mapParty, occupiedCount, partyMembers, replaceMember } from './party';
@@ -20,6 +19,10 @@ import type { ActionResult, Character, GameState, TownBuilding } from './types';
 import { createDungeonRun } from './explore';
 import { refreshHirePool } from './mercenaries';
 import { persistActiveHero } from './heroes';
+import { partyLeader } from './leader';
+import { applyRaceModifiers, clampAttributes, validatePointBuy, type HumanBonus } from '../data/attributes';
+import { conMod, startingHp } from './resources';
+import type { Attributes, HumanBonusChoice } from './types';
 import { carryHeroHome } from './combat';
 import { heroFallen, partyWiped } from './derived';
 import { chooseTorchBearer, clearWeakened, ensureExpeditionLedger, isFallen, needsBothHands, snapshotExpedition, torchHeld } from './fallen';
@@ -31,7 +34,7 @@ export function enterBuilding(state: GameState, building: TownBuilding): ActionR
   if (building !== 'tavern') next.tavernGuestId = null;
   if (building === 'tavern') {
     persistActiveHero(next);
-    const hero = next.party[0];
+    const hero = partyLeader(next.party);
     if (hero) {
       next.tavernGuestId = hero.id;
       next.selectedCharacterId = hero.id;
@@ -97,28 +100,15 @@ export function templeHeal(state: GameState): ActionResult {
   return { state: next, events: [event('temple_heal')] };
 }
 
-export function templeRevive(state: GameState, characterId: string): ActionResult {
+export function templeRevive(state: GameState, _characterId: string): ActionResult {
   const next = cloneState(state);
-  const target = findMember(next.party, characterId);
-  if (!target || !target.dead) {
-    pushLog(next, 'No fallen companion by that name.');
-    return { state: next, events: [] };
-  }
-  if (next.gold < TEMPLE_REVIVE_COST) {
-    pushLog(next, 'Revival requires more gold.');
-    return { state: next, events: [] };
-  }
-  next.gold -= TEMPLE_REVIVE_COST;
-  next.party = mapParty(next.party, (c) =>
-    c.id === characterId ? { ...c, dead: false, hp: Math.max(1, Math.round(c.maxHp * 0.4)), statuses: [] } : c,
-  );
-  pushLog(next, `${target.name} draws breath again.`);
-  return { state: next, events: [event('revive', target.name)] };
+  pushLog(next, 'The Stillwater Sanctum no longer raises the fallen for a flat fee. Use Kindle the Fallen, a Stillwater Draught, or the mercenary recovery fee.');
+  return { state: next, events: [] };
 }
 
 export function templeBuyDraught(state: GameState, characterId: string): ActionResult {
   const next = cloneState(state);
-  const buyer = findMember(next.party, characterId) ?? next.party[0];
+  const buyer = findMember(next.party, characterId) ?? partyLeader(next.party);
   if (!buyer) return { state: next, events: [] };
   if (next.gold < TEMPLE_DRAUGHT_COST) {
     pushLog(next, 'A Stillwater Draught costs more gold than you have.');
@@ -293,10 +283,6 @@ export function trainLevelUp(state: GameState, characterId: string): ActionResul
   }
   let rng = rngOf(next);
   const bumped = { ...character, level: character.level + 1, attributes: { ...character.attributes } };
-  const stats: (keyof Character['attributes'])[] = ['str', 'dex', 'con', 'int', 'faith', 'luk'];
-  const pick = stats[rng.cursor % stats.length];
-  rng = { seed: rng.seed, cursor: rng.cursor + 1 };
-  if (bumped.attributes[pick] < 18) bumped.attributes[pick] += 1;
   const hpInfo =
     bumped.race === 'elf' && bumped.disciplines[0] ? disciplineDef(bumped.disciplines[0]) : classDef(bumped.baseClass ?? 'fighter');
   const die = rollDie(rng, hpInfo.hpDie);
@@ -316,8 +302,9 @@ export function trainLevelUp(state: GameState, characterId: string): ActionResul
     grown.mercRole = character.mercRole;
     grown.stance = character.stance ?? 'balanced';
     if (character.mercRole === 'mender') {
-      grown.knownSpellIds = ['clr_minor_heal', 'clr_cure_poison'];
+      grown.knownSpellIds = menderSpells(grown.level);
       grown.combatQuickSlots = ['clr_minor_heal', 'clr_cure_poison', null];
+      grown.exploreQuickSlots = menderExploreSlots(grown.level);
     } else {
       grown.knownSpellIds = [];
       grown.combatQuickSlots = [null, null, null];
@@ -332,6 +319,64 @@ export function trainLevelUp(state: GameState, characterId: string): ActionResul
   next.party = replaceMember(next.party, grown);
   pushLog(next, `${grown.name} reaches level ${grown.level}. ${grown.lastHpRoll}.`);
   return { state: next, events: [event('level_up', grown.lastHpRoll ?? grown.name)] };
+}
+
+function asHumanBonus(choice: HumanBonusChoice | null | undefined): HumanBonus | null {
+  if (!choice) return null;
+  const keys = choice.keys.filter((key): key is HumanBonus extends { kind: 'one'; key: infer K } ? K : never =>
+    key === 'str' || key === 'dex' || key === 'con' || key === 'int' || key === 'faith' || key === 'luk',
+  );
+  if (choice.kind === 'one' && keys[0]) return { kind: 'one', key: keys[0] };
+  if (choice.kind === 'two' && keys[0] && keys[1] && keys[0] !== keys[1]) return { kind: 'two', keys: [keys[0], keys[1]] };
+  return null;
+}
+
+export function respecAttributes(
+  state: GameState,
+  characterId: string,
+  attributes: Attributes,
+  humanBonus?: HumanBonusChoice | null,
+): ActionResult {
+  const next = cloneState(state);
+  const character = findMember(next.party, characterId);
+  if (!character || character.controller !== 'player' || character.mercRole) {
+    pushLog(next, 'Only the hero may take the free respec.');
+    return { state: next, events: [] };
+  }
+  if (!character.attributeRespecAvailable) {
+    pushLog(next, 'This hero has already taken the free respec, or was raised under the new rules.');
+    return { state: next, events: [] };
+  }
+  const problem = validatePointBuy(attributes);
+  if (problem) {
+    pushLog(next, problem);
+    return { state: next, events: [] };
+  }
+  const bonus = character.race === 'human' ? asHumanBonus(humanBonus) : null;
+  if (character.race === 'human' && !bonus) {
+    pushLog(next, 'Humans take +2 to one attribute, or +1 to two different attributes.');
+    return { state: next, events: [] };
+  }
+  const oldCon = character.attributes.con;
+  const finalAttrs = clampAttributes(applyRaceModifiers(attributes, character.race, bonus));
+  const info =
+    character.race === 'elf' && character.disciplines[0] ? disciplineDef(character.disciplines[0]) : classDef(character.baseClass ?? 'fighter');
+  const delta = conMod(finalAttrs.con) - conMod(oldCon);
+  const rebuilt: Character = {
+    ...character,
+    attributes: finalAttrs,
+    hpBase: startingHp(info.baseHp, finalAttrs.con),
+    levelHpGains: (character.levelHpGains ?? []).map((gain) => Math.max(1, gain + delta)),
+    attributeRespecAvailable: false,
+    attributeRules: 'pointbuy',
+    humanBonus: character.race === 'human' ? humanBonus ?? null : null,
+  };
+  const grown = refreshDerived(rebuilt);
+  grown.hp = grown.maxHp;
+  grown.mp = grown.maxMp;
+  next.party = replaceMember(next.party, grown);
+  pushLog(next, `${grown.name} resettles under the new attribute rules. The free respec is spent.`);
+  return { state: next, events: [event('respec', grown.name)] };
 }
 
 export function tavernMeal(state: GameState, mealId: string): ActionResult {
@@ -374,7 +419,7 @@ export function enterDungeon(state: GameState): ActionResult {
   next.dungeon.mealBuffId = partyMembers(next.party).find((c) => c.activeMealBuff)?.activeMealBuff?.buffId ?? null;
   snapshotExpedition(next);
   ensureExpeditionLedger(next);
-  next.dungeon.torchBearerId = chooseTorchBearer(next)?.id ?? next.party[0]?.id ?? null;
+  next.dungeon.torchBearerId = chooseTorchBearer(next)?.id ?? partyLeader(next.party)?.id ?? null;
   next.expeditionLoss = null;
   next.screen = 'dungeon';
   next.combat = null;

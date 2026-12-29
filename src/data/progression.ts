@@ -55,8 +55,8 @@ export const HUMAN_CLASSES: ClassDef[] = [
     startingSpells: [],
     laterSpells: [],
     promotions: [
-      { id: 'knight', name: 'Knight', focus: 'Pure tanking, armor mastery, defensive adjacency auras.' },
-      { id: 'paladin', name: 'Paladin', focus: 'Hybrid martial/sacred kit, minor healing, undead bane.' },
+      { id: 'knight', name: 'Knight', focus: 'Pure martial path. Better armor, defensive stances, higher HP growth. No spells. Coming later at the Mentors\' Hall.' },
+      { id: 'paladin', name: 'Paladin', focus: 'Hybrid path. A small holy list, undead bonuses, and medium armor. Coming later at the Mentors\' Hall.' },
     ],
     playable: true,
   },
@@ -83,8 +83,8 @@ export const HUMAN_CLASSES: ClassDef[] = [
       { level: 5, spellId: 'clr_sanctuary' },
     ],
     promotions: [
-      { id: 'high_priest', name: 'High Priest', focus: 'Potent group heals, resurrection efficiency, barrier spells.' },
-      { id: 'inquisitor', name: 'Inquisitor', focus: 'Offensive radiance, silence/dispel, frontline mace proficiency.' },
+      { id: 'high_priest', name: 'High Priest', focus: 'Stronger party healing and revival. Coming later at the Mentors\' Hall.' },
+      { id: 'inquisitor', name: 'Inquisitor', focus: 'Offensive holy damage, dispel and silence, and better weapon use. Coming later at the Mentors\' Hall.' },
     ],
     playable: true,
   },
@@ -108,8 +108,8 @@ export const HUMAN_CLASSES: ClassDef[] = [
       { level: 5, spellId: 'mag_stonebind' },
     ],
     promotions: [
-      { id: 'archmage', name: 'Archmage', focus: 'Expanded mana pool, multi-target ruin spells, elemental pen.' },
-      { id: 'chronomancer', name: 'Chronomancer', focus: 'Initiative manipulation, haste/slow, cooldown rewinding.' },
+      { id: 'archmage', name: 'Archmage', focus: 'Larger mana and stronger area and single-target spells. Coming later at the Mentors\' Hall.' },
+      { id: 'chronomancer', name: 'Chronomancer', focus: 'Initiative, haste and slow, and limited turn tricks. Coming later at the Mentors\' Hall.' },
     ],
     playable: true,
   },
@@ -126,8 +126,8 @@ export const HUMAN_CLASSES: ClassDef[] = [
     startingSpells: [],
     laterSpells: [],
     promotions: [
-      { id: 'master_thief', name: 'Master Thief', focus: 'Trap mastery, lockpicking, utility expertise.' },
-      { id: 'assassin', name: 'Assassin', focus: 'Guaranteed crit setup, poisons, stealth back-line reach.' },
+      { id: 'master_thief', name: 'Master Thief', focus: 'Traps, locks, scouting, and finding gear. Coming later at the Mentors\' Hall.' },
+      { id: 'assassin', name: 'Assassin', focus: 'Ambush, critical setup, and poison. Coming later at the Mentors\' Hall.' },
     ],
     playable: true,
   },
@@ -173,8 +173,8 @@ export const DISCIPLINES: DisciplineDef[] = [
       { level: 5, spellId: 'aet_starlit' },
     ],
     promotions: [
-      { id: 'aether_verdant', name: 'Aether + Verdant', focus: 'Living Ward: regenerating force shields & mana-to-HP siphons.' },
-      { id: 'aether_umbral', name: 'Aether + Umbral', focus: 'Riftwalker: gravity pulls, phase evasion, piercing void lances.' },
+      { id: 'aether_verdant', name: 'Aether + Verdant', focus: 'A durable battle-mage: wards and regeneration, strong sustain. Coming later.' },
+      { id: 'aether_umbral', name: 'Aether + Umbral', focus: 'A control caster with phase tools and debuffs. Coming later.' },
     ],
     playable: true,
   },
@@ -199,8 +199,8 @@ export const DISCIPLINES: DisciplineDef[] = [
       { level: 5, spellId: 'ver_deep_root' },
     ],
     promotions: [
-      { id: 'verdant_aether', name: 'Verdant + Aether', focus: 'Sylvan Conduit: harmonic mana sharing across adjacent slots.' },
-      { id: 'verdant_umbral', name: 'Verdant + Umbral', focus: 'Blightweaver: decay DoTs, parasitic drains, corpse detonation.' },
+      { id: 'verdant_aether', name: 'Verdant + Aether', focus: 'A durable battle-mage: wards and regeneration, strong sustain. Coming later.' },
+      { id: 'verdant_umbral', name: 'Verdant + Umbral', focus: 'Healing plus disable and stealth, useful in a hard delve. Coming later.' },
     ],
     playable: true,
   },
@@ -225,8 +225,8 @@ export const DISCIPLINES: DisciplineDef[] = [
       { level: 5, spellId: 'umb_wither' },
     ],
     promotions: [
-      { id: 'umbral_aether', name: 'Umbral + Aether', focus: 'Astral Shade: spectral clones, phase-skip initiative tricks.' },
-      { id: 'umbral_verdant', name: 'Umbral + Verdant', focus: 'Briar Stalker: paralytic thorns, blind clouds, bleed synergy.' },
+      { id: 'umbral_aether', name: 'Umbral + Aether', focus: 'A control caster with phase tools and debuffs. Coming later.' },
+      { id: 'umbral_verdant', name: 'Umbral + Verdant', focus: 'Healing plus disable and stealth, useful in a hard delve. Coming later.' },
     ],
     playable: true,
   },
@@ -347,11 +347,12 @@ export const DISCIPLINES: DisciplineDef[] = [
 ];
 
 export const AURA_DEFS = [
-  { id: 'knight_aegis', name: "Knight's Aegis", unlockLevel: 16, effect: '+2 Defense to adjacent slots.' },
-  { id: 'paladin_bulwark', name: "Paladin's Bulwark", unlockLevel: 16, effect: '+15% resist to adjacent slots.' },
-  { id: 'verdant_pulse', name: 'Verdant Pulse', unlockLevel: 16, effect: 'Restore HP to adjacent allies each round.' },
-  { id: 'umbral_veil', name: 'Umbral Veil', unlockLevel: 16, effect: 'Reduce enemy aggro weight.' },
-  { id: 'field_cadence', name: 'Field Cadence', unlockLevel: 16, effect: '+1 Accuracy and +2 Initiative to neighbors.' },
+  { id: 'shield_wall', name: 'Shield Wall', unlockLevel: 16, effect: 'Adjacent allies gain Defense. Coming later.' },
+  { id: 'intercept', name: 'Intercept', unlockLevel: 16, effect: 'Chance to take a blow aimed at an adjacent ally. Coming later.' },
+  { id: 'aura_of_resolve', name: 'Aura of Resolve', unlockLevel: 16, effect: 'Minor resistance or a little Accuracy for adjacent allies. Coming later.' },
+  { id: 'healing_presence', name: 'Healing Presence', unlockLevel: 16, effect: 'A small HP recovery each round for adjacent allies. Coming later.' },
+  { id: 'living_canopy', name: 'Living Canopy', unlockLevel: 16, effect: 'Adjacent allies recover a little HP. Coming later.' },
+  { id: 'shroud', name: 'Shroud', unlockLevel: 16, effect: 'Adjacent allies are a little harder to hit. Coming later.' },
 ];
 
 export function xpToReach(level: number): number {

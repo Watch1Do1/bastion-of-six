@@ -1,4 +1,5 @@
 import { createCharacter } from './character';
+import { rollPointBuy } from '../data/attributes';
 import {
   breakCamp,
   campTick,
@@ -21,6 +22,7 @@ import {
   combatCast,
   combatDefend,
   combatFlee,
+  combatAbility,
   combatItem,
   combatTimeout,
   combatPassTorch,
@@ -51,6 +53,7 @@ import {
   templeRevive,
   templeBuyDraught,
   trainLevelUp,
+  respecAttributes,
   unequipItem,
 } from './town';
 import {
@@ -67,6 +70,7 @@ import {
 } from './loot';
 import { createNewGame } from './newGame';
 import { HERO_CAP, deployHero, heroFromCharacter, persistActiveHero } from './heroes';
+import { partyLeader } from './leader';
 import {
   claimFreeMercenary,
   claimStarters,
@@ -124,7 +128,7 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
       deployHero(next, action.heroId);
       next.screen = 'town';
       next.townBuilding = 'square';
-      pushLog(next, `${next.party[0]?.name ?? 'The hero'} takes the lantern.`);
+      pushLog(next, `${partyLeader(next.party)?.name ?? 'The hero'} takes the lantern.`);
       return { state: next, events: [event('play_hero', action.heroId)] };
     }
     case 'BEGIN_CREATE_HERO': {
@@ -162,7 +166,7 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
     }
     case 'REMOVE_CHARACTER': {
       const next = cloneState(state);
-      if (next.party[0]?.id === action.characterId) {
+      if (partyLeader(next.party)?.id === action.characterId || next.activeHeroId === action.characterId) {
         pushLog(next, 'The hero stays with this roster.');
         return { state: next, events: [] };
       }
@@ -170,8 +174,8 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
     }
     case 'REORDER_PARTY': {
       const next = cloneState(state);
-      if (action.fromIndex <= 0 || action.toIndex <= 0 || action.fromIndex > 5 || action.toIndex > 5) {
-        pushLog(next, 'The hero keeps the first place. Mercenaries never lead.');
+      if (action.fromIndex < 0 || action.toIndex < 0 || action.fromIndex > 5 || action.toIndex > 5 || action.fromIndex === action.toIndex) {
+        pushLog(next, 'That marching step is not open.');
         return { state: next, events: [] };
       }
       next.party = swapSlots(next.party, action.fromIndex, action.toIndex);
@@ -186,14 +190,14 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
         return { state: next, events: [] };
       }
       deployHero(next, hero.id);
-      const leader = next.party[0];
+      const leader = partyLeader(next.party);
       if (leader && !leader.inventory.some((item) => item.templateId === 'camp_kit')) {
         leader.inventory.push(
           { instanceId: `${leader.id}_kit`, templateId: 'camp_kit', isIdentified: true, quantity: 2 },
           { instanceId: `${leader.id}_pot`, templateId: 'con_potion', isIdentified: true, quantity: 2 },
           { instanceId: `${leader.id}_torch`, templateId: 'con_torch', isIdentified: true, quantity: 2 },
         );
-        next.party[0] = leader;
+        next.party = next.party.map((slot) => (slot?.id === leader.id ? leader : slot)) as typeof next.party;
       }
       next.screen = 'town';
       next.townBuilding = 'square';
@@ -240,6 +244,8 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
       return unequipItem(state, action.characterId, action.slot);
     case 'TRAIN_LEVEL_UP':
       return trainLevelUp(state, action.characterId);
+    case 'RESPEC_ATTRIBUTES':
+      return respecAttributes(state, action.characterId, action.attributes, action.humanBonus);
     case 'TAVERN_MEAL':
       return tavernMeal(state, action.mealId);
     case 'ENTER_DUNGEON':
@@ -305,6 +311,8 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
       return combatDefend(state);
     case 'COMBAT_FLEE':
       return combatFlee(state);
+    case 'COMBAT_ABILITY':
+      return combatAbility(state, action.abilityId, action.targetId);
     case 'COMBAT_PASS_TORCH':
       return combatPassTorch(state, action.characterId);
     case 'COMBAT_BACKUP':
@@ -364,20 +372,8 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
 }
 
 export function rollAttributes(seed: number, cursor: number): { attributes: Character['attributes']; cursor: number } {
-  let c = cursor;
-  const roll = () => {
-    const a = 1 + ((seed + c * 17) % 6);
-    c += 1;
-    const b = 1 + ((seed + c * 31) % 6);
-    c += 1;
-    const d = 1 + ((seed + c * 13) % 6);
-    c += 1;
-    return a + b + d;
-  };
-  return {
-    attributes: { str: roll(), dex: roll(), con: roll(), int: roll(), faith: roll(), luk: roll() },
-    cursor: c,
-  };
+  const rolled = rollPointBuy(seed, cursor);
+  return { attributes: rolled.attributes, cursor: rolled.cursor };
 }
 
 export { createCharacter };

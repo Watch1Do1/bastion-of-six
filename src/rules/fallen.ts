@@ -14,6 +14,7 @@ import {
 } from '../data/revival';
 import { resolveItem } from './gear';
 import { characterAccuracy, characterDefense, livingParty, slotOf } from './derived';
+import { partyLeader } from './leader';
 import { findMember, mapParty, partyMembers } from './party';
 import { pushLog } from './stateUtil';
 import type { Character, DungeonRun, ExpeditionLoss, GameState, ItemInstance, PartySlots } from './types';
@@ -105,20 +106,27 @@ export function settleFallen(state: GameState): void {
   }
 }
 
-/** Hero stays in slot 1. Living mercenaries keep the front. Fallen mercenaries take the back row. */
+/**
+ * Fallen companions move to an empty back slot when one is free.
+ * Living members, including a caster already in the back, keep their places.
+ */
 export function moveFallenBack(party: PartySlots): PartySlots {
-  const hero = party[0];
-  const mercs = party.slice(1).filter((slot): slot is Character => !!slot);
-  const living = mercs.filter((member) => !isFallen(member));
-  const fallen = mercs.filter((member) => isFallen(member));
-  const next: PartySlots = [hero, null, null, null, null, null];
-  living.forEach((member, index) => {
-    next[index + 1] = member;
-  });
-  let back = 5;
-  for (const member of fallen) {
-    while (back > 0 && next[back]) back -= 1;
-    if (back > 0) next[back] = member;
+  const next = [...party] as PartySlots;
+  const livingLeft = next.some((member) => member && !isFallen(member));
+  if (!livingLeft) return next;
+  for (let index = 0; index < next.length; index += 1) {
+    const member = next[index];
+    if (!member || !isFallen(member) || BACK_SLOTS.includes(index)) continue;
+    let dest = -1;
+    for (let back = 5; back >= 3; back -= 1) {
+      if (!next[back]) {
+        dest = back;
+        break;
+      }
+    }
+    if (dest < 0) continue;
+    next[dest] = member;
+    next[index] = null;
   }
   return next;
 }
@@ -299,7 +307,7 @@ export function carrierWithDraught(state: GameState): { member: Character; item:
 
 /** After a won fight, a living Mender or a carried draught can raise a fallen hero. */
 export function tryReviveFallenHero(state: GameState): boolean {
-  const hero = state.party[0];
+  const hero = partyLeader(state.party);
   if (!hero || !isFallen(hero)) return true;
   if (livingParty(state.party).length === 0) return false;
   const mender = livingMender(state);

@@ -104,7 +104,7 @@ Dual-discipline elves later pay 1 extra mana, or cast the second list at reduced
 | Ossuary Reliquary | constructed | 16 | 30 | 3–7 | A slow construct with thick Defense. | 36 | Worked stone and fittings. |
 | Barrow Wight | undead | 15 | 28 | 4–9 | Undead. A hit drinks a little life back. Weak to holy harm. | 40 | Barrow coin and rare grave-gear. |
 | Fallen Knight | undead | 16 | 32 | 4–10 | A heavy undead blade. Ignores poison and sleep. Weak to holy harm. | 44 | The best ordinary chance at arms. |
-| Warden of the Ossuary | boss | 16 | 78 | 5–11 | Boss undead. Drains on a hit and calls the dead. Weak to holy harm. | 240 | The Warden’s coffer always holds a good piece, and can hold a relic. |
+| Warden of the Ossuary | boss | 16 | 78 | 5–11 | Boss undead. Drains on a hit. Once, near half health, calls one skeleton. The fight stays the same size for every party. Weak to holy harm. | 240 | The Warden’s coffer always holds a good piece, and can hold a relic. |
 
 ### Floor encounter tables
 
@@ -138,7 +138,7 @@ Floor 3:
 
 Party size, locked when the expedition starts, changes how many monsters appear and how often in ordinary fights. Monster stats stay fixed. The Warden stays as authored.
 
-Hearthwatch buildings: The Lantern Lodge (Lodge), The Stillwater Sanctum (Sanctum), The Brass Needle (Outfitter), The Sixfold Hall (Mentors' Hall), The Gilded Flagon (Tavern). Unknown gear is named at The Brass Needle or with Identify. Curses and mercenary recovery stay at the Sanctum.
+Hearthwatch buildings: The Lantern Lodge (Lodge), The Stillwater Sanctum (Sanctum), The Brass Needle (Outfitter), The Sixfold Hall (Mentors' Hall), The Gilded Flagon (Tavern). Unknown gear is named at The Brass Needle or with Identify. Breaking a curse costs 70 gold, and the owner keeps the cleansed piece. Mercenary recovery stays at the Sanctum. The Sanctum no longer raises the fallen for a flat fee.
 
 ## Light and walls
 
@@ -172,7 +172,7 @@ A torch takes one hand. The torchbearer cannot use a two-handed weapon, a bow, o
 
 Camp only in a room. One living companion may stand watch: the watcher recovers less, and the ambush chance is halved. A lone hero can rest with no watch.
 
-At 0 HP a companion is Fallen. They stay in the party, take no turns, and mercenaries move to the back. Healing and camping do not raise them. Kindle the Fallen, or a Stillwater Draught from The Stillwater Sanctum, brings them back at low HP and weakened until they rest. If the hero is still fallen when the expedition ends, the hero is carried home and loses gold and loot found on that expedition. Experience and gear brought in are kept.
+At 0 HP a companion is Fallen. They stay in the party and take no turns. A fallen member in the front moves to an empty back slot only while someone still stands. Living members keep their places. Healing and camping do not raise them. Kindle the Fallen, or a Stillwater Draught from The Stillwater Sanctum, brings them back at low HP and weakened until they rest. Clerics and Menders both learn Kindle the Fallen at level 4. If the hero is still fallen when the expedition ends, the hero is carried home and loses gold and loot found on that expedition. Experience and gear brought in are kept.
 
 Ordinary fights can surprise either side, about 10% each way before modifiers. A Scout or a Rogue improves the party's odds. Exploring without light makes an enemy surprise more likely. The surprised side loses its first turn. The Warden fight has no surprise.
 
@@ -192,7 +192,47 @@ Relics:
 - Warden Mail: Rings taken from the Warden’s watch. They sit cold and sure.
 - Hearthwatch Aegis: A town shield carried down and never carried back up.
 
-Most ordinary fights leave gold or a draught. Equipment turns up about once every 5 to 7 fights. If the first fights find nothing, fight 3 grants a piece, and a tenth fight without gear always yields one. A gear find arrives in a coffer. Room chests remain a strong source. The Warden always leaves at least one good piece.
+Most ordinary fights leave gold or a draught. Equipment turns up about once every 5 to 7 fights. If the first fights find nothing, fight 3 grants a piece, and a tenth fight without gear always yields one. A gear find arrives in a coffer. Room chests remain a strong source. The Warden always leaves at least one good piece. Shop pieces and generated bases share the same damage, Accuracy, Defense, and price. A Dagger is Accuracy +2. A Chain Shirt is Accuracy −1.
+
+## Formation, attributes, and arts
+
+The hero leads the company and may stand in any of the six slots. With companions, casters default toward the back. The back rank has no Defense penalty.
+
+Each attribute starts at 8. Creation spends 24 points. Scores above 13 cost more, and creation stops at 16 before race. Humans add +2 total: +2 to one attribute, or +1 to two. Elves gain +2 DEX and +2 INT, and lose 2 STR and 2 CON. The hard cap is 18. Ordinary levels grant no attribute points. Luck helps trap work, shrugging off poison, chill, and drain, and a small lift to found gear. Luck adds half its modifier, rounded down, to a chest disarm. Luck does not improve critical hits. Old saves keep their scores, clamped to 18, and may take one free respec at The Sixfold Hall.
+
+Walking restores no hit points. Mana returns at 0.4% of maximum mana per step. Fractions accumulate, and there is no 1-point minimum. A meal’s mana bonus applies to that recovery. Healing cast outside combat uses the same level bonus as healing in combat.
+
+The company may try to flee once each round. A failed retreat costs the acting companion’s turn. Defend lasts until that companion’s next turn. Encounter experience is shared by the expedition party size, so a larger company does not level faster merely because more monsters appear.
+
+Fighters and Rogues learn arts that spend no mana:
+
+| Art | Class | Level | Uses | Effect |
+| --- | --- | --- | --- | --- |
+| Hold Fast | Fighter | 1 | 2 per fight | +4 Defense until the next turn |
+| Sundering Blow | Fighter | 3 | 1 per fight | A heavy melee blow for +4 damage. Hallway rank rules still apply |
+| Stand Between | Fighter | 5 | 1 per fight | The next blow aimed at an adjacent ally lands on the Fighter |
+| Low Cut | Rogue | 1 | 2 per fight | A melee cut that leaves grave-oil. The oil bites the living and the undead |
+| Set the Ambush | Rogue | 3 | 1 per fight | The next connecting strike is a critical hit |
+| Open the Guard | Rogue | 5 | 1 per fight | The next hit against the marked foe is a critical hit |
+
+Promotion paths and auras are shown on the character sheet and at The Sixfold Hall, and marked as coming later. Human paths: Knight or Paladin, High Priest or Inquisitor, Archmage or Chronomancer, Master Thief or Assassin. An elf later adds a second discipline. Hybrid directions are Aether + Verdant, Aether + Umbral, and Verdant + Umbral. Auras will touch the 2×3 neighbors: beside you, and the slot in front or behind.
+
+## Tavern fare
+
+No dish is strictly worse than a cheaper one. The quiet effects are:
+
+| Fare | Price | Quiet effect |
+| --- | --- | --- |
+| Lantern Tea | 4 | Mana returns a little sooner while walking |
+| Hearthwatch Cider | 5 | Defense +1 |
+| Brown Bread and Soft Cheese | 6 | Trap work +1 |
+| Ossuary Dark Stout | 6 | Accuracy +1 |
+| Honeyed Mead | 7 | Mana returns sooner while walking |
+| Spiced Mulled Wine | 8 | Defense +1, and mana returns a touch sooner |
+| Pickled River Roots | 8 | Trap work +2 |
+| Mushroom-and-Barley Stew | 10 | Defense +1 and trap work +1 |
+| Smoked Ossuary Trout | 11 | Mana returns sooner while walking |
+| Roast Boar Plate | 14 | Accuracy +1 and Defense +1 |
 
 Combat equipment chances:
 - combat_f1_beast: gear 10% per fight, consumable coffer 18% when no gear drops

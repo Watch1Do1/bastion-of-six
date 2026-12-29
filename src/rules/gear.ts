@@ -24,7 +24,7 @@ export interface ResolvedItem extends ItemTemplate {
 
 export function resolveItem(item: ItemInstance): ResolvedItem {
   if (item.generated) {
-    const gear = item.generated;
+    const gear = item.curseBroken ? { ...item.generated, cursed: false, curseNote: undefined } : item.generated;
     return {
       templateId: item.templateId,
       name: gear.name,
@@ -53,6 +53,8 @@ export function resolveItem(item: ItemInstance): ResolvedItem {
   const tmpl = itemTemplate(item.templateId);
   return {
     ...tmpl,
+    cursed: item.curseBroken ? false : tmpl.cursed,
+    curseNote: item.curseBroken ? undefined : tmpl.curseNote,
     hpBonus: 0,
     mpBonus: 0,
     poisonResist: 0,
@@ -75,12 +77,13 @@ function basesFor(itemLevel: number, category?: ItemCategory): GearBase[] {
   return pool.length ? pool : GEAR_BASES.filter((base) => !category || base.category === category);
 }
 
-function rollRarity(rng: RngState, itemLevel: number, relicChance: number): { rng: RngState; rarity: ItemRarity } {
+function rollRarity(rng: RngState, itemLevel: number, relicChance: number, luckMod = 0): { rng: RngState; rarity: ItemRarity } {
   const relic = chance(rng, relicChance);
   if (relic.hit) return { rng: relic.rng, rarity: 'relic' };
   const roll = nextInt(relic.rng, 1, 100);
-  if (roll.value <= 58) return { rng: roll.rng, rarity: 'common' };
-  if (roll.value <= 88) return { rng: roll.rng, rarity: 'fine' };
+  const adjusted = roll.value - luckMod;
+  if (adjusted <= 58) return { rng: roll.rng, rarity: 'common' };
+  if (adjusted <= 88) return { rng: roll.rng, rarity: 'fine' };
   return { rng: roll.rng, rarity: itemLevel >= 2 ? 'rare' : 'fine' };
 }
 
@@ -146,11 +149,11 @@ const BASE_TEMPLATE: Record<string, string> = {
 
 export function generateGear(
   rng: RngState,
-  opts: { itemLevel: number; category?: ItemCategory; relicChance?: number; forceRarity?: ItemRarity },
+  opts: { itemLevel: number; category?: ItemCategory; relicChance?: number; forceRarity?: ItemRarity; luckMod?: number },
 ): { rng: RngState; gear: GeneratedGear; templateId: string } {
   const rarityRoll = opts.forceRarity
     ? { rng, rarity: opts.forceRarity }
-    : rollRarity(rng, opts.itemLevel, opts.relicChance ?? 0);
+    : rollRarity(rng, opts.itemLevel, opts.relicChance ?? 0, opts.luckMod ?? 0);
   let cursor = rarityRoll.rng;
   if (rarityRoll.rarity === 'relic') {
     const relicPick = pickOne(cursor, RELICS);
@@ -193,7 +196,7 @@ export function generateGear(
     reach: base.reach,
     damageMin: base.damageMin + Math.floor((opts.itemLevel - 1) / 2),
     damageMax: base.damageMax + Math.floor(opts.itemLevel / 2),
-    accuracyMod: Math.min(1, base.accuracyMod),
+    accuracyMod: Math.min(2, base.accuracyMod),
     defenseMod: base.defenseMod,
     hpBonus: 0,
     mpBonus: 0,

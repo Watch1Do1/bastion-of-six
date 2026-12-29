@@ -3,6 +3,7 @@ import { equippedTemplate } from './character';
 import { effectiveAccuracy, statBonus } from './accuracy';
 import { partyMembers } from './party';
 import type { Character, PartySlots, WeaponReach } from './types';
+import { partyLeader } from './leader';
 import { BACK_SLOTS, FRONT_SLOTS } from './types';
 
 export function attackStatValue(character: Character): number {
@@ -33,8 +34,8 @@ export function characterDefense(character: Character, slotIndex: number): numbe
   const sanctuary = character.statuses.find((s) => s.id === 'sanctuary')?.potency ?? 0;
   const defend = character.statuses.find((s) => s.id === 'defend')?.potency ?? 0;
   const meal = character.activeMealBuff?.defenseBonus ?? 0;
-  const rowBonus = FRONT_SLOTS.includes(slotIndex) ? 0 : -1;
-  return 10 + dex + (armor?.defenseMod ?? 0) + (off?.defenseMod ?? 0) + ward + sanctuary + defend + meal + rowBonus;
+  void slotIndex;
+  return 10 + dex + (armor?.defenseMod ?? 0) + (off?.defenseMod ?? 0) + ward + sanctuary + defend + meal;
 }
 
 export function weaponReach(character: Character): WeaponReach {
@@ -75,7 +76,7 @@ export function partyWiped(party: PartySlots): boolean {
 
 /** True when the hero is at 0 HP. The expedition continues if anyone else still stands. */
 export function heroFallen(party: PartySlots): boolean {
-  const hero = party[0];
+  const hero = partyLeader(party);
   return !hero || hero.dead || hero.hp <= 0;
 }
 

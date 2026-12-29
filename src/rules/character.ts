@@ -19,6 +19,19 @@ export function startingGear(race: RaceId, baseClass?: HumanClassId): string[] {
   return ['wpn_dagger', 'arm_robes'];
 }
 
+/** Menders learn Kindle the Fallen at level 4, the same step as Clerics. */
+export function menderSpells(level = 1): string[] {
+  const spells = ['clr_minor_heal', 'clr_cure_poison'];
+  if (level >= 4) spells.push(REVIVE_SPELL_ID);
+  return spells;
+}
+
+export function menderExploreSlots(level = 1): [string | null, string | null, string | null] {
+  return level >= 4
+    ? ['clr_minor_heal', 'clr_cure_poison', REVIVE_SPELL_ID]
+    : ['clr_minor_heal', 'clr_cure_poison', null];
+}
+
 export function knownSpellsFor(character: Pick<Character, 'race' | 'baseClass' | 'disciplines' | 'level'>): string[] {
   const spells: string[] = [];
   if (character.race === 'human' && character.baseClass) {
@@ -60,7 +73,7 @@ export function refreshDerived(character: Character): Character {
     mp: Math.min(maxMp, Math.round(mpRatio * maxMp)),
     knownSpellIds:
       character.mercRole === 'mender'
-        ? ['clr_minor_heal', 'clr_cure_poison', REVIVE_SPELL_ID]
+        ? menderSpells(character.level)
         : character.mercRole
           ? []
           : knownSpellsFor(character),
@@ -124,6 +137,12 @@ export function createCharacter(opts: {
     controller: 'player',
     sheetHand: 'patrick',
     portraitId: 'lantern',
+    mpRegenCarry: 0,
+    rareAttributeGains: 0,
+    promotionAttributeSpend: 0,
+    attributeRespecAvailable: false,
+    attributeRules: 'pointbuy',
+    humanBonus: null,
   };
   const ready = refreshDerived(draft);
   return { ...ready, hp: ready.maxHp, mp: ready.maxMp, ...defaultQuickSlots(ready.knownSpellIds) };

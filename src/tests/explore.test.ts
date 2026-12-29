@@ -79,7 +79,7 @@ describe('dungeon maps', () => {
     expect(state.screen).toBe('dungeon');
     state = applyAction(state, { type: 'MOVE', dir: 'forward', now: 800 }).state;
     expect(state.dungeon?.x).toBe(start.x + 1);
-    const potion = state.party[0]?.inventory.find((i) => i.templateId === 'con_potion');
+    const potion = state.party.find((member) => member?.id === 'chr_m')?.inventory.find((i) => i.templateId === 'con_potion');
     expect(potion).toBeTruthy();
     const beforeItem = { x: state.dungeon!.x, y: state.dungeon!.y };
     state = applyAction(state, {

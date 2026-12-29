@@ -90,6 +90,11 @@ describe('fallen and revival', () => {
     ).state;
     state = entered;
     const mender = state.party.find((member) => member?.mercRole === 'mender');
+    expect(mender?.knownSpellIds).not.toContain('clr_kindle_fallen');
+    if (mender) {
+      mender.level = 4;
+      mender.knownSpellIds = ['clr_minor_heal', 'clr_cure_poison', 'clr_kindle_fallen'];
+    }
     expect(mender?.knownSpellIds).toContain('clr_kindle_fallen');
     const fallen = state.party[0]!;
     const xp = fallen.xp;
@@ -246,14 +251,21 @@ describe('realism rules', () => {
     let state = applyAction(town, { type: 'ENTER_DUNGEON', now: 3 }).state;
     const mender = state.party.find((member) => member?.mercRole === 'mender');
     expect(mender).toBeTruthy();
+    if (mender) {
+      mender.level = 4;
+      mender.knownSpellIds = ['clr_minor_heal', 'clr_cure_poison', 'clr_kindle_fallen'];
+      mender.mp = 30;
+    }
     state = beginCombat(state, ['rat'], 'wander', 'raise').state;
-    state.party[0] = { ...state.party[0]!, hp: 0, dead: true };
+    const hero = state.party.find((member) => member?.controller === 'player')!;
+    state.party = state.party.map((member) => (member?.id === hero.id ? { ...member, hp: 0, dead: true } : member)) as typeof state.party;
     if (state.combat) {
       state.combat.enemies = state.combat.enemies.map((enemy) => ({ ...enemy, hp: 0 }));
     }
     state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
     expect(state.combat?.result?.kind).toBe('victory');
-    expect(state.party[0]?.dead).toBe(false);
-    expect(state.party[0]?.hp).toBeGreaterThan(0);
+    const raised = state.party.find((member) => member?.controller === 'player');
+    expect(raised?.dead).toBe(false);
+    expect(raised?.hp).toBeGreaterThan(0);
   });
 });

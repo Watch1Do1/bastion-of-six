@@ -21,13 +21,13 @@ function townState() {
 }
 
 describe('party slots and tavern', () => {
-  it('keeps a fixed six-slot marching order with the hero in front', () => {
+  it('keeps a fixed six-slot marching order with the hero as leader', () => {
     const state = townState();
     expect(state.party).toHaveLength(6);
     expect(state.party[0]?.name).toBe('Aldric');
     expect(state.party[0]?.controller).toBe('player');
     expect(state.heroes).toHaveLength(1);
-    expect(adjacentSlots(4)).toEqual([3, 5]);
+    expect(adjacentSlots(4)).toEqual([1, 3, 5]);
   });
 
   it('seats the hero at The Gilded Flagon and serves a meal', () => {
