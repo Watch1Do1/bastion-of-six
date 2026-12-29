@@ -35,7 +35,7 @@ export const MONSTERS: Record<string, MonsterTemplate> = {
     category: 'beast',
     special: 'pack',
     specialNote: 'Pack hunters. A second rat in the fight adds a little bite.',
-    lootNote: 'Mostly a purse. Gear is rare.',
+    lootNote: 'Mostly a purse. Gear turns up now and then.',
     tier: 1,
   },
   wolf: {
@@ -287,7 +287,7 @@ export const MONSTERS: Record<string, MonsterTemplate> = {
     category: 'boss',
     special: 'drain',
     specialNote: 'Boss undead. Drains on a hit and calls the dead. Weak to holy harm.',
-    lootNote: 'The Warden’s coffer can hold a relic.',
+    lootNote: 'The Warden’s coffer always holds a good piece, and can hold a relic.',
     tier: 4,
   },
 };

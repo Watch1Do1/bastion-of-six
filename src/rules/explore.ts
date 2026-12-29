@@ -64,6 +64,9 @@ export function createDungeonRun(): DungeonRun {
     consecutiveRestsOnFloor: 0,
     stepsSinceEncounter: 99,
     mealBuffId: null,
+    expeditionFights: 0,
+    fightsSinceGear: 0,
+    expeditionGearFound: false,
   };
   revealAround(run);
   return run;

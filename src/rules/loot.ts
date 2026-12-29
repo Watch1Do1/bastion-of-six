@@ -1,7 +1,7 @@
 import { CHESTS, type ChestDef } from '../data/dungeon';
 import { IDENTIFY_COST, isGear } from '../data/items';
 import { generateGear, itemIsGear, itemLabel, resolveItem } from './gear';
-import { combatLootTable, encounterCategory, lootTable, type LootTable } from '../data/loot';
+import { EARLY_GEAR_FIGHT, GEAR_DROUGHT_CAP, combatLootTable, encounterCategory, lootTable, type LootTable } from '../data/loot';
 import { characterAccuracy, characterDefense, livingParty, slotOf } from './derived';
 import { equippedTemplate, refreshDerived } from './character';
 import { makeId } from './ids';
@@ -14,6 +14,7 @@ import type {
   ChestEncounter,
   GameState,
   ItemInstance,
+  ItemRarity,
   LootSession,
   TrapKind,
 } from './types';
@@ -49,29 +50,49 @@ function weightedPick(rng: RngState, table: LootTable): { rng: RngState; entry: 
   return { rng: roll.rng, entry: table.entries[table.entries.length - 1] };
 }
 
+function rarityRank(rarity: ItemRarity): number {
+  if (rarity === 'relic') return 3;
+  if (rarity === 'rare') return 2;
+  if (rarity === 'fine') return 1;
+  return 0;
+}
+
 export function rollLootContents(
   rng: RngState,
   table: LootTable,
+  opts: { forceGear?: boolean; noGear?: boolean; minRarity?: ItemRarity } = {},
 ): { rng: RngState; gold: number; items: ItemInstance[]; trap: TrapKind | null } {
   let cursor = rng;
   const goldRoll = nextInt(cursor, table.goldMin, table.goldMax);
   cursor = goldRoll.rng;
   const items: ItemInstance[] = [];
-  for (let i = 0; i < table.itemRolls; i++) {
-    const gearRoll = chance(cursor, table.gearChance);
+  const rolls = Math.max(table.itemRolls, opts.forceGear ? 1 : 0);
+  let placedGear = false;
+  for (let i = 0; i < rolls; i++) {
+    const gearRoll = chance(cursor, opts.noGear ? 0 : table.gearChance);
     cursor = gearRoll.rng;
     const pick = weightedPick(cursor, table);
     cursor = pick.rng;
-    const wantsGear = pick.entry.kind === 'gear' || (gearRoll.hit && table.source !== 'coffer') || (table.source === 'coffer' && gearRoll.hit);
+    const wantsGear =
+      !opts.noGear &&
+      ((!!opts.forceGear && !placedGear) || pick.entry.kind === 'gear' || gearRoll.hit);
     if (pick.entry.kind === 'nothing' && !wantsGear) continue;
     const idRoll = makeId(cursor, 'itm');
     cursor = idRoll.rng;
-    if (wantsGear || pick.entry.kind === 'gear') {
-      const made = generateGear(cursor, {
+    if (wantsGear) {
+      let made = generateGear(cursor, {
         itemLevel: table.itemLevel,
         relicChance: table.source === 'boss' ? 0.35 : table.floor >= 2 ? 0.04 : 0.015,
       });
       cursor = made.rng;
+      if (opts.minRarity && !placedGear && rarityRank(made.gear.rarity) < rarityRank(opts.minRarity)) {
+        const upgraded = generateGear(cursor, {
+          itemLevel: table.itemLevel,
+          forceRarity: opts.minRarity,
+        });
+        cursor = upgraded.rng;
+        made = upgraded;
+      }
       const hide = chance(cursor, pick.entry.unidentifiedChance || 0.5);
       cursor = hide.rng;
       items.push({
@@ -81,6 +102,7 @@ export function rollLootContents(
         quantity: 1,
         generated: made.gear,
       });
+      placedGear = true;
       continue;
     }
     const templateId = pick.entry.templateId ?? 'con_potion';
@@ -104,6 +126,30 @@ export function rollLootContents(
       cursor = kind.rng;
       trap = kind.value;
     }
+  }
+  if (opts.forceGear && !placedGear) {
+    const idRoll = makeId(cursor, 'itm');
+    cursor = idRoll.rng;
+    let made = generateGear(cursor, {
+      itemLevel: table.itemLevel,
+      relicChance: table.source === 'boss' ? 0.35 : table.floor >= 2 ? 0.04 : 0.015,
+    });
+    cursor = made.rng;
+    if (opts.minRarity && rarityRank(made.gear.rarity) < rarityRank(opts.minRarity)) {
+      const upgraded = generateGear(cursor, {
+        itemLevel: table.itemLevel,
+        forceRarity: opts.minRarity,
+      });
+      cursor = upgraded.rng;
+      made = upgraded;
+    }
+    items.push({
+      instanceId: idRoll.id,
+      templateId: made.templateId,
+      isIdentified: false,
+      quantity: 1,
+      generated: made.gear,
+    });
   }
   return { rng: cursor, gold: goldRoll.value, items, trap };
 }
@@ -129,13 +175,39 @@ export function prepareCombatSpoils(state: GameState): void {
   const category = encounterCategory(combat.enemies.map((e) => e.templateId));
   const table = combatLootTable(floor, category, combat.isBoss);
   let rng = rngOf(state);
-  const cofferRoll = chance(rng, table.cofferChance);
-  rng = cofferRoll.rng;
-  const rolled = rollLootContents(rng, table);
+  const run = state.dungeon;
+  let giveGear = combat.isBoss;
+  if (!combat.isBoss) {
+    if (run) run.expeditionFights += 1;
+    const drought = (run?.fightsSinceGear ?? 0) >= GEAR_DROUGHT_CAP - 1;
+    const early = !!run && !run.expeditionGearFound && run.expeditionFights >= EARLY_GEAR_FIGHT;
+    const gearRoll = chance(rng, table.gearChance);
+    rng = gearRoll.rng;
+    giveGear = drought || early || gearRoll.hit;
+  }
+  const rolled = rollLootContents(
+    rng,
+    table,
+    combat.isBoss ? { forceGear: true, minRarity: 'fine' } : giveGear ? { forceGear: true } : { noGear: true },
+  );
   rng = rolled.rng;
+  let coffer = combat.isBoss || giveGear;
+  if (!coffer) {
+    const cofferRoll = chance(rng, table.cofferChance);
+    rng = cofferRoll.rng;
+    coffer = cofferRoll.hit;
+  }
   writeRng(state, rng);
+  if (run && !combat.isBoss) {
+    if (giveGear) {
+      run.fightsSinceGear = 0;
+      run.expeditionGearFound = true;
+    } else {
+      run.fightsSinceGear += 1;
+    }
+  }
   const monsterGold = combat.enemies.reduce((sum, e) => sum + e.gold, 0);
-  combat.result.coffer = cofferRoll.hit || combat.isBoss;
+  combat.result.coffer = coffer;
   combat.result.gold = monsterGold + rolled.gold;
   state.loot = {
     title: combat.result.coffer ? 'The coffer is opened' : 'A purse is counted',

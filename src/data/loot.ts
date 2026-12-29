@@ -58,22 +58,27 @@ function combatTable(
   };
 }
 
+/** Ordinary-fight drought cap. After nine misses, the tenth fight yields a piece. */
+export const GEAR_DROUGHT_CAP = 10;
+/** If the expedition has found no gear yet, fight 3 grants one. */
+export const EARLY_GEAR_FIGHT = 3;
+
 export const LOOT_TABLES: LootTable[] = [
-  combatTable(0, 'beast', 0.16, 4, 10, 0.22),
-  combatTable(0, 'humanoid', 0.2, 8, 16, 0.28),
-  combatTable(0, 'undead', 0.22, 7, 15, 0.26),
-  combatTable(0, 'magical', 0.2, 6, 12, 0.24),
-  combatTable(0, 'constructed', 0.2, 6, 12, 0.24),
-  combatTable(1, 'beast', 0.18, 6, 12, 0.26),
-  combatTable(1, 'humanoid', 0.24, 12, 22, 0.32),
-  combatTable(1, 'undead', 0.26, 11, 20, 0.3),
-  combatTable(1, 'magical', 0.24, 10, 18, 0.3),
-  combatTable(1, 'constructed', 0.24, 10, 18, 0.3),
-  combatTable(2, 'beast', 0.2, 8, 14, 0.3),
-  combatTable(2, 'humanoid', 0.28, 16, 28, 0.36),
-  combatTable(2, 'undead', 0.3, 15, 26, 0.34),
-  combatTable(2, 'magical', 0.28, 14, 24, 0.34),
-  combatTable(2, 'constructed', 0.28, 14, 24, 0.34),
+  combatTable(0, 'beast', 0.18, 4, 10, 0.1),
+  combatTable(0, 'humanoid', 0.2, 8, 16, 0.11),
+  combatTable(0, 'undead', 0.2, 7, 15, 0.11),
+  combatTable(0, 'magical', 0.18, 6, 12, 0.1),
+  combatTable(0, 'constructed', 0.18, 6, 12, 0.1),
+  combatTable(1, 'beast', 0.2, 6, 12, 0.11),
+  combatTable(1, 'humanoid', 0.22, 12, 22, 0.12),
+  combatTable(1, 'undead', 0.22, 11, 20, 0.12),
+  combatTable(1, 'magical', 0.2, 10, 18, 0.11),
+  combatTable(1, 'constructed', 0.2, 10, 18, 0.11),
+  combatTable(2, 'beast', 0.22, 8, 14, 0.12),
+  combatTable(2, 'humanoid', 0.24, 16, 28, 0.13),
+  combatTable(2, 'undead', 0.24, 15, 26, 0.13),
+  combatTable(2, 'magical', 0.22, 14, 24, 0.12),
+  combatTable(2, 'constructed', 0.22, 14, 24, 0.12),
   {
     id: 'combat_boss',
     floor: 2,
@@ -84,7 +89,7 @@ export const LOOT_TABLES: LootTable[] = [
     goldMax: 130,
     itemRolls: 2,
     itemLevel: 5,
-    gearChance: 0.85,
+    gearChance: 1,
     trapChance: 0.35,
     trapKinds: ['gas', 'poisonNeedle'],
     entries: [

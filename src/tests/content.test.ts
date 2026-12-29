@@ -1,13 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { LEARNABLE_LISTS, SPELLS, playableSpells, spellsForLearner } from '../data/spells';
 import { FLOOR_WANDER, MONSTERS, playableMonsters, scaleEncounter } from '../data/monsters';
-import { LOOT_TABLES, combatLootTable } from '../data/loot';
+import { LOOT_TABLES, combatLootTable, lootTable } from '../data/loot';
 import { applyAction } from '../rules/reducer';
 import { createNewGame } from '../rules/newGame';
 import { createCharacter, knownSpellsFor } from '../rules/character';
 import { beginCombat } from '../rules/combat';
 import { createDungeonRun } from '../rules/explore';
-import { generateGear, resolveItem } from '../rules/gear';
+import { generateGear, itemIsGear, resolveItem } from '../rules/gear';
 import { prepareCombatSpoils, rollLootContents } from '../rules/loot';
 import type { RngState } from '../rules/rng';
 
@@ -219,12 +219,84 @@ describe('generated gear and drop rates', () => {
     expect(resolveItem({ instanceId: 'r', templateId: relic.templateId, isIdentified: true, quantity: 1, generated: relic.gear }).lore).toBeTruthy();
   });
 
-  it('keeps equipment uncommon across ordinary fights', () => {
-    let gear = 0;
-    const fights = 240;
-    for (let i = 0; i < fights; i++) {
-      let state = fightState([hero({ id: 'chr_f', name: 'Aldric', race: 'human', baseClass: 'fighter' })], 100 + i);
-      state = beginCombat(state, ['goblin'], 'wander', `drop_${i}`).state;
+  it('yields about one ordinary-fight piece every 5 to 7 fights, with drought and early-find protection', () => {
+    const runs = 200;
+    const fightsPerRun = 24;
+    let fights = 0;
+    let gearFights = 0;
+    let longestDrought = 0;
+    let lateFirstFind = 0;
+    let rarePlus = 0;
+    let gearPieces = 0;
+    let fightsWithoutGear = 0;
+    for (let seed = 1; seed <= runs; seed++) {
+      let state = fightState([hero({ id: 'chr_f', name: 'Aldric', race: 'human', baseClass: 'fighter' })], seed * 17);
+      let drought = 0;
+      let firstFind: number | null = null;
+      for (let fight = 0; fight < fightsPerRun; fight++) {
+        const floor = Math.min(2, Math.floor(fight / 8));
+        state.dungeon!.floorIndex = floor;
+        const group = FLOOR_WANDER[floor][fight % FLOOR_WANDER[floor].length];
+        state = beginCombat(state, group, 'wander', `drop_${seed}_${fight}`).state;
+        for (const enemy of state.combat!.enemies) enemy.hp = 0;
+        state.combat!.result = {
+          kind: 'victory',
+          xpEach: 1,
+          xpTotal: 1,
+          gold: 0,
+          coffer: false,
+          fallenEnemies: state.combat!.enemies.map((enemy) => enemy.name),
+          fallenAllies: [],
+        };
+        prepareCombatSpoils(state);
+        const items = state.chest?.items ?? state.loot?.items ?? [];
+        const gear = items.filter(itemIsGear);
+        fights += 1;
+        if (gear.length) {
+          gearFights += 1;
+          drought = 0;
+          if (firstFind == null) firstFind = fight + 1;
+          for (const item of gear) {
+            gearPieces += 1;
+            const rarity = resolveItem(item).rarity;
+            if (rarity === 'rare' || rarity === 'relic') rarePlus += 1;
+          }
+        } else {
+          fightsWithoutGear += 1;
+          drought += 1;
+          longestDrought = Math.max(longestDrought, drought);
+        }
+        state.chest = null;
+        state.loot = null;
+        state.combat = null;
+        state.screen = 'dungeon';
+      }
+      if (firstFind == null || firstFind > 3) lateFirstFind += 1;
+    }
+    const fightsPerPiece = fights / gearFights;
+    expect(fightsPerPiece).toBeGreaterThanOrEqual(5);
+    expect(fightsPerPiece).toBeLessThanOrEqual(7);
+    expect(longestDrought).toBeLessThanOrEqual(10);
+    expect(lateFirstFind).toBe(0);
+    expect(fightsWithoutGear / fights).toBeGreaterThan(0.7);
+    expect(rarePlus / gearPieces).toBeLessThan(0.2);
+    expect(combatLootTable(0, 'beast', false).gearChance).toBeLessThan(0.2);
+    expect(LOOT_TABLES.some((table) => table.id === 'chest_f1' && table.gearChance >= 0.6)).toBe(true);
+  });
+
+  it('keeps room chests as a strong gear source and always gives the boss a good piece', () => {
+    let chestGear = 0;
+    let rng = createRng(99);
+    for (let i = 0; i < 240; i++) {
+      const rolled = rollLootContents(rng, lootTable('chest_f1'));
+      rng = rolled.rng;
+      if (rolled.items.some(itemIsGear)) chestGear += 1;
+    }
+    expect(chestGear / 240).toBeGreaterThan(0.7);
+
+    for (let seed = 1; seed <= 40; seed++) {
+      let state = fightState([hero({ id: 'chr_f', name: 'Aldric', race: 'human', baseClass: 'fighter' })], seed * 31);
+      state = beginCombat(state, ['boss_warden'], 'boss', `boss_${seed}`).state;
       state.combat!.enemies[0].hp = 0;
       state.combat!.result = {
         kind: 'victory',
@@ -232,20 +304,16 @@ describe('generated gear and drop rates', () => {
         xpTotal: 1,
         gold: 0,
         coffer: false,
-        fallenEnemies: ['Goblin Scout'],
+        fallenEnemies: ['Warden of the Ossuary'],
         fallenAllies: [],
       };
       prepareCombatSpoils(state);
-      const items = state.chest?.items ?? state.loot?.items ?? [];
-      if (items.some((item) => resolveItem(item).category === 'weapon' || resolveItem(item).category === 'armor' || resolveItem(item).category === 'offhand')) {
-        gear += 1;
-      }
+      const items = state.chest?.items ?? [];
+      const gear = items.filter(itemIsGear);
+      expect(state.combat?.result?.coffer).toBe(true);
+      expect(gear.length).toBeGreaterThan(0);
+      expect(gear.some((item) => resolveItem(item).rarity !== 'common')).toBe(true);
     }
-    const perFight = gear / fights;
-    expect(perFight).toBeGreaterThan(0.04);
-    expect(perFight).toBeLessThan(0.28);
-    expect(combatLootTable(0, 'beast', false).cofferChance).toBeLessThan(0.3);
-    expect(LOOT_TABLES.some((table) => table.id === 'chest_f1' && table.gearChance >= 0.6)).toBe(true);
   });
 
   it('does not let generated accuracy shove a starter fighter out of the hit band by itself', () => {
@@ -277,23 +345,35 @@ describe('progression sanity', () => {
   });
 
   it('simulates wander loot and XP for a short delve', () => {
-    let rng = createRng(44);
+    let state = fightState([hero({ id: 'chr_f', name: 'Aldric', race: 'human', baseClass: 'fighter' })], 44);
     let gear = 0;
     let xp = 0;
     for (let floor = 0; floor < 3; floor++) {
+      state.dungeon!.floorIndex = floor;
       for (let fight = 0; fight < 8; fight++) {
-        const table = combatLootTable(floor, 'humanoid', false);
-        const coffer = rng.cursor % 100 < table.cofferChance * 100;
-        rng = { seed: rng.seed, cursor: rng.cursor + 1 };
         xp += 18 + floor * 8;
-        if (!coffer) continue;
-        const rolled = rollLootContents(rng, table);
-        rng = rolled.rng;
-        if (rolled.items.some((item) => item.generated)) gear += 1;
+        state = beginCombat(state, ['goblin'], 'wander', `delve_${floor}_${fight}`).state;
+        state.combat!.enemies[0].hp = 0;
+        state.combat!.result = {
+          kind: 'victory',
+          xpEach: 1,
+          xpTotal: 1,
+          gold: 0,
+          coffer: false,
+          fallenEnemies: ['Goblin Scout'],
+          fallenAllies: [],
+        };
+        prepareCombatSpoils(state);
+        const items = state.chest?.items ?? state.loot?.items ?? [];
+        if (items.some(itemIsGear)) gear += 1;
+        state.chest = null;
+        state.loot = null;
+        state.combat = null;
+        state.screen = 'dungeon';
       }
     }
     expect(xp).toBeGreaterThan(200);
-    expect(gear).toBeGreaterThan(0);
-    expect(gear).toBeLessThan(12);
+    expect(gear).toBeGreaterThanOrEqual(3);
+    expect(gear).toBeLessThanOrEqual(8);
   });
 });

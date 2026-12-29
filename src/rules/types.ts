@@ -313,6 +313,11 @@ export interface DungeonRun {
   consecutiveRestsOnFloor: number;
   stepsSinceEncounter: number;
   mealBuffId: string | null;
+  /** Ordinary victories this expedition, used for the early gear find. */
+  expeditionFights: number;
+  /** Ordinary victories since the last equipment find. */
+  fightsSinceGear: number;
+  expeditionGearFound: boolean;
 }
 
 export interface GameLogEntry {

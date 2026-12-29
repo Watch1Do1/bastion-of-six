@@ -43,6 +43,9 @@ export function deserializeState(raw: string): GameState {
   if (parsed.dungeon && parsed.dungeon.revealedCaches === undefined) parsed.dungeon.revealedCaches = [];
   if (parsed.dungeon && parsed.dungeon.trapSenseUntilStep === undefined) parsed.dungeon.trapSenseUntilStep = -1;
   if (parsed.dungeon && parsed.dungeon.magicSenseUntilStep === undefined) parsed.dungeon.magicSenseUntilStep = -1;
+  if (parsed.dungeon && parsed.dungeon.expeditionFights === undefined) parsed.dungeon.expeditionFights = 0;
+  if (parsed.dungeon && parsed.dungeon.fightsSinceGear === undefined) parsed.dungeon.fightsSinceGear = 0;
+  if (parsed.dungeon && parsed.dungeon.expeditionGearFound === undefined) parsed.dungeon.expeditionGearFound = false;
   if (parsed.combat) {
     parsed.combat.impacts = parsed.combat.impacts ?? [];
     parsed.combat.impactSeq = parsed.combat.impactSeq ?? 0;

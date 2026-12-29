@@ -89,7 +89,7 @@ Dual-discipline elves later pay 1 extra mana, or cast the second list at reduced
 
 | Monster | Category | Defense | HP | Damage | Special | XP | Loot |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| Crypt Rat | beast | 11 | 8 | 1–3 | Pack hunters. A second rat in the fight adds a little bite. | 10 | Mostly a purse. Gear is rare. |
+| Crypt Rat | beast | 11 | 8 | 1–3 | Pack hunters. A second rat in the fight adds a little bite. | 10 | Mostly a purse. Gear turns up now and then. |
 | Ossuary Wolf | beast | 12 | 14 | 2–5 | Fast pack hunter. Extra wolves make the bite worse. | 16 | Hides and a few coins. |
 | Goblin Scout | humanoid | 12 | 12 | 2–5 | A plain skirmisher with a short blade. | 14 | Often carries a few coins. |
 | Road Bandit | humanoid | 13 | 16 | 2–6 | A tougher humanoid who fights for the purse. | 18 | Better coin than goblins. Gear still uncommon. |
@@ -103,7 +103,7 @@ Dual-discipline elves later pay 1 extra mana, or cast the second list at reduced
 | Ossuary Reliquary | constructed | 16 | 30 | 3–7 | A slow construct with thick Defense. | 36 | Worked stone and fittings. |
 | Barrow Wight | undead | 15 | 28 | 4–9 | Undead. A hit drinks a little life back. Weak to holy harm. | 40 | Barrow coin and rare grave-gear. |
 | Fallen Knight | undead | 16 | 32 | 4–10 | A heavy undead blade. Ignores poison and sleep. Weak to holy harm. | 44 | The best ordinary chance at arms. |
-| Warden of the Ossuary | boss | 16 | 78 | 5–11 | Boss undead. Drains on a hit and calls the dead. Weak to holy harm. | 240 | The Warden’s coffer can hold a relic. |
+| Warden of the Ossuary | boss | 16 | 78 | 5–11 | Boss undead. Drains on a hit and calls the dead. Weak to holy harm. | 240 | The Warden’s coffer always holds a good piece, and can hold a relic. |
 
 ### Floor encounter tables
 
@@ -151,21 +151,30 @@ Relics:
 - Warden Mail: Rings taken from the Warden’s watch. They sit cold and sure.
 - Hearthwatch Aegis: A town shield carried down and never carried back up.
 
-Ordinary fights often leave gold or a draught. Equipment is uncommon. Chests are the steadier source.
+Most ordinary fights leave gold or a draught. Equipment turns up about once every 5 to 7 fights. If the first fights find nothing, fight 3 grants a piece, and a tenth fight without gear always yields one. A gear find arrives in a coffer. Room chests remain a strong source. The Warden always leaves at least one good piece.
 
-Combat coffer chances:
-- combat_f1_beast: coffer 16%, gear inside coffer 22%
-- combat_f1_humanoid: coffer 20%, gear inside coffer 28%
-- combat_f1_undead: coffer 22%, gear inside coffer 26%
-- combat_f1_magical: coffer 20%, gear inside coffer 24%
-- combat_f1_constructed: coffer 20%, gear inside coffer 24%
-- combat_f2_beast: coffer 18%, gear inside coffer 26%
-- combat_f2_humanoid: coffer 24%, gear inside coffer 32%
-- combat_f2_undead: coffer 26%, gear inside coffer 30%
-- combat_f2_magical: coffer 24%, gear inside coffer 30%
-- combat_f2_constructed: coffer 24%, gear inside coffer 30%
-- combat_f3_beast: coffer 20%, gear inside coffer 30%
-- combat_f3_humanoid: coffer 28%, gear inside coffer 36%
-- combat_f3_undead: coffer 30%, gear inside coffer 34%
-- combat_f3_magical: coffer 28%, gear inside coffer 34%
-- combat_f3_constructed: coffer 28%, gear inside coffer 34%
+Combat equipment chances:
+- combat_f1_beast: gear 10% per fight, consumable coffer 18% when no gear drops
+- combat_f1_humanoid: gear 11% per fight, consumable coffer 20% when no gear drops
+- combat_f1_undead: gear 11% per fight, consumable coffer 20% when no gear drops
+- combat_f1_magical: gear 10% per fight, consumable coffer 18% when no gear drops
+- combat_f1_constructed: gear 10% per fight, consumable coffer 18% when no gear drops
+- combat_f2_beast: gear 11% per fight, consumable coffer 20% when no gear drops
+- combat_f2_humanoid: gear 12% per fight, consumable coffer 22% when no gear drops
+- combat_f2_undead: gear 12% per fight, consumable coffer 22% when no gear drops
+- combat_f2_magical: gear 11% per fight, consumable coffer 20% when no gear drops
+- combat_f2_constructed: gear 11% per fight, consumable coffer 20% when no gear drops
+- combat_f3_beast: gear 12% per fight, consumable coffer 22% when no gear drops
+- combat_f3_humanoid: gear 13% per fight, consumable coffer 24% when no gear drops
+- combat_f3_undead: gear 13% per fight, consumable coffer 24% when no gear drops
+- combat_f3_magical: gear 12% per fight, consumable coffer 22% when no gear drops
+- combat_f3_constructed: gear 12% per fight, consumable coffer 22% when no gear drops
+- combat_boss: always a coffer with at least one fine or better piece
+
+Chest and cache gear chances:
+- chest_f1: gear 70%
+- chest_f2: gear 75%
+- chest_f3: gear 80%
+- cache_f1: gear 45%
+- cache_f2: gear 50%
+- cache_f3: gear 55%
