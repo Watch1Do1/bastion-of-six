@@ -543,42 +543,23 @@ function drawStandingFeature(
   floorIndex: number,
 ) {
   const cx = w / 2;
-  if (tile === '>' || tile === '<') {
-    const down = tile === '>';
-    const width = Math.min(280, w * 0.34);
-    const left = cx - width / 2;
-    const steps = 6;
-    const stepH = 16;
-    const top = h * 0.58;
-    for (let i = 0; i < steps; i++) {
-      const inset = down ? i * 10 : (steps - 1 - i) * 10;
-      const y = top + i * stepH;
-      ctx.fillStyle = down ? '#8a6230' : '#c4b07a';
-      ctx.fillRect(left + inset, y, width - inset * 2, stepH - 2);
-      ctx.strokeStyle = '#2a2010';
-      ctx.strokeRect(left + inset, y, width - inset * 2, stepH - 2);
-    }
-    ctx.fillStyle = down ? '#ffe08a' : '#d8f0ff';
-    ctx.font = 'bold 20px Cinzel, serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(down ? 'STAIRS DOWN' : 'STAIRS UP', cx, top - 12);
-  } else if (floorIndex === 0) {
-    const dw = 120;
-    const dh = 150;
-    const x = cx - dw / 2;
-    const y = h * 0.52;
-    ctx.fillStyle = '#6a431c';
-    ctx.fillRect(x, y, dw, dh);
-    ctx.strokeStyle = '#e0c070';
-    ctx.lineWidth = 3;
-    ctx.strokeRect(x, y, dw, dh);
-    ctx.fillStyle = 'rgba(255, 220, 140, 0.4)';
-    ctx.fillRect(x + 10, y + 10, dw - 20, 40);
-    ctx.fillStyle = '#ffe08a';
-    ctx.font = 'bold 16px Cinzel, serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('EXIT TO HEARTHWATCH', cx, y - 10);
-  }
+  const label =
+    tile === '>'
+      ? 'STAIRS DOWN UNDERFOOT'
+      : tile === '<'
+        ? 'STAIRS UP UNDERFOOT'
+        : floorIndex === 0
+          ? 'EXIT STAIR UNDERFOOT'
+          : '';
+  if (!label) return;
+  ctx.fillStyle = 'rgba(12, 10, 8, 0.82)';
+  ctx.fillRect(cx - 132, h - 78, 264, 28);
+  ctx.strokeStyle = '#c9a227';
+  ctx.strokeRect(cx - 132, h - 78, 264, 28);
+  ctx.fillStyle = tile === '<' ? '#d8f0ff' : '#ffe08a';
+  ctx.font = 'bold 14px Cinzel, serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(label, cx, h - 58);
 }
 
 function drawStairs(

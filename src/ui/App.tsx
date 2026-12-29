@@ -692,7 +692,8 @@ function PartyStrip({
             </div>
           );
         }
-        const impact = [...impacts].reverse().find((hit) => hit.targetId === c.id);
+        const latestSeq = impacts.reduce((max, hit) => Math.max(max, hit.seq), 0);
+        const impact = [...impacts].reverse().find((hit) => hit.targetId === c.id && hit.seq === latestSeq);
         const fieldHit = fieldHits?.[c.id];
         const valid = !!allyPick && !c.dead && c.hp > 0;
         const fallen = c.dead || c.hp <= 0;
@@ -710,23 +711,25 @@ function PartyStrip({
               if (openOnClick) onOpenSheet?.();
             }}
           >
-            {onOpenSheet && (
-              <span
-                className="sheet-link"
-                onClick={(e) => {
-                  e.stopPropagation();
-                  act({ type: 'SELECT_CHARACTER', characterId: c.id });
-                  onOpenSheet();
-                }}
-              >
-                Sheet
-              </span>
-            )}
-            {(impact || fieldHit) && (
-              <div className={`float-num ${impact ? (impact.delta < 0 ? 'hurt' : impact.delta > 0 ? 'heal' : '') : 'hurt'}`}>
-                {impact?.text ?? fieldHit}
-              </div>
-            )}
+            <div className="card-top">
+              {onOpenSheet && (
+                <span
+                  className="sheet-link"
+                  onClick={(e) => {
+                    e.stopPropagation();
+                    act({ type: 'SELECT_CHARACTER', characterId: c.id });
+                    onOpenSheet();
+                  }}
+                >
+                  Sheet
+                </span>
+              )}
+              {(impact || fieldHit) && (
+                <span className={`float-num ${impact ? (impact.delta < 0 ? 'hurt' : impact.delta > 0 ? 'heal' : '') : 'hurt'}`}>
+                  {impact?.text ?? fieldHit}
+                </span>
+              )}
+            </div>
             <div className="who">
               {i + 1}. {c.name}
             </div>
@@ -1013,6 +1016,8 @@ function DungeonHud({
   const mercPaceMs = state.playbackSpeed === 'fast' ? 320 : 780;
   const [holding, setHolding] = useState(false);
   const lastImpactSeq = useRef(state.combat?.impactSeq ?? 0);
+  const impactSeq = state.combat?.impactSeq ?? 0;
+  const showCombatHits = holding || impactSeq !== lastImpactSeq.current;
   const prevHp = useRef<Record<string, number>>({});
   const [fieldHits, setFieldHits] = useState<Record<string, string>>({});
   const autoAdvance = resolving && !holding && (turnRef?.side === 'enemy' || actingMerc);
@@ -1036,13 +1041,23 @@ function DungeonHud({
   }, [selectedTarget, selectedEnemyId, setSelectedEnemyId]);
 
   useEffect(() => {
-    const seq = state.combat?.impactSeq ?? 0;
-    if (seq === lastImpactSeq.current) return;
-    lastImpactSeq.current = seq;
-    setHolding(true);
+    if (!state.combat) {
+      lastImpactSeq.current = 0;
+      setHolding(false);
+      return;
+    }
+    const seq = state.combat.impactSeq ?? 0;
+    if (seq > lastImpactSeq.current) {
+      lastImpactSeq.current = seq;
+      setHolding(true);
+    }
+  }, [state.combat, state.combat?.impactSeq]);
+
+  useEffect(() => {
+    if (!holding) return;
     const id = window.setTimeout(() => setHolding(false), paceMs);
     return () => window.clearTimeout(id);
-  }, [state.combat?.impactSeq, paceMs]);
+  }, [holding, paceMs, impactSeq]);
 
   useEffect(() => {
     const nextHits: Record<string, string> = {};
@@ -1275,7 +1290,7 @@ function DungeonHud({
         <PartyStrip
           state={state}
           act={act}
-          impacts={state.combat?.impacts ?? []}
+          impacts={showCombatHits ? (state.combat?.impacts ?? []) : []}
           fieldHits={fieldHits}
           onOpenSheet={onOpenSheet}
           allyPick={allyPick}

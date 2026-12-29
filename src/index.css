@@ -176,14 +176,22 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
 .combat-panel { min-height: 0; overflow: hidden; display: flex; flex-direction: column; padding: 0.45rem 0.6rem; flex: 1 1 auto; }
 .combat-panel h3 { margin: 0.1rem 0; font-size: 1rem; }
 .combat-log { flex: 1 1 auto; min-height: 68px; max-height: none; height: auto; overflow: auto; }
+.card-top {
+  display: flex; justify-content: space-between; align-items: center;
+  min-height: 0.85rem; gap: 0.25rem;
+}
 .float-num {
-  position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%);
-  font-weight: 800; font-size: 1.45rem; z-index: 3; text-shadow: 0 1px 0 #1a1010, 0 0 8px #1a1010;
-  pointer-events: none;
+  font-weight: 800; font-size: 1.65rem; line-height: 0.9;
+  text-shadow: 0 2px 0 #1a1010, 0 0 10px #1a1010;
+  pointer-events: none; margin-left: auto;
 }
 .float-num.hurt { color: #ffd2c8; }
 .float-num.heal { color: #b6f0b8; }
-.slot-card.struck, .slot-card.just-hit { animation: struck 0.7s ease; }
+.slot-card.struck, .slot-card.just-hit {
+  animation: struck 0.7s ease;
+  border-color: #ff8a70;
+  background: #3a1814;
+}
 @keyframes struck {
   25% { transform: translateX(-4px); border-color: #ff8a70; background: #3a1814; }
   50% { transform: translateX(4px); border-color: #ffb0a0; background: #4a2018; }
@@ -353,7 +361,7 @@ input, select {
 .quick-slots p { margin: 0.2rem 0 0; font-size: 0.72rem; }
 .command-list { display: flex; flex-wrap: wrap; gap: 0.3rem; margin: 0.3rem 0; }
 .command-list button { font-size: 0.78rem; }
-.sheet-link { display: block; font-size: 0.68rem; color: var(--gold-2); text-align: right; }
+.sheet-link { display: block; font-size: 0.68rem; color: var(--gold-2); text-align: left; }
 .sheet-columns { display: grid; grid-template-columns: 1fr 1.1fr; gap: 0.8rem; }
 .sheet-head { display: flex; gap: 0.7rem; align-items: flex-start; margin: 0.5rem 0; }
 .character-sheet h3 { margin: 0.45rem 0 0.2rem; }
