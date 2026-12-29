@@ -370,3 +370,50 @@ export function encounterChance(floorIndex: number, partySize: number): number {
   if (size <= 3) return base;
   return Math.min(0.22, base * 1.28);
 }
+
+/** A party of three sets the exploration pace. Size 2 and 3 share that encounter rate. */
+export const XP_PACE_PARTY_SIZE = 3;
+
+/**
+ * After a wander fight, the next steps cannot start another wander check.
+ * stepsSinceEncounter is cleared to 0, then three steps land below the threshold of 4.
+ */
+export const WANDER_GRACE_STEPS = 3;
+
+export function encounterGroupXp(templateIds: string[]): number {
+  return templateIds.reduce((sum, id) => sum + monsterTemplate(id).xp, 0);
+}
+
+/** Expected steps between wander fights, including the grace after the previous fight. */
+export function wanderStepsPerFight(floorIndex: number, partySize: number): number {
+  return WANDER_GRACE_STEPS + 1 / encounterChance(floorIndex, partySize);
+}
+
+/**
+ * XP each member receives for a scaled fight.
+ * The award starts from the unscaled group, so extra or missing monsters do not change it.
+ * Wander fights also offset the encounter-rate multiplier, including the shared grace between fights,
+ * so XP per step stays near the pace of a party of three.
+ * Fixed fights and ambushes always happen, so they pay the unscaled group with no rate offset.
+ */
+export function scaledFightAward(
+  baseIds: string[],
+  floorIndex: number,
+  partySize: number,
+  source: 'wander' | 'fixed' | 'ambush',
+): number {
+  const groupXp = encounterGroupXp(baseIds);
+  if (groupXp <= 0) return 0;
+  if (source !== 'wander') return groupXp;
+  const reference = wanderStepsPerFight(floorIndex, XP_PACE_PARTY_SIZE);
+  const actual = wanderStepsPerFight(floorIndex, partySize);
+  return Math.max(1, Math.round((groupXp * actual) / reference));
+}
+
+/** Expected wander XP for one character over 100 exploration steps, including the post-fight grace. */
+export function expectedWanderXpPerHundredSteps(floorIndex: number, partySize: number): number {
+  const table = FLOOR_WANDER[floorIndex] ?? FLOOR_WANDER[0];
+  const averageAward =
+    table.reduce((sum, group) => sum + scaledFightAward(group, floorIndex, partySize, 'wander'), 0) / table.length;
+  return (100 / wanderStepsPerFight(floorIndex, partySize)) * averageAward;
+}

@@ -1576,8 +1576,7 @@ function DungeonHud({
                 <h3>{state.combat.result.kind === 'victory' ? 'Victory' : 'Defeat'}</h3>
                 {state.combat.result.kind === 'victory' ? (
                   <p>
-                    {state.combat.result.fallenEnemies.join(', ')} defeated. {state.combat.result.xpEach} XP each
-                    ({state.combat.result.xpTotal} total).
+                    {state.combat.result.fallenEnemies.join(', ')} defeated. {state.combat.result.xpEach} XP each.
                     {state.combat.result.coffer ? ' A coffer remains among the fallen.' : ' A purse can be counted.'}
                   </p>
                 ) : (

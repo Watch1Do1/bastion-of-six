@@ -202,7 +202,7 @@ Each attribute starts at 8. Creation spends 24 points. Scores above 13 cost more
 
 Walking restores no hit points. Mana returns at 0.4% of maximum mana per step. Fractions accumulate, and there is no 1-point minimum. A meal’s mana bonus applies to that recovery. Healing cast outside combat uses the same level bonus as healing in combat.
 
-The company may try to flee once each round. A failed retreat costs the acting companion’s turn. Defend lasts until that companion’s next turn. Encounter experience is shared by the expedition party size, so a larger company does not level faster merely because more monsters appear.
+The company may try to flee once each round. A failed retreat costs the acting companion’s turn. Defend lasts until that companion’s next turn. Every member receives the same experience from a fight. Scaled fights pay from the unscaled group. Wandering fights also offset the encounter rate, so each character earns about the same experience per step at every party size, and a party of three keeps the earlier pace. The Warden and other unscaled fights pay in full. A skeleton called up by the Warden gives no experience.
 
 Fighters and Rogues learn arts that spend no mana:
 
@@ -231,7 +231,7 @@ No dish is strictly worse than a cheaper one. The quiet effects are:
 | Spiced Mulled Wine | 8 | Defense +1, and mana returns a touch sooner |
 | Pickled River Roots | 8 | Trap work +2 |
 | Mushroom-and-Barley Stew | 10 | Defense +1 and trap work +1 |
-| Smoked Ossuary Trout | 11 | Mana returns sooner while walking |
+| Smoked Ossuary Trout | 11 | Mana returns sooner while walking than Honeyed Mead |
 | Roast Boar Plate | 14 | Accuracy +1 and Defense +1 |
 
 Combat equipment chances:

@@ -6,6 +6,7 @@ import { beginCombat } from '../rules/combat';
 import { createDungeonRun } from '../rules/explore';
 import { deserializeState, serializeState } from '../rules/save';
 import { encounterChance, scaleEncounter } from '../data/monsters';
+import { xpToReach } from '../data/progression';
 import { MERC_ROLES } from '../data/mercenaries';
 import { applyRaceModifiers, suggestedBuild, suggestedHumanBonus } from '../data/attributes';
 import type { Attributes, Character, GameState, HumanClassId } from '../rules/types';
@@ -118,6 +119,65 @@ function playFight(state: GameState, careful = false): GameState {
 
 function delve(state: GameState): GameState {
   return applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
+}
+
+function bringCompanyToLevel(state: GameState, level: number): GameState {
+  const ids = state.party.filter((member): member is Character => !!member).map((member) => member.id);
+  for (const id of ids) {
+    const member = state.party.find((entry) => entry?.id === id);
+    if (!member) continue;
+    member.xp = Math.max(member.xp, xpToReach(level));
+    let guard = 0;
+    while ((state.party.find((entry) => entry?.id === id)?.level ?? level) < level && guard < 12) {
+      guard += 1;
+      state = applyAction(state, { type: 'TRAIN_LEVEL_UP', characterId: id }).state;
+    }
+  }
+  return state;
+}
+
+function runBossOutcomes(arrivalLevel: number) {
+  const classes: HumanClassId[] = ['fighter', 'cleric', 'mage', 'rogue'];
+  const sizes = [1, 3, 4, 5, 6];
+  const trials = 50;
+  const outcomes: Record<string, { wins: number; trials: number; manaSpent: number; heroLevel: number }> = {};
+  for (const klass of classes) {
+    for (const size of sizes) {
+      const key = `${klass}-${size}`;
+      outcomes[key] = { wins: 0, trials, manaSpent: 0, heroLevel: arrivalLevel };
+      for (let i = 0; i < trials; i += 1) {
+        const bought = suggestedBuild('human', klass);
+        const bonus = suggestedHumanBonus(klass);
+        const attrs = applyRaceModifiers(bought, 'human', bonus);
+        const seed = 1000 + i * 17 + size * 3 + klass.length + (arrivalLevel > 1 ? arrivalLevel * 101 : 0);
+        let ready = raiseHero(seed, makeHero(`chr_${klass}`, 'Aldric', klass, attrs));
+        if (arrivalLevel > 1) ready = bringCompanyToLevel(ready, arrivalLevel);
+        if (size === 1) ready = unfieldAll(ready);
+        else if (size <= 3) ready = fieldCount(ready, size - 1);
+        else {
+          ready.gold = 500;
+          ready.heroes[0]!.gold = 500;
+          ready = hireUntil(ready, size - 1);
+        }
+        if (arrivalLevel > 1) ready = bringCompanyToLevel(ready, arrivalLevel);
+        let state = delve(ready);
+        expect(state.party.filter(Boolean).length).toBe(size);
+        const heroBefore = state.party.find((member) => member?.controller === 'player');
+        expect(heroBefore?.level).toBe(arrivalLevel);
+        const mpBefore = heroBefore?.mp ?? 0;
+        state = beginCombat(state, ['boss_warden', 'skeleton'], 'boss', `boss_${key}_${arrivalLevel}_${i}`).state;
+        expect(state.combat?.enemies.map((enemy) => enemy.templateId)).toEqual(['boss_warden', 'skeleton']);
+        expect(state.combat?.enemies.find((enemy) => enemy.templateId === 'boss_warden')?.maxHp).toBe(78);
+        state = playFight(state, size === 1);
+        const heroAfter = state.party.find((member) => member?.controller === 'player') ?? state.heroes[0]?.character;
+        outcomes[key].manaSpent += Math.max(0, mpBefore - (heroAfter?.mp ?? 0));
+        if (state.lastCombatResult?.kind === 'victory' || state.bossDefeated || state.screen === 'loot' || state.screen === 'chest' || state.screen === 'victory') {
+          outcomes[key].wins += 1;
+        }
+      }
+    }
+  }
+  return outcomes;
 }
 
 describe('heroes and mercenaries', () => {
@@ -289,47 +349,19 @@ describe('simulated expeditions', () => {
   });
 
   it('runs a full party and records boss outcomes by party size', () => {
+    const outcomes = runBossOutcomes(1);
+    console.log('boss outcomes level 1', outcomes);
     const classes: HumanClassId[] = ['fighter', 'cleric', 'mage', 'rogue'];
-    const sizes = [1, 3, 4, 5, 6];
-    const trials = 50;
-    const outcomes: Record<string, { wins: number; trials: number; manaSpent: number }> = {};
-    for (const klass of classes) {
-      for (const size of sizes) {
-        const key = `${klass}-${size}`;
-        outcomes[key] = { wins: 0, trials, manaSpent: 0 };
-        for (let i = 0; i < trials; i += 1) {
-          const bought = suggestedBuild('human', klass);
-          const bonus = suggestedHumanBonus(klass);
-          const attrs = applyRaceModifiers(bought, 'human', bonus);
-          let ready = raiseHero(1000 + i * 17 + size * 3 + klass.length, makeHero(`chr_${klass}`, 'Aldric', klass, attrs));
-          if (size === 1) ready = unfieldAll(ready);
-          else if (size <= 3) ready = fieldCount(ready, size - 1);
-          else {
-            ready.gold = 500;
-            ready.heroes[0]!.gold = 500;
-            ready = hireUntil(ready, size - 1);
-          }
-          let state = delve(ready);
-          expect(state.party.filter(Boolean).length).toBe(size);
-          const heroBefore = state.party.find((member) => member?.controller === 'player');
-          const mpBefore = heroBefore?.mp ?? 0;
-          state = beginCombat(state, ['boss_warden', 'skeleton'], 'boss', `boss_${key}_${i}`).state;
-          expect(state.combat?.enemies.map((enemy) => enemy.templateId)).toEqual(['boss_warden', 'skeleton']);
-          expect(state.combat?.enemies.find((enemy) => enemy.templateId === 'boss_warden')?.maxHp).toBe(78);
-          state = playFight(state, size === 1);
-          const heroAfter = state.party.find((member) => member?.controller === 'player') ?? state.heroes[0]?.character;
-          outcomes[key].manaSpent += Math.max(0, mpBefore - (heroAfter?.mp ?? 0));
-          if (state.lastCombatResult?.kind === 'victory' || state.bossDefeated || state.screen === 'loot' || state.screen === 'chest' || state.screen === 'victory') {
-            outcomes[key].wins += 1;
-          }
-        }
-      }
-    }
-    console.log('boss outcomes', outcomes);
     const loneWins = classes.reduce((sum, klass) => sum + outcomes[`${klass}-1`].wins, 0);
     const fullWins = classes.reduce((sum, klass) => sum + outcomes[`${klass}-6`].wins, 0);
     expect(fullWins).toBeGreaterThan(loneWins);
   }, 180000);
+
+  it('records Warden outcomes at a realistic arrival level', () => {
+    const outcomes = runBossOutcomes(5);
+    console.log('boss outcomes level 5', outcomes);
+    expect(Object.keys(outcomes)).toHaveLength(20);
+  }, 240000);
 
   it('carries a fallen hero home instead of wiping the character', () => {
     let state = delve(unfieldAll(raiseHero(77)));

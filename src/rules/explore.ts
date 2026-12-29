@@ -283,7 +283,8 @@ function checkFixedOrBoss(state: GameState): ActionResult | null {
   }
   const fixed = FIXED_ENCOUNTERS.find((f) => f.floor === run.floorIndex && f.x === run.x && f.y === run.y);
   if (fixed && !run.defeatedFixed.includes(fixed.id)) {
-    return beginCombat(state, scaleEncounter(fixed.monsters, run.expeditionPartySize || livingParty(state.party).length), 'fixed', fixed.id);
+    const size = run.expeditionPartySize || livingParty(state.party).length;
+    return beginCombat(state, scaleEncounter(fixed.monsters, size), 'fixed', fixed.id, { baseIds: fixed.monsters, scaled: true });
   }
   return null;
 }
@@ -301,7 +302,8 @@ function maybeWander(state: GameState): ActionResult | null {
   const pick = pickOne(rngOf(state), table);
   writeRng(state, pick.rng);
   run.stepsSinceEncounter = 0;
-  return beginCombat(state, scaleEncounter(pick.value, run.expeditionPartySize || livingParty(state.party).length), 'wander', `wander_${run.steps}`);
+  const size = run.expeditionPartySize || livingParty(state.party).length;
+  return beginCombat(state, scaleEncounter(pick.value, size), 'wander', `wander_${run.steps}`, { baseIds: pick.value, scaled: true });
 }
 
 export function transitionAt(floorIndex: number, tile: string) {
@@ -808,7 +810,11 @@ export function campTick(state: GameState): ActionResult {
       const tablePick = pickOne(rngOf(next), table);
       writeRng(next, tablePick.rng);
       pushLog(next, `Ambush! (${Math.round(risk * 100)}% risk)`);
-      return beginCombat(next, scaleEncounter(tablePick.value, next.dungeon.expeditionPartySize || livingParty(next.party).length), 'ambush', `ambush_${next.dungeon.steps}`);
+      const size = next.dungeon.expeditionPartySize || livingParty(next.party).length;
+      return beginCombat(next, scaleEncounter(tablePick.value, size), 'ambush', `ambush_${next.dungeon.steps}`, {
+        baseIds: tablePick.value,
+        scaled: true,
+      });
     }
   }
   next.party = mapParty(next.party, (c) => {

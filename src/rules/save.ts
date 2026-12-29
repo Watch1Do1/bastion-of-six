@@ -164,6 +164,8 @@ export function deserializeState(raw: string): GameState {
     parsed.combat.ambushReady = parsed.combat.ambushReady ?? {};
     parsed.combat.markedEnemyId = parsed.combat.markedEnemyId ?? null;
     parsed.combat.interceptBy = parsed.combat.interceptBy ?? null;
+    parsed.combat.xpScaled = !!parsed.combat.xpScaled;
+    parsed.combat.xpBaseIds = parsed.combat.xpBaseIds ?? undefined;
     parsed.combat.enemies = parsed.combat.enemies.map((enemy, index) => ({ ...enemy, rank: enemy.rank ?? index }));
   }
   return parsed;

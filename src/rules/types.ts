@@ -339,6 +339,10 @@ export interface CombatState {
   markedEnemyId?: string | null;
   interceptBy?: string | null;
   pendingBlowBonus?: number;
+  /** Unscaled encounter group. Scaled fights award XP from this group, not from the monsters that appeared. */
+  xpBaseIds?: string[];
+  /** True when monster count or encounter rate was scaled for the expedition party size. */
+  xpScaled?: boolean;
 }
 
 export interface CombatPlaybackEvent {

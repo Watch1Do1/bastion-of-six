@@ -2,7 +2,7 @@ import { spaceAt } from '../data/dungeon';
 import { SURPRISE } from '../data/surprise';
 import { classDef } from '../data/progression';
 import { levelHpGain } from './resources';
-import { monsterTemplate } from '../data/monsters';
+import { monsterTemplate, scaledFightAward } from '../data/monsters';
 import { equippedBonuses } from './character';
 import { spellDef } from '../data/spells';
 import { itemTemplate } from '../data/items';
@@ -34,7 +34,7 @@ import {
 import { resolveItem } from './gear';
 import { menderExploreSlots, menderSpells } from './character';
 import { abilityById } from '../data/abilities';
-import { partyLeader, partyLeaderName, xpShareForParty } from './leader';
+import { partyLeader, partyLeaderName } from './leader';
 import { attrMod } from '../data/attributes';
 import { makeId } from './ids';
 import { chance, nextInt, pickOne, rollDie, type RngState } from './rng';
@@ -84,11 +84,18 @@ function spawnEnemies(rng: RngState, templateIds: string[]): { rng: RngState; en
   return { rng: cursor, enemies };
 }
 
+export interface CombatStartOptions {
+  /** Unscaled group for a fight that was scaled to the expedition party size. */
+  baseIds?: string[];
+  scaled?: boolean;
+}
+
 export function beginCombat(
   state: GameState,
   templateIds: string[],
   source: CombatState['source'],
   encounterId: string,
+  options?: CombatStartOptions,
 ): ActionResult {
   const next = cloneState(state);
   const events: GameEvent[] = [];
@@ -164,6 +171,8 @@ export function beginCombat(
     ambushReady: {},
     markedEnemyId: null,
     interceptBy: null,
+    xpBaseIds: options?.baseIds ? [...options.baseIds] : undefined,
+    xpScaled: !!options?.scaled && source !== 'boss',
   };
   next.screen = 'combat';
   next.camp = null;
@@ -385,13 +394,22 @@ function rollSurprise(
 function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
   const combat = state.combat;
   if (!combat) return { state, events };
-  const xp = combat.enemies.reduce((sum, e) => sum + e.xp, 0);
+  const appearedXp = combat.enemies.reduce((sum, e) => sum + e.xp, 0);
   const gold = combat.enemies.reduce((sum, e) => sum + e.gold, 0);
   const living = livingParty(state.party);
-  // Split the encounter so a larger company does not level faster just because more monsters appear.
-  // Fallen companions still receive the share, so a revival costs no experience.
+  // Every member receives the same award. Scaled fights pay from the unscaled group.
+  // Bosses and other unscaled fights pay the full XP of the foes that fought, except a summoned skeleton.
+  // Fallen companions still receive the award, so a revival costs no experience.
   const partySize = state.dungeon?.expeditionPartySize || partyMembers(state.party).length || 1;
-  const share = living.length || partyMembers(state.party).some((member) => isFallen(member)) ? xpShareForParty(xp, partySize) : 0;
+  const floorIndex = state.dungeon?.floorIndex ?? 0;
+  const scaledSource = combat.source === 'wander' || combat.source === 'fixed' || combat.source === 'ambush' ? combat.source : null;
+  const awardBasis =
+    combat.xpScaled && scaledSource && combat.xpBaseIds?.length
+      ? scaledFightAward(combat.xpBaseIds, floorIndex, partySize, scaledSource)
+      : appearedXp;
+  const share = living.length || partyMembers(state.party).some((member) => isFallen(member)) ? awardBasis : 0;
+  const recipients = partyMembers(state.party).length || 1;
+  const xp = share * recipients;
   state.party = mapParty(state.party, (c) => ({ ...c, xp: c.xp + share }));
   state.party = mapParty(state.party, (c) => {
     if (!c.mercRole || c.dead || c.hp <= 0) return c;
@@ -453,8 +471,8 @@ function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
   combatLog(
     state,
     spoils.coffer
-      ? `Victory. ${share} XP each (${xp} total). A coffer remains.`
-      : `Victory. ${share} XP each (${xp} total). A purse can be counted.`,
+      ? `Victory. ${share} XP each. A coffer remains.`
+      : `Victory. ${share} XP each. A purse can be counted.`,
   );
   if (combat.isBoss) {
     state.bossDefeated = true;
@@ -1299,6 +1317,7 @@ function maybeCallTheDead(state: GameState): void {
   if (!risen) return;
   risen.rank = combat.enemies.length;
   risen.name = 'Risen Skeleton';
+  risen.xp = 0;
   combat.enemies = [...combat.enemies, risen];
   const init = rollDie(rngOf(state), 6);
   writeRng(state, init.rng);

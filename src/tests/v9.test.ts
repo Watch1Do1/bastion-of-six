@@ -17,7 +17,7 @@ import { createNewGame } from '../rules/newGame';
 import { createCharacter, menderSpells } from '../rules/character';
 import { beginCombat } from '../rules/combat';
 import { createDungeonRun } from '../rules/explore';
-import { defaultFormation, partyLeader, xpShareForParty } from '../rules/leader';
+import { defaultFormation, partyLeader } from '../rules/leader';
 import { characterDefense } from '../rules/derived';
 import { walkMpRegen, applyWalkMp } from '../rules/resources';
 import { deserializeState, serializeState } from '../rules/save';
@@ -160,30 +160,11 @@ describe('combat rules', () => {
     }
   });
 
-  it('splits encounter experience by the expedition party size', () => {
-    expect(xpShareForParty(30, 1)).toBe(30);
-    expect(xpShareForParty(30, 3)).toBe(10);
-    expect(xpShareForParty(30, 6)).toBe(5);
-    let lone = delve(unfield(town(31, hero('chr_f', 'Aldric', 'fighter'))));
-    lone = beginCombat(lone, ['rat'], 'wander', 'xp_lone').state;
-    const loneXp = lone.combat!.enemies.reduce((sum, enemy) => sum + enemy.xp, 0);
-    let guard = 0;
-    while (lone.combat && !lone.combat.result && guard < 40) {
-      guard += 1;
-      if (lone.combat.waitingActorId) {
-        const target = lone.combat.enemies.find((enemy) => enemy.hp > 0);
-        lone = applyAction(lone, target ? { type: 'COMBAT_ATTACK', targetId: target.id } : { type: 'COMBAT_DEFEND' }).state;
-      } else lone = applyAction(lone, { type: 'COMBAT_ADVANCE' }).state;
-    }
-    if (lone.combat?.result?.kind === 'victory') {
-      expect(lone.combat.result.xpEach).toBe(xpShareForParty(loneXp, 1));
-    }
-
+  it('gives every member the same unscaled award instead of dividing by party size', () => {
     let company = delve(town(32, hero('chr_f', 'Aldric', 'fighter')));
     expect(company.dungeon?.expeditionPartySize).toBe(3);
-    company = beginCombat(company, ['rat'], 'wander', 'xp_three').state;
-    const companyXp = company.combat!.enemies.reduce((sum, enemy) => sum + enemy.xp, 0);
-    guard = 0;
+    company = beginCombat(company, ['rat'], 'wander', 'xp_three', { baseIds: ['rat', 'rat'], scaled: true }).state;
+    let guard = 0;
     while (company.combat && !company.combat.result && guard < 60) {
       guard += 1;
       if (company.combat.waitingActorId) {
@@ -192,8 +173,9 @@ describe('combat rules', () => {
       } else company = applyAction(company, { type: 'COMBAT_ADVANCE' }).state;
     }
     if (company.combat?.result?.kind === 'victory') {
-      expect(company.combat.result.xpEach).toBe(xpShareForParty(companyXp, 3));
-      expect(company.combat.result.xpEach).toBeLessThan(companyXp);
+      expect(company.combat.result.xpEach).toBe(20);
+      const awards = company.party.filter(Boolean).map((member) => member!.xp);
+      expect(new Set(awards).size).toBe(1);
     }
   });
 });
@@ -461,6 +443,7 @@ describe('attributes, tavern, paths, and abilities', () => {
     }
     expect(state.combat?.wardenCalled).toBe(true);
     expect(state.combat?.enemies.some((enemy) => enemy.name === 'Risen Skeleton')).toBe(true);
+    expect(state.combat?.enemies.find((enemy) => enemy.name === 'Risen Skeleton')?.xp).toBe(0);
     expect(state.combat?.log.some((line) => line.includes('calls the dead'))).toBe(true);
     const risen = state.combat!.enemies.filter((enemy) => enemy.name === 'Risen Skeleton').length;
     expect(risen).toBe(1);

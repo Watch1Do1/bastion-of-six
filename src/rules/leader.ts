@@ -62,9 +62,4 @@ export function restoreFormation(party: PartySlots, order: Array<string | null> 
   return next;
 }
 
-export function xpShareForParty(xp: number, partySize: number): number {
-  if (xp <= 0) return 0;
-  return Math.max(1, Math.round(xp / Math.max(1, partySize)));
-}
-
 export { BACK_SLOTS, FRONT_SLOTS };
