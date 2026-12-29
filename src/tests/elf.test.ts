@@ -79,8 +79,10 @@ describe('paced combat', () => {
     expect(state.combat?.result?.kind === 'victory' || state.combat?.result?.kind === 'defeat').toBe(true);
     if (state.combat?.result?.kind === 'victory') {
       expect(state.combat.result.gold).toBeGreaterThan(0);
+      const purseBefore = state.gold;
       state = applyAction(state, { type: 'ACK_COMBAT' }).state;
-      expect(state.screen).toBe('dungeon');
+      expect(state.gold).toBe(purseBefore);
+      expect(['chest', 'loot']).toContain(state.screen);
     } else if (state.combat?.result?.kind === 'defeat') {
       state = applyAction(state, { type: 'ACK_COMBAT' }).state;
       expect(state.screen).toBe('defeat');

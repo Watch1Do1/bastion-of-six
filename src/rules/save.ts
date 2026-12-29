@@ -23,6 +23,13 @@ export function deserializeState(raw: string): GameState {
   }) as GameState['party'];
   if (parsed.tavernGuestId === undefined) parsed.tavernGuestId = null;
   if (parsed.lastCombatResult === undefined) parsed.lastCombatResult = null;
+  if (parsed.chest === undefined) parsed.chest = null;
+  if (parsed.loot === undefined) parsed.loot = null;
+  if (parsed.pendingBossVictory === undefined) parsed.pendingBossVictory = false;
+  if (parsed.lastCombatResult && parsed.lastCombatResult.coffer === undefined) {
+    parsed.lastCombatResult.coffer = false;
+  }
+  if (parsed.dungeon && parsed.dungeon.revealedCaches === undefined) parsed.dungeon.revealedCaches = [];
   if (parsed.combat) {
     parsed.combat.impacts = parsed.combat.impacts ?? [];
     parsed.combat.impactSeq = parsed.combat.impactSeq ?? 0;

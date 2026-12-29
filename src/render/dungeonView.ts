@@ -216,7 +216,8 @@ export function drawDungeonView(
       ctx.fillRect(cx - 14, far.t + 12, 28, far.b - far.t - 28);
     }
     const chest = CHESTS.find((c) => c.floor === run.floorIndex && c.x === cellX && c.y === cellY);
-    if (chest && !run.lootedChests.includes(chest.id) && d <= 3) {
+    const cacheVisible = chest && (!chest.hidden || run.revealedCaches.includes(chest.id) || run.detectUntilStep >= run.steps);
+    if (chest && cacheVisible && !run.lootedChests.includes(chest.id) && d <= 3) {
       ctx.fillStyle = '#a06a28';
       const cw = Math.max(18, (far.r - far.l) * 0.2);
       ctx.fillRect(cx - cw / 2, far.b - cw * 0.7, cw, cw * 0.55);
@@ -225,7 +226,7 @@ export function drawDungeonView(
     }
     const trap = TRAPS.find((t) => t.floor === run.floorIndex && t.x === cellX && t.y === cellY);
     if (trap && (run.triggeredTraps.includes(trap.id) || run.disarmedTraps.includes(trap.id))) {
-      ctx.fillStyle = trap.kind === 'spikes' ? '#8a3830' : '#386080';
+      ctx.fillStyle = trap.kind === 'spikes' ? '#8a3830' : trap.kind === 'gas' ? '#6a8a40' : '#386080';
       ctx.fillRect(cx - 10, far.b - 12, 20, 7);
     }
 
@@ -402,6 +403,15 @@ export function drawAutomap(canvas: HTMLCanvasElement, run: DungeonRun): void {
       if (secret && run.detectUntilStep >= run.steps && !run.openedSecrets.includes(secret.id)) {
         ctx.strokeStyle = '#f0d080';
         ctx.strokeRect(vx * cell + 2, vy * cell + 2, cell - 5, cell - 5);
+      }
+      const cache = CHESTS.find((c) => c.floor === run.floorIndex && c.x === x && c.y === y);
+      if (
+        cache &&
+        !run.lootedChests.includes(cache.id) &&
+        (!cache.hidden || run.revealedCaches.includes(cache.id) || run.detectUntilStep >= run.steps)
+      ) {
+        ctx.fillStyle = cache.hidden ? '#c9a227' : '#a06a28';
+        ctx.fillRect(vx * cell + 5, vy * cell + 5, cell - 11, cell - 11);
       }
     }
   }

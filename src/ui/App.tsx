@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
 import { DISCIPLINES, HUMAN_CLASSES, xpToReach } from '../data/progression';
-import { ITEMS, STORE_STOCK, itemTemplate } from '../data/items';
+import { IDENTIFY_COST, ITEMS, RARITY_LABEL, STORE_STOCK, isGear, itemDisplayName, itemTemplate } from '../data/items';
 import { SPELLS } from '../data/spells';
 import { CITY_NAME, DUNGEON_NAME } from '../data/dungeon';
 import { GILDED_FLAGON, TAVERN_NAME, TEMPLE_CURE_COST, TEMPLE_REVIVE_COST } from '../data/town';
@@ -9,23 +9,69 @@ import { createCharacter } from '../rules/character';
 import { applyAction, rollAttributes } from '../rules/reducer';
 import { createTitleState } from '../rules/newGame';
 import { hasSave, loadFromLocalStorage, saveToLocalStorage } from '../rules/save';
-import { characterAccuracy, characterDefense } from '../rules/derived';
+import { characterAccuracy, characterDefense, slotOf } from '../rules/derived';
 import { campAmbushChance } from '../rules/resources';
-import type { Character, CombatImpact, DisciplineId, GameAction, GameState, HumanClassId, RaceId } from '../rules/types';
+import { gearCompare } from '../rules/loot';
+import type { Character, CombatImpact, DisciplineId, GameAction, GameState, HumanClassId, ItemInstance, RaceId } from '../rules/types';
 import { drawAutomap, drawDungeonView, type ViewFeedback } from '../render/dungeonView';
 import tavernArt from '../assets/images/tavern_social_hub_1798498023821.jpg';
 import mapArt from '../assets/images/overworld_region_map_1798498023731.jpg';
 import dungeonArt from '../assets/images/dungeon_corridor_hero_1798498023986.jpg';
+import fighterArt from '../assets/images/class_fighter_emblem.jpg';
+import clericArt from '../assets/images/class_cleric_emblem.jpg';
+import mageArt from '../assets/images/class_mage_emblem.jpg';
+import rogueArt from '../assets/images/class_rogue_emblem.jpg';
+import aetherArt from '../assets/images/disc_aether_emblem.jpg';
+import verdantArt from '../assets/images/disc_verdant_emblem.jpg';
+import umbralArt from '../assets/images/disc_umbral_emblem.jpg';
 
 function dispatch(state: GameState, action: GameAction): GameState {
   return applyAction(state, action).state;
 }
 
-const ELF_BLURB: Record<string, string> = {
-  aether: 'Kinetic force and lantern-light. Bolts, wards, and a clear corridor.',
-  verdant: 'Living growth. Mends allies, lashes with briars, and hardens skin.',
-  umbral: 'Shadow and quiet minds. Dark bolts, slowed foes, and night sight.',
+const CLASS_ART: Record<string, string> = {
+  fighter: fighterArt,
+  cleric: clericArt,
+  mage: mageArt,
+  rogue: rogueArt,
+  aether: aetherArt,
+  verdant: verdantArt,
+  umbral: umbralArt,
 };
+
+function ChoiceCard({
+  selected,
+  art,
+  name,
+  blurb,
+  role,
+  stats,
+  starters,
+  later,
+  onClick,
+}: {
+  selected: boolean;
+  art: string;
+  name: string;
+  blurb: string;
+  role: string;
+  stats: string;
+  starters: string;
+  later: string;
+  onClick: () => void;
+}) {
+  return (
+    <button type="button" className={selected ? 'choice-card discipline-card primary' : 'choice-card discipline-card'} onClick={onClick}>
+      <img src={art} alt="" />
+      <strong>{name}</strong>
+      <span>{blurb}</span>
+      <span className="muted">{role}</span>
+      <span className="choice-stats">{stats}</span>
+      <span className="muted">{starters}</span>
+      <span className="choice-later">{later}</span>
+    </button>
+  );
+}
 
 function classLabel(c: Character): string {
   if (c.race === 'elf') {
@@ -109,7 +155,12 @@ export function App() {
     return () => cancelAnimationFrame(raf);
   }, [state]);
 
-  const playLock = state.screen === 'dungeon' || state.screen === 'combat' || state.screen === 'camp';
+  const playLock =
+    state.screen === 'dungeon' ||
+    state.screen === 'combat' ||
+    state.screen === 'camp' ||
+    state.screen === 'chest' ||
+    state.screen === 'loot';
 
   useEffect(() => {
     document.body.classList.toggle('play-lock-body', playLock);
@@ -143,6 +194,8 @@ export function App() {
       {(state.screen === 'dungeon' || state.screen === 'combat' || state.screen === 'camp') && (
         <DungeonHud state={state} act={act} viewRef={viewRef} mapRef={mapRef} />
       )}
+      {state.screen === 'chest' && state.chest && <ChestScreen state={state} act={act} />}
+      {state.screen === 'loot' && state.loot && <LootScreen state={state} act={act} />}
       {(state.screen === 'defeat' || state.screen === 'victory') && (
         <EndScreen state={state} act={act} />
       )}
@@ -254,36 +307,51 @@ function CreateParty({
               <option value="elf">Elf</option>
             </select>
           </label>
-          {race === 'human' && (
-            <label>
-              Class
-              <select value={klass} onChange={(e) => setKlass(e.target.value as HumanClassId)}>
-                {HUMAN_CLASSES.filter((c) => c.playable).map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </label>
-          )}
         </div>
+        {race === 'human' && (
+          <>
+            <p className="muted">Humans choose one class at creation. Later, each class can walk one of two paths.</p>
+            <div className="choice-grid human-grid">
+              {HUMAN_CLASSES.filter((c) => c.playable).map((choice) => (
+                <ChoiceCard
+                  key={choice.id}
+                  selected={klass === choice.id}
+                  art={CLASS_ART[choice.id]}
+                  name={choice.name}
+                  blurb={choice.blurb}
+                  role={choice.role}
+                  stats={`HP ${choice.baseHp} · +${choice.hpPerLevel}/level · Attacks with ${choice.attackStat.toUpperCase()}${
+                    choice.id === 'cleric' ? ' · Casts with FAITH' : choice.id === 'mage' ? ' · Casts with INT' : ''
+                  }`}
+                  starters={
+                    choice.startingSpells.length
+                      ? `${choice.starterNote} Starts with ${choice.startingSpells.map((id) => SPELLS[id]?.name ?? id).join(', ')}.`
+                      : choice.starterNote
+                  }
+                  later={`Later: ${choice.promotions[0].name} or ${choice.promotions[1].name}`}
+                  onClick={() => setKlass(choice.id)}
+                />
+              ))}
+            </div>
+          </>
+        )}
         {race === 'elf' && (
           <>
             <p className="muted">Elves choose one discipline at creation. The choice sets their starter spells.</p>
-            <div className="discipline-grid">
+            <div className="choice-grid discipline-grid">
               {elfChoices.map((choice) => (
-                <button
+                <ChoiceCard
                   key={choice.id}
-                  type="button"
-                  className={discipline === choice.id ? 'discipline-card primary' : 'discipline-card'}
+                  selected={discipline === choice.id}
+                  art={CLASS_ART[choice.id]}
+                  name={choice.name}
+                  blurb={choice.blurb}
+                  role={choice.role}
+                  stats={`HP ${choice.baseHp} · +${choice.hpPerLevel}/level · Attacks with ${choice.attackStat.toUpperCase()} · Casts with INT`}
+                  starters={`Starts with ${choice.startingSpells.map((id) => SPELLS[id]?.name ?? id).join(', ')}`}
+                  later={`Later weave: ${choice.promotions[0].name} or ${choice.promotions[1].name}`}
                   onClick={() => setDiscipline(choice.id)}
-                >
-                  <strong>{choice.name}</strong>
-                  <span>{ELF_BLURB[choice.id]}</span>
-                  <span className="muted">
-                    Starts with {choice.startingSpells.map((id) => SPELLS[id]?.name ?? id).join(', ')}
-                  </span>
-                </button>
+                />
               ))}
             </div>
           </>
@@ -464,6 +532,7 @@ function Town({ state, act }: { state: GameState; act: (a: GameAction) => void }
                       </button>
                     ))}
                 </div>
+                <IdentifyList state={state} act={act} method="temple" />
               </>
             )}
             {state.townBuilding === 'store' && selected && (
@@ -486,10 +555,25 @@ function Town({ state, act }: { state: GameState; act: (a: GameAction) => void }
                 <h3>Pack</h3>
                 {selected.inventory.map((item) => (
                   <div className="menu-item" key={item.instanceId}>
-                    <span>
-                      {itemTemplate(item.templateId).name} ×{item.quantity}
+                    <span className={rarityClass(item)}>
+                      {itemDisplayName(item.templateId, item.isIdentified)} ×{item.quantity}
+                      {item.isIdentified ? ` · ${RARITY_LABEL[itemTemplate(item.templateId).rarity]}` : ' · Unknown'}
                     </span>
                     <span className="row">
+                      {!item.isIdentified && (
+                        <button
+                          onClick={() =>
+                            act({
+                              type: 'IDENTIFY_ITEM',
+                              characterId: selected.id,
+                              instanceId: item.instanceId,
+                              method: 'store',
+                            })
+                          }
+                        >
+                          Identify ({IDENTIFY_COST[itemTemplate(item.templateId).rarity]} gp)
+                        </button>
+                      )}
                       <button onClick={() => act({ type: 'EQUIP', characterId: selected.id, instanceId: item.instanceId })}>
                         Equip
                       </button>
@@ -660,7 +744,8 @@ function DungeonHud({
                 {state.combat.result.kind === 'victory' ? (
                   <p>
                     {state.combat.result.fallenEnemies.join(', ')} defeated. {state.combat.result.xpEach} XP each
-                    ({state.combat.result.xpTotal} total), {state.combat.result.gold} gold.
+                    ({state.combat.result.xpTotal} total).
+                    {state.combat.result.coffer ? ' A coffer remains among the fallen.' : ' A purse can be counted.'}
                   </p>
                 ) : (
                   <p>
@@ -803,7 +888,7 @@ function ExploreMagic({
 }) {
   const [casterId, setCasterId] = useState(casters[0]?.id ?? '');
   const caster = casters.find((c) => c.id === casterId) ?? casters[0];
-  const spells = caster?.knownSpellIds.filter((id) => SPELLS[id]?.allowInExploration) ?? [];
+  const spells = caster?.knownSpellIds.filter((id) => SPELLS[id]?.allowInExploration && id !== 'mag_identify') ?? [];
   const users = partyMembers(state.party).filter((c) => !c.dead);
   const targetId = state.selectedCharacterId ?? caster?.id ?? users[0]?.id;
   return (
@@ -837,6 +922,27 @@ function ExploreMagic({
               {SPELLS[id].name}
             </button>
           ))}
+          {caster?.knownSpellIds.includes('mag_identify') &&
+            users.flatMap((user) =>
+              user.inventory
+                .filter((item) => !item.isIdentified)
+                .map((item) => (
+                  <button
+                    key={item.instanceId}
+                    onClick={() =>
+                      act({
+                        type: 'IDENTIFY_ITEM',
+                        characterId: user.id,
+                        instanceId: item.instanceId,
+                        method: 'spell',
+                        casterId: caster.id,
+                      })
+                    }
+                  >
+                    Identify {itemDisplayName(item.templateId, false)} ({user.name})
+                  </button>
+                )),
+            )}
         </div>
       )}
       <div className="row" style={{ marginTop: caster ? '0.45rem' : 0 }}>
@@ -951,7 +1057,7 @@ function EndScreen({ state, act }: { state: GameState; act: (a: GameAction) => v
         {state.lastCombatResult && (
           <p>
             {state.lastCombatResult.kind === 'victory'
-              ? `${state.lastCombatResult.xpEach} XP each, ${state.lastCombatResult.gold} gold.`
+              ? `${state.lastCombatResult.xpEach} XP each. The spoils were counted after the fight.`
               : `Fallen: ${state.lastCombatResult.fallenAllies.join(', ') || 'the whole company'}. No spoils.`}
           </p>
         )}
@@ -962,6 +1068,269 @@ function EndScreen({ state, act }: { state: GameState; act: (a: GameAction) => v
           <button onClick={() => act({ type: 'RETURN_TO_TOWN', now: Date.now() })}>Carry the Fallen Home</button>
         )}
       </div>
+    </div>
+  );
+}
+
+function rarityClass(item: ItemInstance): string {
+  if (!item.isIdentified) return 'rarity-unknown';
+  return `rarity-${itemTemplate(item.templateId).rarity}`;
+}
+
+function IdentifyList({
+  state,
+  act,
+  method,
+}: {
+  state: GameState;
+  act: (a: GameAction) => void;
+  method: 'store' | 'temple';
+}) {
+  const rows = partyMembers(state.party).flatMap((member) =>
+    member.inventory
+      .filter((item) => !item.isIdentified || (method === 'temple' && itemTemplate(item.templateId).cursed))
+      .map((item) => ({ member, item })),
+  );
+  if (rows.length === 0) return <p className="muted">No unknown or cursed pieces need attention.</p>;
+  return (
+    <div className="stack" style={{ marginTop: '0.7rem' }}>
+      <h3>{method === 'temple' ? 'Identify and unbind' : 'Identify'}</h3>
+      {rows.map(({ member, item }) => (
+        <div className="menu-item" key={item.instanceId}>
+          <span className={rarityClass(item)}>
+            {member.name}: {itemDisplayName(item.templateId, item.isIdentified)}
+          </span>
+          <span className="row">
+            {!item.isIdentified && (
+              <button
+                onClick={() =>
+                  act({ type: 'IDENTIFY_ITEM', characterId: member.id, instanceId: item.instanceId, method })
+                }
+              >
+                Identify ({IDENTIFY_COST[itemTemplate(item.templateId).rarity] + (method === 'temple' ? 4 : 0)} gp)
+              </button>
+            )}
+            {method === 'temple' && item.isIdentified && itemTemplate(item.templateId).cursed && (
+              <button onClick={() => act({ type: 'TEMPLE_UNCURSE', characterId: member.id, instanceId: item.instanceId })}>
+                Break Curse (40 gp)
+              </button>
+            )}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ChestScreen({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
+  const chest = state.chest!;
+  return (
+    <div className="loot-layout">
+      <section className="panel loot-panel">
+        <p className="muted">A pause before the lid is lifted</p>
+        <h2>{chest.title}</h2>
+        <div className="chest-visual" aria-hidden="true">
+          <div className="chest-lid" />
+          <div className="chest-body" />
+        </div>
+        <p>
+          {chest.trapKnown
+            ? chest.trap && !chest.disarmed
+              ? 'The lock is trapped. Disarm it, or open and take the risk.'
+              : 'The lock looks clean.'
+            : 'Inspect the seams before trusting the lock.'}
+        </p>
+        <div className="row">
+          <button onClick={() => act({ type: 'INSPECT_CHEST' })}>Inspect</button>
+          <button onClick={() => act({ type: 'DISARM_CHEST' })} disabled={!chest.trap || chest.disarmed}>
+            Attempt Disarm
+          </button>
+          <button className="primary" onClick={() => act({ type: 'OPEN_CHEST' })}>
+            Open
+          </button>
+          {chest.kind !== 'coffer' && (
+            <button onClick={() => act({ type: 'LEAVE_CHEST' })}>Leave Shut</button>
+          )}
+        </div>
+        <div className="log chest-log">
+          {[...chest.log].reverse().map((line, i) => (
+            <div key={`${chest.log.length - i}-${line}`}>{line}</div>
+          ))}
+        </div>
+      </section>
+      <aside className="panel">
+        <h3>Company</h3>
+        <PartyStrip state={state} act={act} />
+      </aside>
+    </div>
+  );
+}
+
+function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
+  const loot = state.loot!;
+  const [goldShown, setGoldShown] = useState(0);
+  const [selectedItem, setSelectedItem] = useState<string | null>(loot.items[0]?.instanceId ?? null);
+  const [compareId, setCompareId] = useState(state.selectedCharacterId ?? partyMembers(state.party)[0]?.id ?? '');
+
+  useEffect(() => {
+    setGoldShown(0);
+  }, [loot.title, loot.gold]);
+
+  useEffect(() => {
+    if (loot.phase !== 'gold') {
+      setGoldShown(loot.gold);
+      return;
+    }
+    if (goldShown >= loot.gold) return;
+    const step = Math.max(1, Math.ceil(loot.gold / 18));
+    const id = window.setTimeout(() => setGoldShown((n) => Math.min(loot.gold, n + step)), 45);
+    return () => window.clearTimeout(id);
+  }, [loot.phase, loot.gold, goldShown]);
+
+  useEffect(() => {
+    if (loot.phase === 'assign') return;
+    if (loot.phase === 'gold' && goldShown < loot.gold) return;
+    const id = window.setTimeout(() => act({ type: 'LOOT_REVEAL_NEXT' }), loot.phase === 'gold' ? 350 : 700);
+    return () => window.clearTimeout(id);
+  }, [loot.phase, loot.revealedCount, goldShown, loot.gold]);
+
+  const shownItems = loot.phase === 'gold' ? [] : loot.items.slice(0, Math.max(loot.revealedCount, loot.phase === 'assign' ? loot.items.length : 0));
+  const current = shownItems.find((item) => item.instanceId === selectedItem) ?? shownItems[shownItems.length - 1];
+  const comparer = partyMembers(state.party).find((c) => c.id === compareId) ?? partyMembers(state.party)[0];
+  const comparison = current && comparer ? gearCompare(comparer, slotOf(state.party, comparer.id), current) : null;
+
+  return (
+    <div className="loot-layout">
+      <section className="panel loot-panel">
+        <p className="muted">Spoils, shown one at a time</p>
+        <h2>{loot.title}</h2>
+        <div className="gold-count">
+          <span className="muted">Gold</span>
+          <strong>{goldShown}</strong>
+        </div>
+        <div className="loot-reveal-list">
+          {shownItems.map((item, i) => (
+            <button
+              key={item.instanceId}
+              className={`loot-card ${rarityClass(item)} ${current?.instanceId === item.instanceId ? 'active' : ''}`}
+              onClick={() => setSelectedItem(item.instanceId)}
+              style={{ animationDelay: `${i * 40}ms` }}
+            >
+              <strong>{itemDisplayName(item.templateId, item.isIdentified)}</strong>
+              <span>
+                {item.isIdentified ? RARITY_LABEL[itemTemplate(item.templateId).rarity] : 'Unidentified'}
+              </span>
+            </button>
+          ))}
+          {loot.phase === 'items' && loot.revealedCount < loot.items.length && (
+            <div className="loot-card pending">Something else waits in the dark…</div>
+          )}
+        </div>
+        {loot.phase !== 'assign' && (
+          <button className="primary" onClick={() => act({ type: 'LOOT_REVEAL_NEXT' })}>
+            Reveal Next
+          </button>
+        )}
+        {loot.phase === 'assign' && (
+          <div className="assign-block">
+            <h3>Hand out the finds</h3>
+            {loot.items.map((item) => (
+              <div className="menu-item" key={item.instanceId}>
+                <button className={rarityClass(item)} onClick={() => setSelectedItem(item.instanceId)}>
+                  {itemDisplayName(item.templateId, item.isIdentified)}
+                </button>
+                <select
+                  value={loot.assignments[item.instanceId] ?? ''}
+                  onChange={(e) => act({ type: 'LOOT_ASSIGN', instanceId: item.instanceId, characterId: e.target.value })}
+                >
+                  <option value="">Assign to…</option>
+                  {partyMembers(state.party)
+                    .filter((c) => !c.dead)
+                    .map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                </select>
+              </div>
+            ))}
+            <button className="primary" onClick={() => act({ type: 'LOOT_FINISH' })}>
+              Take the Spoils
+            </button>
+          </div>
+        )}
+      </section>
+      <aside className="panel loot-side">
+        <h3>Compare and equip</h3>
+        <label>
+          Compare for
+          <select value={comparer?.id ?? ''} onChange={(e) => setCompareId(e.target.value)}>
+            {partyMembers(state.party).map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
+        </label>
+        {current && (
+          <div className={`loot-card ${rarityClass(current)}`}>
+            <strong>{itemDisplayName(current.templateId, current.isIdentified)}</strong>
+            <span>{current.isIdentified ? RARITY_LABEL[itemTemplate(current.templateId).rarity] : 'Unknown until identified'}</span>
+          </div>
+        )}
+        {comparison && (
+          <ul className="delta-list">
+            {comparison.lines.map((line) => {
+              const up = line.includes('(+');
+              const down = /\(-[1-9]/.test(line);
+              return (
+                <li key={line} className={up ? 'delta-up' : down ? 'delta-down' : ''}>
+                  {line}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {loot.phase === 'assign' && current && !current.isIdentified && (
+          <div className="row">
+            {partyMembers(state.party)
+              .filter((c) => !c.dead && c.knownSpellIds.includes('mag_identify') && c.mp >= 3)
+              .map((caster) => (
+                <button
+                  key={caster.id}
+                  onClick={() =>
+                    act({
+                      type: 'IDENTIFY_ITEM',
+                      characterId: caster.id,
+                      instanceId: current.instanceId,
+                      method: 'spell',
+                      casterId: caster.id,
+                    })
+                  }
+                >
+                  Identify with {caster.name}
+                </button>
+              ))}
+          </div>
+        )}
+        {loot.phase === 'assign' && current && (
+          <div className="row">
+            <button
+              onClick={() =>
+                comparer && act({ type: 'LOOT_ASSIGN', instanceId: current.instanceId, characterId: comparer.id })
+              }
+            >
+              Assign to {comparer?.name}
+            </button>
+            {isGear(current.templateId) && (
+              <button className="primary" onClick={() => act({ type: 'LOOT_EQUIP', instanceId: current.instanceId })}>
+                Equip Now
+              </button>
+            )}
+          </div>
+        )}
+        <PartyStrip state={state} act={act} />
+      </aside>
     </div>
   );
 }

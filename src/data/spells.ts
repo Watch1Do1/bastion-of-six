@@ -13,7 +13,7 @@ export interface SpellDef {
   scalingRatio: number;
   description: string;
   effects: Array<{
-    type: 'damage' | 'heal' | 'buff' | 'light' | 'detectSecret' | 'swapSlots' | 'curePoison' | 'slow';
+    type: 'damage' | 'heal' | 'buff' | 'light' | 'detectSecret' | 'swapSlots' | 'curePoison' | 'slow' | 'identify';
     baseValue: number;
     duration?: number;
     statusId?: string;
@@ -48,6 +48,20 @@ export const SPELLS: Record<string, SpellDef> = {
     scalingRatio: 0,
     description: 'Reveal hidden doors on the automap for a short time.',
     effects: [{ type: 'detectSecret', baseValue: 1, duration: 24 }],
+  },
+  mag_identify: {
+    id: 'mag_identify',
+    name: 'Identify',
+    school: 'arcane',
+    manaCost: 3,
+    cooldownSteps: 0,
+    allowInExploration: true,
+    allowInCombat: false,
+    targetType: 'self',
+    castingStat: 'int',
+    scalingRatio: 0,
+    description: 'Read the true name and temper of one carried item.',
+    effects: [{ type: 'identify', baseValue: 1 }],
   },
   mag_firebolt: {
     id: 'mag_firebolt',

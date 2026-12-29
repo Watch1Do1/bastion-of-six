@@ -16,6 +16,9 @@ export function createTitleState(seed: number, now: number): GameState {
     dungeon: null,
     combat: null,
     camp: null,
+    chest: null,
+    loot: null,
+    pendingBossVictory: false,
     log: [],
     lastSaveAt: null,
     lastCombatResult: null,
@@ -29,7 +32,7 @@ export function createNewGame(seed: number, now: number): GameState {
   return {
     ...createTitleState(seed, now),
     screen: 'create',
-    gold: 180,
+    gold: 120,
     log: [{ t: now, text: 'A new company gathers at Hearthwatch.' }],
   };
 }

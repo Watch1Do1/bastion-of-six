@@ -19,12 +19,15 @@ export type Screen =
   | 'dungeon'
   | 'combat'
   | 'camp'
+  | 'chest'
+  | 'loot'
   | 'defeat'
   | 'victory';
 export type TownBuilding = 'square' | 'inn' | 'temple' | 'store' | 'training' | 'tavern';
 export type CapMode = 'soft' | 'hard' | 'uncapped';
 export type WeaponReach = 'frontOnly' | 'frontOrPolearm' | 'ranged';
 export type ItemCategory = 'weapon' | 'armor' | 'offhand' | 'consumable' | 'camp' | 'key';
+export type ItemRarity = 'common' | 'fine' | 'rare' | 'relic';
 export type MagicSchool = 'arcane' | 'divine' | 'aether' | 'verdant' | 'umbral' | 'runic';
 export type SpellTarget =
   | 'self'
@@ -33,7 +36,7 @@ export type SpellTarget =
   | 'singleEnemy'
   | 'enemyGroup'
   | 'dungeon';
-export type TrapKind = 'spikes' | 'poisonDart';
+export type TrapKind = 'spikes' | 'poisonDart' | 'poisonNeedle' | 'gas';
 export type StatusId = 'poison' | 'bless' | 'ward' | 'slow' | 'defend';
 export type CombatSide = 'party' | 'enemy';
 export type CastStat = 'int' | 'faith';
@@ -147,8 +150,32 @@ export interface CombatResult {
   xpEach: number;
   xpTotal: number;
   gold: number;
+  coffer: boolean;
   fallenEnemies: string[];
   fallenAllies: string[];
+}
+
+export interface ChestEncounter {
+  id: string;
+  kind: 'chest' | 'cache' | 'coffer';
+  title: string;
+  trap: TrapKind | null;
+  trapKnown: boolean;
+  disarmed: boolean;
+  gold: number;
+  items: ItemInstance[];
+  log: string[];
+  afterBoss: boolean;
+}
+
+export interface LootSession {
+  title: string;
+  gold: number;
+  items: ItemInstance[];
+  revealedCount: number;
+  phase: 'gold' | 'items' | 'assign';
+  assignments: Record<string, string>;
+  afterBoss: boolean;
 }
 
 export interface CombatState {
@@ -189,6 +216,7 @@ export interface DungeonRun {
   disarmedTraps: string[];
   triggeredTraps: string[];
   lootedChests: string[];
+  revealedCaches: string[];
   defeatedFixed: string[];
   steps: number;
   lastStepAtMs: number;
@@ -221,6 +249,9 @@ export interface GameState {
   dungeon: DungeonRun | null;
   combat: CombatState | null;
   camp: CampState | null;
+  chest: ChestEncounter | null;
+  loot: LootSession | null;
+  pendingBossVictory: boolean;
   log: GameLogEntry[];
   lastSaveAt: number | null;
   lastCombatResult: CombatResult | null;
@@ -271,7 +302,16 @@ export type GameAction =
   | { type: 'SEARCH' }
   | { type: 'DISARM' }
   | { type: 'OPEN_CHEST' }
-  | { type: 'CAST_EXPLORE'; casterId: string; spellId: string; targetId?: string; slotA?: number; slotB?: number }
+  | { type: 'INSPECT_CHEST' }
+  | { type: 'DISARM_CHEST' }
+  | { type: 'LEAVE_CHEST' }
+  | { type: 'LOOT_REVEAL_NEXT' }
+  | { type: 'LOOT_ASSIGN'; instanceId: string; characterId: string }
+  | { type: 'LOOT_EQUIP'; instanceId: string }
+  | { type: 'LOOT_FINISH' }
+  | { type: 'IDENTIFY_ITEM'; characterId: string; instanceId: string; method: 'spell' | 'store' | 'temple'; casterId?: string }
+  | { type: 'TEMPLE_UNCURSE'; characterId: string; instanceId: string }
+  | { type: 'CAST_EXPLORE'; casterId: string; spellId: string; targetId?: string; slotA?: number; slotB?: number; instanceId?: string }
   | { type: 'USE_ITEM'; characterId: string; instanceId: string; targetId?: string }
   | { type: 'START_CAMP' }
   | { type: 'CAMP_TICK' }

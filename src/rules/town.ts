@@ -1,4 +1,4 @@
-import { itemTemplate, STORE_STOCK } from '../data/items';
+import { itemDisplayName, itemTemplate, STORE_STOCK } from '../data/items';
 import {
   GILDED_FLAGON,
   TEMPLE_CURE_COST,
@@ -158,13 +158,17 @@ export function storeSell(state: GameState, instanceId: string, characterId: str
     return { state: next, events: [] };
   }
   const tmpl = itemTemplate(item.templateId);
-  const value = Math.max(1, Math.round(tmpl.baseValueGold * 0.5));
+  if (tmpl.cursed && item.isIdentified && Object.values(seller.equipment).includes(instanceId)) {
+    pushLog(next, 'A cursed piece must be unbound at the temple before it can be sold.');
+    return { state: next, events: [] };
+  }
+  const value = Math.max(1, Math.round((item.isIdentified ? tmpl.baseValueGold : Math.round(tmpl.baseValueGold * 0.35)) * 0.5));
   seller.inventory = seller.inventory
     .map((i) => (i.instanceId === instanceId ? { ...i, quantity: i.quantity - 1 } : i))
     .filter((i) => i.quantity > 0);
   next.gold += value;
   next.party = replaceMember(next.party, seller);
-  pushLog(next, `Sold ${tmpl.name} for ${value} gold.`);
+  pushLog(next, `Sold ${itemDisplayName(item.templateId, item.isIdentified)} for ${value} gold.`);
   return { state: next, events: [event('sell', tmpl.name)] };
 }
 
@@ -175,15 +179,20 @@ export function equipItem(state: GameState, characterId: string, instanceId: str
   const item = character.inventory.find((i) => i.instanceId === instanceId);
   if (!item) return { state: next, events: [] };
   const tmpl = itemTemplate(item.templateId);
-  if (tmpl.category === 'weapon') character.equipment.mainHand = instanceId;
-  else if (tmpl.category === 'armor') character.equipment.armor = instanceId;
-  else if (tmpl.category === 'offhand') character.equipment.offHand = instanceId;
-  else {
+  const slot = tmpl.category === 'weapon' ? 'mainHand' : tmpl.category === 'armor' ? 'armor' : tmpl.category === 'offhand' ? 'offHand' : null;
+  if (!slot) {
     pushLog(next, 'That cannot be equipped.');
     return { state: next, events: [] };
   }
+  const wornId = character.equipment[slot];
+  const worn = wornId ? character.inventory.find((i) => i.instanceId === wornId) : undefined;
+  if (worn?.isIdentified && itemTemplate(worn.templateId).cursed) {
+    pushLog(next, `${character.name} cannot set aside a cursed piece. The temple can break it.`);
+    return { state: next, events: [] };
+  }
+  character.equipment[slot] = instanceId;
   next.party = replaceMember(next.party, character);
-  pushLog(next, `${character.name} equips ${tmpl.name}.`);
+  pushLog(next, `${character.name} equips ${itemDisplayName(item.templateId, item.isIdentified)}.`);
   return { state: next, events: [event('equip', tmpl.name)] };
 }
 
@@ -191,6 +200,9 @@ export function unequipItem(state: GameState, characterId: string, slot: 'mainHa
   const next = cloneState(state);
   next.party = mapParty(next.party, (c) => {
     if (c.id !== characterId) return c;
+    const wornId = c.equipment[slot];
+    const worn = wornId ? c.inventory.find((i) => i.instanceId === wornId) : undefined;
+    if (worn?.isIdentified && itemTemplate(worn.templateId).cursed) return c;
     const equipment = { ...c.equipment };
     delete equipment[slot];
     return { ...c, equipment };

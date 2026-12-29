@@ -110,7 +110,7 @@ describe('formation and persistence', () => {
     expect(restored.party[0]?.aura.unlocked).toBe(false);
     expect(restored.party[0]?.secondaryDiscipline).toBeNull();
     expect(restored.party[1]).toBeNull();
-    expect(restored.gold).toBe(180);
+    expect(restored.gold).toBe(120);
   });
 });
 

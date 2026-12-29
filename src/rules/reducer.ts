@@ -5,7 +5,6 @@ import {
   castExplore,
   disarmTrap,
   moveParty,
-  openChest,
   searchArea,
   startCamp,
   turnParty,
@@ -39,6 +38,18 @@ import {
   trainLevelUp,
   unequipItem,
 } from './town';
+import {
+  assignLoot,
+  disarmChest,
+  equipLoot,
+  finishLoot,
+  identifyItem,
+  inspectChest,
+  leaveChest,
+  openChest,
+  revealNextLoot,
+  templeUncurse,
+} from './loot';
 import { createNewGame } from './newGame';
 import type { ActionResult, Character, GameAction, GameState } from './types';
 
@@ -135,6 +146,24 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
       return disarmTrap(state);
     case 'OPEN_CHEST':
       return openChest(state);
+    case 'INSPECT_CHEST':
+      return inspectChest(state);
+    case 'DISARM_CHEST':
+      return disarmChest(state);
+    case 'LEAVE_CHEST':
+      return leaveChest(state);
+    case 'LOOT_REVEAL_NEXT':
+      return revealNextLoot(state);
+    case 'LOOT_ASSIGN':
+      return assignLoot(state, action.instanceId, action.characterId);
+    case 'LOOT_EQUIP':
+      return equipLoot(state, action.instanceId);
+    case 'LOOT_FINISH':
+      return finishLoot(state);
+    case 'IDENTIFY_ITEM':
+      return identifyItem(state, action.characterId, action.instanceId, action.method, action.casterId);
+    case 'TEMPLE_UNCURSE':
+      return templeUncurse(state, action.characterId, action.instanceId);
     case 'CAST_EXPLORE':
       return castExplore(state, action.casterId, action.spellId, action.targetId, action.slotA, action.slotB);
     case 'USE_ITEM':

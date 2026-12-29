@@ -15,6 +15,7 @@ import {
 import { makeId } from './ids';
 import { chance, nextInt, pickOne, rollDie, type RngState } from './rng';
 import { findMember, mapParty, partyMembers, swapSlots } from './party';
+import { prepareCombatSpoils } from './loot';
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
 import type {
   ActionResult,
@@ -193,28 +194,33 @@ function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
   const living = livingParty(state.party);
   const share = living.length ? Math.round(xp / living.length) : 0;
   state.party = mapParty(state.party, (c) => (c.dead || c.hp <= 0 ? c : { ...c, xp: c.xp + share }));
-  state.gold += gold;
   const result = {
     kind: 'victory' as const,
     xpEach: share,
     xpTotal: xp,
     gold,
+    coffer: false,
     fallenEnemies: combat.enemies.map((e) => e.name),
     fallenAllies: partyMembers(state.party).filter((c) => c.dead || c.hp <= 0).map((c) => c.name),
   };
   combat.result = result;
   state.lastCombatResult = result;
-  combatLog(state, `Victory. ${share} XP each (${xp} total), ${gold} gold.`);
+  prepareCombatSpoils(state);
+  const spoils = state.combat?.result ?? result;
+  combatLog(
+    state,
+    spoils.coffer
+      ? `Victory. ${share} XP each (${xp} total). A coffer remains.`
+      : `Victory. ${share} XP each (${xp} total). A purse can be counted.`,
+  );
   if (combat.isBoss) {
     state.bossDefeated = true;
-    state.screen = 'victory';
-    combatLog(state, `The Warden falls. The ossuary yields ${gold} gold.`);
+    state.pendingBossVictory = true;
+    combatLog(state, 'The Warden falls. The ossuary still holds a coffer.');
     events.push(event('boss_defeated', 'The Warden of the Ossuary is slain.'));
-    state.combat = null;
-  } else {
-    state.screen = 'combat';
-    events.push(event('combat_victory', `Victory. ${gold} gold.`));
   }
+  state.screen = 'combat';
+  events.push(event('combat_victory', 'Victory.'));
   if (state.dungeon && (combat.source === 'fixed' || combat.source === 'boss')) {
     state.dungeon.defeatedFixed = [...state.dungeon.defeatedFixed, combat.encounterId];
   }
@@ -228,6 +234,7 @@ function finishDefeat(state: GameState, events: GameEvent[]): ActionResult {
     xpEach: 0,
     xpTotal: 0,
     gold: 0,
+    coffer: false,
     fallenEnemies: combat?.enemies.filter((e) => e.hp <= 0).map((e) => e.name) ?? [],
     fallenAllies: partyMembers(state.party).filter((c) => c.dead || c.hp <= 0).map((c) => c.name),
   };
@@ -307,8 +314,16 @@ export function acknowledgeCombat(state: GameState): ActionResult {
     pushLog(next, 'The party falls in the dark.');
     return { state: next, events: [event('combat_ack')] };
   }
-  next.screen = next.dungeon ? 'dungeon' : 'town';
   next.combat = null;
+  if (next.chest) {
+    next.screen = 'chest';
+    return { state: next, events: [event('combat_ack')] };
+  }
+  if (next.loot) {
+    next.screen = 'loot';
+    return { state: next, events: [event('combat_ack')] };
+  }
+  next.screen = next.pendingBossVictory ? 'victory' : next.dungeon ? 'dungeon' : 'town';
   return { state: next, events: [event('combat_ack')] };
 }
 

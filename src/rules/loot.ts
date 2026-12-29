@@ -1,0 +1,563 @@
+import { CHESTS, type ChestDef } from '../data/dungeon';
+import { IDENTIFY_COST, isGear, itemDisplayName, itemTemplate } from '../data/items';
+import { combatLootTable, encounterCategory, lootTable, type LootTable } from '../data/loot';
+import { characterAccuracy, characterDefense, livingParty, slotOf } from './derived';
+import { equippedTemplate } from './character';
+import { makeId } from './ids';
+import { findMember, mapParty, partyMembers, replaceMember } from './party';
+import { chance, nextInt, pickOne, rollDie, type RngState } from './rng';
+import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
+import type {
+  ActionResult,
+  Character,
+  ChestEncounter,
+  GameState,
+  ItemInstance,
+  LootSession,
+  TrapKind,
+} from './types';
+
+function chestLog(chest: ChestEncounter, text: string): void {
+  chest.log = [...chest.log.slice(-24), text];
+}
+
+export function visibleChestAt(state: GameState, x: number, y: number): ChestDef | null {
+  const run = state.dungeon;
+  if (!run) return null;
+  const chest = CHESTS.find((c) => c.floor === run.floorIndex && c.x === x && c.y === y);
+  if (!chest || run.lootedChests.includes(chest.id)) return null;
+  if (chest.hidden && !cacheRevealed(state, chest.id)) return null;
+  return chest;
+}
+
+export function cacheRevealed(state: GameState, cacheId: string): boolean {
+  const run = state.dungeon;
+  if (!run) return false;
+  if (run.revealedCaches.includes(cacheId)) return true;
+  return run.detectUntilStep >= run.steps;
+}
+
+function weightedPick(rng: RngState, table: LootTable): { rng: RngState; templateId: string; unidentifiedChance: number } {
+  const total = table.entries.reduce((sum, e) => sum + e.weight, 0);
+  const roll = nextInt(rng, 1, Math.max(1, total));
+  let cursor = roll.value;
+  for (const entry of table.entries) {
+    cursor -= entry.weight;
+    if (cursor <= 0) return { rng: roll.rng, templateId: entry.templateId, unidentifiedChance: entry.unidentifiedChance };
+  }
+  const last = table.entries[table.entries.length - 1];
+  return { rng: roll.rng, templateId: last.templateId, unidentifiedChance: last.unidentifiedChance };
+}
+
+export function rollLootContents(
+  rng: RngState,
+  table: LootTable,
+): { rng: RngState; gold: number; items: ItemInstance[]; trap: TrapKind | null } {
+  let cursor = rng;
+  const goldRoll = nextInt(cursor, table.goldMin, table.goldMax);
+  cursor = goldRoll.rng;
+  const items: ItemInstance[] = [];
+  for (let i = 0; i < table.itemRolls; i++) {
+    const pick = weightedPick(cursor, table);
+    cursor = pick.rng;
+    const idRoll = makeId(cursor, 'itm');
+    cursor = idRoll.rng;
+    const hide = chance(cursor, isGear(pick.templateId) ? pick.unidentifiedChance : Math.min(0.2, pick.unidentifiedChance));
+    cursor = hide.rng;
+    items.push({
+      instanceId: idRoll.id,
+      templateId: pick.templateId,
+      isIdentified: !hide.hit,
+      quantity: 1,
+    });
+  }
+  let trap: TrapKind | null = null;
+  if (table.trapChance >= 1) {
+    trap = table.trapKinds[0] ?? null;
+  } else if (table.trapChance > 0) {
+    const trapped = chance(cursor, table.trapChance);
+    cursor = trapped.rng;
+    if (trapped.hit && table.trapKinds.length) {
+      const kind = pickOne(cursor, table.trapKinds);
+      cursor = kind.rng;
+      trap = kind.value;
+    }
+  }
+  return { rng: cursor, gold: goldRoll.value, items, trap };
+}
+
+export function beginChestEncounter(state: GameState, chest: ChestEncounter): GameState {
+  state.chest = chest;
+  state.screen = 'chest';
+  pushLog(state, `${chest.title} waits to be opened.`);
+  return state;
+}
+
+export function beginLootSession(state: GameState, loot: LootSession): GameState {
+  state.loot = loot;
+  state.screen = 'loot';
+  pushLog(state, `${loot.title}.`);
+  return state;
+}
+
+export function prepareCombatSpoils(state: GameState): void {
+  const combat = state.combat;
+  if (!combat || !combat.result || combat.result.kind !== 'victory') return;
+  const floor = state.dungeon?.floorIndex ?? 0;
+  const category = encounterCategory(combat.enemies.map((e) => e.templateId));
+  const table = combatLootTable(floor, category, combat.isBoss);
+  let rng = rngOf(state);
+  const cofferRoll = chance(rng, table.cofferChance);
+  rng = cofferRoll.rng;
+  const rolled = rollLootContents(rng, table);
+  rng = rolled.rng;
+  writeRng(state, rng);
+  const monsterGold = combat.enemies.reduce((sum, e) => sum + e.gold, 0);
+  combat.result.coffer = cofferRoll.hit || combat.isBoss;
+  combat.result.gold = monsterGold + rolled.gold;
+  state.loot = {
+    title: combat.result.coffer ? 'The coffer is opened' : 'A purse is counted',
+    gold: combat.result.gold,
+    items: combat.result.coffer ? rolled.items : rolled.items.filter((item) => !isGear(item.templateId)).slice(0, 1),
+    revealedCount: 0,
+    phase: 'gold',
+    assignments: {},
+    afterBoss: combat.isBoss,
+  };
+  if (combat.result.coffer) {
+    state.chest = {
+      id: `coffer_${combat.encounterId}`,
+      kind: 'coffer',
+      title: combat.isBoss ? 'The Warden’s coffer' : 'A battered coffer',
+      trap: rolled.trap,
+      trapKnown: false,
+      disarmed: false,
+      gold: combat.result.gold,
+      items: rolled.items,
+      log: ['The fallen leave a coffer behind.'],
+      afterBoss: combat.isBoss,
+    };
+    state.loot = null;
+  }
+}
+
+export function openChest(state: GameState): ActionResult {
+  const next = cloneState(state);
+  if (next.screen === 'chest' && next.chest) return openEncounterChest(next);
+  const run = next.dungeon;
+  if (!run || next.screen !== 'dungeon') return { state: next, events: [] };
+  const chest = visibleChestAt(next, run.x, run.y);
+  if (!chest) {
+    pushLog(next, 'There is no chest here.');
+    return { state: next, events: [] };
+  }
+  let rng = rngOf(next);
+  const table = lootTable(chest.lootTableId);
+  const rolled = rollLootContents(rng, table);
+  rng = rolled.rng;
+  writeRng(next, rng);
+  beginChestEncounter(next, {
+    id: chest.id,
+    kind: chest.kind,
+    title: chest.kind === 'cache' ? 'A hidden cache' : 'A bound chest',
+    trap: chest.trap ?? rolled.trap,
+    trapKnown: false,
+    disarmed: false,
+    gold: rolled.gold,
+    items: rolled.items,
+    log: [chest.kind === 'cache' ? 'Stones shift. A cache sits in the hollow.' : 'Iron bands hold the lid shut.'],
+    afterBoss: false,
+  });
+  return { state: next, events: [event('chest_found', chest.id)] };
+}
+
+export function inspectChest(state: GameState): ActionResult {
+  const next = cloneState(state);
+  const chest = next.chest;
+  if (!chest || next.screen !== 'chest') return { state: next, events: [] };
+  const rogue = partyMembers(next.party).some((c) => c.baseClass === 'rogue' && !c.dead);
+  let rng = rngOf(next);
+  const notice = chance(rng, rogue ? 0.85 : 0.45);
+  rng = notice.rng;
+  writeRng(next, rng);
+  if (!notice.hit) {
+    chestLog(chest, 'The seams give nothing away.');
+    pushLog(next, 'The seams give nothing away.');
+    return { state: next, events: [event('inspect_chest')] };
+  }
+  chest.trapKnown = true;
+  const text = chest.trap && !chest.disarmed ? `A ${trapName(chest.trap)} is set in the lock.` : 'The lock looks clean.';
+  chestLog(chest, text);
+  pushLog(next, text);
+  return { state: next, events: [event('inspect_chest', text)] };
+}
+
+export function disarmChest(state: GameState): ActionResult {
+  const next = cloneState(state);
+  const chest = next.chest;
+  if (!chest || next.screen !== 'chest') return { state: next, events: [] };
+  if (!chest.trap || chest.disarmed) {
+    chestLog(chest, 'There is no live trap to disarm.');
+    return { state: next, events: [] };
+  }
+  const actor =
+    partyMembers(next.party).find((c) => c.baseClass === 'rogue' && !c.dead) ??
+    livingParty(next.party)[0];
+  if (!actor) return { state: next, events: [] };
+  const floor = next.dungeon?.floorIndex ?? 0;
+  const dc = 12 + floor;
+  const dex = Math.floor((actor.attributes.dex - 10) / 2);
+  const skill = dex + (actor.baseClass === 'rogue' ? 4 : 0) + (actor.activeMealBuff?.trapBonus ?? 0);
+  let rng = rngOf(next);
+  const die = rollDie(rng, 20);
+  rng = die.rng;
+  writeRng(next, rng);
+  const total = die.value + skill;
+  const line = `${actor.name} works the trap. d20 ${die.value} + ${skill} = ${total} vs ${dc}.`;
+  chestLog(chest, line);
+  pushLog(next, line);
+  if (die.value === 1 || total < dc) {
+    chest.trapKnown = true;
+    const fail = die.value === 1 ? 'Natural 1: the tool slips.' : 'The disarm fails. The trap is still live.';
+    chestLog(chest, fail);
+    pushLog(next, fail);
+    if (die.value === 1) springChestTrap(next, chest);
+  } else {
+    chest.disarmed = true;
+    chest.trapKnown = true;
+    const ok = `The ${trapName(chest.trap)} is disarmed.`;
+    chestLog(chest, ok);
+    pushLog(next, ok);
+  }
+  if (partyWipedSafe(next)) {
+    next.screen = 'defeat';
+    next.chest = null;
+  }
+  return { state: next, events: [event('disarm_chest')] };
+}
+
+function openEncounterChest(state: GameState): ActionResult {
+  const chest = state.chest;
+  if (!chest) return { state, events: [] };
+  if (chest.trap && !chest.disarmed) {
+    springChestTrap(state, chest);
+    chest.disarmed = true;
+    if (partyWipedSafe(state)) {
+      state.screen = 'defeat';
+      state.chest = null;
+      state.loot = null;
+      return { state, events: [event('party_wipe')] };
+    }
+  }
+  if (chest.kind !== 'coffer' && state.dungeon) {
+    state.dungeon.lootedChests = [...state.dungeon.lootedChests, chest.id];
+  }
+  beginLootSession(state, {
+    title: chest.kind === 'coffer' ? 'The coffer yields its goods' : `${chest.title} is opened`,
+    gold: chest.gold,
+    items: chest.items,
+    revealedCount: 0,
+    phase: 'gold',
+    assignments: {},
+    afterBoss: chest.afterBoss,
+  });
+  state.chest = null;
+  return { state, events: [event('chest_open', chest.id)] };
+}
+
+export function leaveChest(state: GameState): ActionResult {
+  const next = cloneState(state);
+  if (!next.chest) return { state: next, events: [] };
+  pushLog(next, 'The lid stays shut.');
+  const afterBoss = next.chest.afterBoss;
+  next.chest = null;
+  next.loot = null;
+  next.screen = afterBoss ? 'victory' : next.dungeon ? 'dungeon' : 'town';
+  return { state: next, events: [event('chest_leave')] };
+}
+
+export function revealNextLoot(state: GameState): ActionResult {
+  const next = cloneState(state);
+  const loot = next.loot;
+  if (!loot || next.screen !== 'loot') return { state: next, events: [] };
+  if (loot.phase === 'gold') {
+    loot.phase = loot.items.length ? 'items' : 'assign';
+    return { state: next, events: [event('loot_gold')] };
+  }
+  if (loot.phase === 'items') {
+    loot.revealedCount = Math.min(loot.items.length, loot.revealedCount + 1);
+    if (loot.revealedCount >= loot.items.length) loot.phase = 'assign';
+  }
+  return { state: next, events: [event('loot_reveal')] };
+}
+
+export function assignLoot(state: GameState, instanceId: string, characterId: string): ActionResult {
+  const next = cloneState(state);
+  const loot = next.loot;
+  if (!loot || loot.phase !== 'assign') return { state: next, events: [] };
+  if (!loot.items.some((i) => i.instanceId === instanceId)) return { state: next, events: [] };
+  if (!findMember(next.party, characterId) || findMember(next.party, characterId)?.dead) {
+    pushLog(next, 'That companion cannot take the item.');
+    return { state: next, events: [] };
+  }
+  loot.assignments = { ...loot.assignments, [instanceId]: characterId };
+  return { state: next, events: [event('loot_assign')] };
+}
+
+export function equipLoot(state: GameState, instanceId: string): ActionResult {
+  const next = cloneState(state);
+  const loot = next.loot;
+  if (!loot) return { state: next, events: [] };
+  const characterId = loot.assignments[instanceId];
+  const item = loot.items.find((i) => i.instanceId === instanceId);
+  const character = findMember(next.party, characterId);
+  if (!item || !character) {
+    pushLog(next, 'Assign the item before equipping it.');
+    return { state: next, events: [] };
+  }
+  const tmpl = itemTemplate(item.templateId);
+  if (tmpl.category !== 'weapon' && tmpl.category !== 'armor' && tmpl.category !== 'offhand') {
+    pushLog(next, 'That cannot be equipped.');
+    return { state: next, events: [] };
+  }
+  if (!character.inventory.some((i) => i.instanceId === instanceId)) {
+    character.inventory.push(item);
+  }
+  if (tmpl.category === 'weapon') character.equipment.mainHand = instanceId;
+  if (tmpl.category === 'armor') character.equipment.armor = instanceId;
+  if (tmpl.category === 'offhand') character.equipment.offHand = instanceId;
+  next.party = replaceMember(next.party, character);
+  pushLog(next, `${character.name} equips ${itemDisplayName(item.templateId, item.isIdentified)}.`);
+  return { state: next, events: [event('loot_equip')] };
+}
+
+export function finishLoot(state: GameState): ActionResult {
+  const next = cloneState(state);
+  const loot = next.loot;
+  if (!loot || next.screen !== 'loot') return { state: next, events: [] };
+  if (loot.phase !== 'assign') {
+    pushLog(next, 'Wait until every find has been shown.');
+    return { state: next, events: [] };
+  }
+  const fallback = livingParty(next.party)[0] ?? partyMembers(next.party)[0];
+  for (const item of loot.items) {
+    const holderId = loot.assignments[item.instanceId] ?? fallback?.id;
+    const holder = findMember(next.party, holderId);
+    if (!holder) continue;
+    if (!holder.inventory.some((i) => i.instanceId === item.instanceId)) {
+      holder.inventory.push(item);
+      next.party = replaceMember(next.party, holder);
+    }
+  }
+  next.gold += loot.gold;
+  pushLog(next, `${loot.gold} gold is counted into the company purse.`);
+  const afterBoss = loot.afterBoss;
+  next.loot = null;
+  next.screen = afterBoss ? 'victory' : next.dungeon ? 'dungeon' : 'town';
+  return { state: next, events: [event('loot_finish')] };
+}
+
+export function identifyItem(
+  state: GameState,
+  characterId: string,
+  instanceId: string,
+  method: 'spell' | 'store' | 'temple',
+  casterId?: string,
+): ActionResult {
+  const next = cloneState(state);
+  const holder = findMember(next.party, characterId);
+  const item = holder?.inventory.find((i) => i.instanceId === instanceId) ?? next.loot?.items.find((i) => i.instanceId === instanceId);
+  if (!item) return { state: next, events: [] };
+  if (item.isIdentified) {
+    pushLog(next, 'That item is already known.');
+    return { state: next, events: [] };
+  }
+  const tmpl = itemTemplate(item.templateId);
+  if (method === 'spell') {
+    const caster = findMember(next.party, casterId ?? characterId);
+    if (!caster || !caster.knownSpellIds.includes('mag_identify') || caster.mp < 3) {
+      pushLog(next, 'No one here can cast Identify.');
+      return { state: next, events: [] };
+    }
+    caster.mp -= 3;
+    next.party = replaceMember(next.party, caster);
+    pushLog(next, `${caster.name} reads the item.`);
+  } else {
+    const cost = IDENTIFY_COST[tmpl.rarity] + (method === 'temple' ? 4 : 0);
+    if (next.gold < cost) {
+      pushLog(next, 'Not enough gold to identify that.');
+      return { state: next, events: [] };
+    }
+    next.gold -= cost;
+    pushLog(next, `${method === 'temple' ? 'The temple' : 'The store'} names the item for ${cost} gold.`);
+  }
+  item.isIdentified = true;
+  if (holder) {
+    holder.inventory = holder.inventory.map((i) => (i.instanceId === instanceId ? { ...i, isIdentified: true } : i));
+    next.party = replaceMember(next.party, holder);
+  }
+  if (next.loot) {
+    next.loot.items = next.loot.items.map((i) => (i.instanceId === instanceId ? { ...i, isIdentified: true } : i));
+  }
+  const curse = tmpl.cursed ? ` It is cursed. ${tmpl.curseNote ?? ''}` : '';
+  pushLog(next, `${tmpl.unidentifiedName} is ${tmpl.name}.${curse}`);
+  return { state: next, events: [event('identify', tmpl.name)] };
+}
+
+export function templeUncurse(state: GameState, characterId: string, instanceId: string): ActionResult {
+  const next = cloneState(state);
+  const holder = findMember(next.party, characterId);
+  const item = holder?.inventory.find((i) => i.instanceId === instanceId);
+  if (!holder || !item) return { state: next, events: [] };
+  const tmpl = itemTemplate(item.templateId);
+  if (!item.isIdentified || !tmpl.cursed) {
+    pushLog(next, 'No curse is named on that item.');
+    return { state: next, events: [] };
+  }
+  if (next.gold < 40) {
+    pushLog(next, 'Breaking a curse costs 40 gold.');
+    return { state: next, events: [] };
+  }
+  next.gold -= 40;
+  holder.inventory = holder.inventory.filter((i) => i.instanceId !== instanceId);
+  if (holder.equipment.mainHand === instanceId) delete holder.equipment.mainHand;
+  if (holder.equipment.armor === instanceId) delete holder.equipment.armor;
+  if (holder.equipment.offHand === instanceId) delete holder.equipment.offHand;
+  next.party = replaceMember(next.party, holder);
+  pushLog(next, `The temple breaks the curse on ${tmpl.name}. The piece is spent.`);
+  return { state: next, events: [event('uncurse', tmpl.name)] };
+}
+
+export function gearCompare(character: Character, slotIndex: number, item: ItemInstance) {
+  const tmpl = itemTemplate(item.templateId);
+  if (!item.isIdentified) {
+    return { known: false as const, lines: ['Identify this piece to compare it.'] };
+  }
+  const slot = tmpl.category === 'weapon' ? 'mainHand' : tmpl.category === 'armor' ? 'armor' : tmpl.category === 'offhand' ? 'offHand' : null;
+  if (!slot) return { known: true as const, lines: ['Not worn gear.'] };
+  const currentId = character.equipment[slot];
+  const current = currentId ? character.inventory.find((i) => i.instanceId === currentId) : undefined;
+  const beforeAcc = Math.round(characterAccuracy(character));
+  const beforeDef = characterDefense(character, slotIndex);
+  const beforeDmg = equippedTemplate(character, 'mainHand');
+  const preview: Character = {
+    ...character,
+    equipment: { ...character.equipment, [slot]: item.instanceId },
+    inventory: character.inventory.some((i) => i.instanceId === item.instanceId)
+      ? character.inventory
+      : [...character.inventory, item],
+  };
+  const afterAcc = Math.round(characterAccuracy(preview));
+  const afterDef = characterDefense(preview, slotIndex);
+  const lines = [
+    deltaLine('Accuracy', beforeAcc, afterAcc),
+    deltaLine('Defense', beforeDef, afterDef),
+  ];
+  if (tmpl.category === 'weapon') {
+    lines.push(
+      `Damage ${beforeDmg ? `${beforeDmg.damageMin}–${beforeDmg.damageMax}` : '1–3'} → ${tmpl.damageMin}–${tmpl.damageMax}`,
+    );
+  }
+  if (current && !current.isIdentified) lines.unshift('Currently worn piece is still unknown.');
+  if (tmpl.cursed) lines.push(tmpl.curseNote ?? 'Cursed.');
+  return { known: true as const, lines, beforeAcc, afterAcc, beforeDef, afterDef };
+}
+
+function deltaLine(label: string, before: number, after: number): string {
+  const delta = after - before;
+  const sign = delta > 0 ? `+${delta}` : `${delta}`;
+  return `${label} ${before} → ${after} (${sign})`;
+}
+
+function trapName(kind: TrapKind): string {
+  if (kind === 'poisonNeedle') return 'poison needle';
+  if (kind === 'poisonDart') return 'dart trap';
+  if (kind === 'gas') return 'gas vent';
+  return 'spike trap';
+}
+
+function springChestTrap(state: GameState, chest: ChestEncounter): void {
+  if (!chest.trap) return;
+  chest.trapKnown = true;
+  let rng = rngOf(state);
+  const living = livingParty(state.party);
+  if (living.length === 0) return;
+  if (chest.trap === 'gas') {
+    const dmgRoll = rollDie(rng, 4);
+    rng = dmgRoll.rng;
+    const poisonedIds = new Set<string>();
+    for (const member of living) {
+      const poisoned = chance(rng, 0.45);
+      rng = poisoned.rng;
+      if (poisoned.hit) poisonedIds.add(member.id);
+    }
+    state.party = mapParty(state.party, (c) => {
+      if (c.dead) return c;
+      const hp = Math.max(0, c.hp - dmgRoll.value);
+      return {
+        ...c,
+        hp,
+        dead: hp <= 0,
+        statuses: poisonedIds.has(c.id)
+          ? [...c.statuses.filter((s) => s.id !== 'poison'), { id: 'poison' as const, remaining: 10, potency: 1 }]
+          : c.statuses,
+      };
+    });
+    const text = `Gas vents from the lid for ${dmgRoll.value} damage to the company.`;
+    chestLog(chest, text);
+    pushLog(state, text);
+  } else {
+    const hit = pickOne(rng, living);
+    rng = hit.rng;
+    const die = chest.trap === 'spikes' ? 6 : 4;
+    const dmgRoll = rollDie(rng, die);
+    rng = dmgRoll.rng;
+    const dmg = chest.trap === 'spikes' ? dmgRoll.value + 2 : dmgRoll.value;
+    const poison = chest.trap === 'poisonNeedle' || chest.trap === 'poisonDart';
+    state.party = mapParty(state.party, (c) => {
+      if (c.id !== hit.value.id) return c;
+      const hp = Math.max(0, c.hp - dmg);
+      return {
+        ...c,
+        hp,
+        dead: hp <= 0,
+        statuses: poison
+          ? [...c.statuses.filter((s) => s.id !== 'poison'), { id: 'poison' as const, remaining: 12, potency: 1 }]
+          : c.statuses,
+      };
+    });
+    const text =
+      chest.trap === 'poisonNeedle'
+        ? `A poison needle stabs ${hit.value.name} for ${dmg}.`
+        : chest.trap === 'poisonDart'
+          ? `A poison dart strikes ${hit.value.name}!`
+          : `Spikes erupt under ${hit.value.name} for ${dmg} damage!`;
+    chestLog(chest, text);
+    pushLog(state, text);
+  }
+  writeRng(state, rng);
+}
+
+function partyWipedSafe(state: GameState): boolean {
+  return livingParty(state.party).length === 0;
+}
+
+export function revealNearbyCaches(state: GameState): string[] {
+  const run = state.dungeon;
+  if (!run) return [];
+  const found: string[] = [];
+  for (const chest of CHESTS) {
+    if (!chest.hidden || chest.floor !== run.floorIndex) continue;
+    if (run.lootedChests.includes(chest.id) || run.revealedCaches.includes(chest.id)) continue;
+    const dist = Math.abs(chest.x - run.x) + Math.abs(chest.y - run.y);
+    if (dist <= 1 || run.detectUntilStep >= run.steps) {
+      run.revealedCaches.push(chest.id);
+      found.push(chest.kind === 'cache' ? 'a hidden cache' : 'a chest');
+    }
+  }
+  return found;
+}
+
+export function slotOfMemberSafe(state: GameState, characterId: string): number {
+  return slotOf(state.party, characterId);
+}

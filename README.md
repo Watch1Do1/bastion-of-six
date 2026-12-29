@@ -39,17 +39,17 @@ The production build uses relative asset paths (`base: './'`), so it works from 
 
 ## Play
 
-1. **New Company** and raise up to six adventurers (Human Fighter, Cleric, Mage, Rogue, or Elf). Elves choose Aether, Verdant, or Umbral. Slots 1–3 are the front row.
+1. **New Company** and raise up to six adventurers. Humans choose Fighter, Cleric, Mage, or Rogue from class cards; Elves choose Aether, Verdant, or Umbral. Each card shows the role, key stats, starters, and the two later paths. Slots 1–3 are the front row.
 2. In town: Inn (safe full recovery + save), Temple, Store, Training Grounds, and **The Gilded Flagon**. One companion enters the tavern; the others wait outside. Order a named dish or drink — any small benefit lasts for the next expedition.
 3. Enter the **Sunken Ossuary**. WASD or arrows move and turn; Q/E strafe. Search, disarm, camp, and cast utility magic from the dungeon screen.
-4. Combat is turn-based: d20 + capped Accuracy vs Defense. Natural 20 crits; natural 1 misses; missing by 1–2 glances. The log lists turn order, each roll, damage, and HP. After a fight, Continue shows the dungeon again.
-5. Stairs link three 16×16 floors. The Warden waits on floor 3.
+4. Combat is turn-based: d20 + capped Accuracy vs Defense. Natural 20 crits; natural 1 misses; missing by 1–2 glances. The log lists turn order, each roll, damage, and HP. After a fight, some foes leave a coffer. Inspect, disarm, or open it, then watch the spoils revealed one at a time and hand each piece to a companion.
+5. Rooms hold chests, and some caches stay hidden until Search or Detect. Unknown gear can be identified by a Mage, the Store, or the Temple. Stairs link three 16×16 floors. The Warden waits on floor 3.
 
 Saves live in `localStorage` under `bastion-of-six-save-v1`.
 
 ## Architecture
 
-- `src/data` — classes, spells, items, monsters, maps, town stock
+- `src/data` — classes, spells, items, loot tables, monsters, maps, town stock
 - `src/rules` — pure, serializable actions/events and combat math
 - `src/render` — first-person canvas view and automap
 - `src/ui` — React screens

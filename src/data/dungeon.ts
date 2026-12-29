@@ -22,6 +22,10 @@ export interface ChestDef {
   y: number;
   gold: number;
   items: string[];
+  lootTableId: string;
+  trap: TrapKind | null;
+  hidden: boolean;
+  kind: 'chest' | 'cache';
 }
 
 export interface FixedEncounter {
@@ -103,9 +107,12 @@ export const TRAPS: TrapDef[] = [
 ];
 
 export const CHESTS: ChestDef[] = [
-  { id: 'chest_f1', floor: 0, x: 12, y: 2, gold: 35, items: ['con_potion'] },
-  { id: 'chest_f2', floor: 1, x: 12, y: 3, gold: 55, items: ['wpn_spear', 'con_antidote'] },
-  { id: 'chest_f3', floor: 2, x: 13, y: 3, gold: 80, items: ['arm_chain', 'con_ether'] },
+  { id: 'chest_f1', floor: 0, x: 12, y: 2, gold: 35, items: ['con_potion'], lootTableId: 'chest_f1', trap: 'poisonNeedle', hidden: false, kind: 'chest' },
+  { id: 'chest_f2', floor: 1, x: 12, y: 3, gold: 55, items: ['wpn_spear', 'con_antidote'], lootTableId: 'chest_f2', trap: 'gas', hidden: false, kind: 'chest' },
+  { id: 'chest_f3', floor: 2, x: 13, y: 3, gold: 80, items: ['arm_chain', 'con_ether'], lootTableId: 'chest_f3', trap: 'spikes', hidden: false, kind: 'chest' },
+  { id: 'cache_f1', floor: 0, x: 3, y: 9, gold: 18, items: [], lootTableId: 'cache_f1', trap: 'poisonNeedle', hidden: true, kind: 'cache' },
+  { id: 'cache_f2', floor: 1, x: 6, y: 8, gold: 28, items: [], lootTableId: 'cache_f2', trap: 'gas', hidden: true, kind: 'cache' },
+  { id: 'cache_f3', floor: 2, x: 4, y: 8, gold: 40, items: [], lootTableId: 'cache_f3', trap: null, hidden: true, kind: 'cache' },
 ];
 
 export const FIXED_ENCOUNTERS: FixedEncounter[] = [

@@ -1,6 +1,5 @@
 import {
   BOSS_TILE,
-  CHESTS,
   FIXED_ENCOUNTERS,
   SECRET_DOORS,
   TRAPS,
@@ -10,9 +9,9 @@ import {
 } from '../data/dungeon';
 import { FLOOR_WANDER, AMBUSH_TABLES } from '../data/monsters';
 import { itemTemplate } from '../data/items';
+import { revealNearbyCaches } from './loot';
 import { spellDef } from '../data/spells';
 import { beginCombat } from './combat';
-import { makeId } from './ids';
 import { campAmbushChance, campHpRegen, campMpRegen, walkMpRegen } from './resources';
 import { chance, pickOne, rollDie } from './rng';
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
@@ -48,6 +47,7 @@ export function createDungeonRun(): DungeonRun {
     disarmedTraps: [],
     triggeredTraps: [],
     lootedChests: [],
+    revealedCaches: [],
     defeatedFixed: [],
     steps: 0,
     lastStepAtMs: 0,
@@ -180,6 +180,16 @@ function triggerTrap(state: GameState, events: GameEvent[]): void {
     });
     pushLog(state, `Spikes erupt under ${hit.value.name} for ${dmg} damage!`);
     events.push(event('trap', 'spikes'));
+  } else if (trap.kind === 'gas') {
+    const dmgRoll = rollDie(rng, 4);
+    rng = dmgRoll.rng;
+    state.party = mapParty(state.party, (c) => {
+      if (c.dead) return c;
+      const hp = Math.max(0, c.hp - dmgRoll.value);
+      return { ...c, hp, dead: hp <= 0 };
+    });
+    pushLog(state, `A gas vent coughs through the hall for ${dmgRoll.value} damage!`);
+    events.push(event('trap', 'gas'));
   } else {
     const living = livingParty(state.party);
     const hit = pickOne(rng, living);
@@ -196,8 +206,8 @@ function triggerTrap(state: GameState, events: GameEvent[]): void {
         statuses: [...c.statuses.filter((s) => s.id !== 'poison'), { id: 'poison', remaining: 12, potency: 1 }],
       };
     });
-    pushLog(state, `A poison dart strikes ${hit.value.name}!`);
-    events.push(event('trap', 'poisonDart'));
+    pushLog(state, trap.kind === 'poisonNeedle' ? `A poison needle stabs ${hit.value.name}!` : `A poison dart strikes ${hit.value.name}!`);
+    events.push(event('trap', trap.kind));
   }
   writeRng(state, rng);
 }
@@ -347,6 +357,7 @@ export function searchArea(state: GameState): ActionResult {
     const dist = Math.abs(trap.x - run.x) + Math.abs(trap.y - run.y);
     if (dist <= 1) found.push(trap.kind === 'spikes' ? 'a pressure plate' : 'tiny dart holes');
   }
+  found.push(...revealNearbyCaches(next));
   const rogue = partyMembers(next.party).some((c) => c.baseClass === 'rogue' && !c.dead);
   if (found.length === 0) {
     pushLog(next, rogue ? 'The rogue finds nothing new.' : 'You search the stones and find nothing.');
@@ -380,43 +391,14 @@ export function disarmTrap(state: GameState): ActionResult {
   writeRng(next, rng);
   if (rolled.hit) {
     run.disarmedTraps.push(trap.id);
-    pushLog(next, `The ${trap.kind === 'spikes' ? 'spike trap' : 'dart trap'} is disarmed.`);
+    pushLog(next, `The ${trap.kind === 'spikes' ? 'spike trap' : trap.kind === 'gas' ? 'gas vent' : trap.kind === 'poisonNeedle' ? 'needle trap' : 'dart trap'} is disarmed.`);
   } else {
     pushLog(next, 'The disarm fails. The trap is still live.');
   }
   return { state: next, events: [event('disarm', trap.id)] };
 }
 
-export function openChest(state: GameState): ActionResult {
-  const next = cloneState(state);
-  const run = next.dungeon;
-  if (!run) return { state: next, events: [] };
-  const chest = CHESTS.find((c) => c.floor === run.floorIndex && c.x === run.x && c.y === run.y);
-  if (!chest) {
-    pushLog(next, 'There is no chest here.');
-    return { state: next, events: [] };
-  }
-  if (run.lootedChests.includes(chest.id)) {
-    pushLog(next, 'The chest is empty.');
-    return { state: next, events: [] };
-  }
-  run.lootedChests.push(chest.id);
-  next.gold += chest.gold;
-  const leader = partyMembers(next.party).find((c) => !c.dead) ?? partyMembers(next.party)[0];
-  let rng = rngOf(next);
-  if (leader) {
-    for (const templateId of chest.items) {
-      const idRoll = makeId(rng, 'itm');
-      rng = idRoll.rng;
-      leader.inventory.push({ instanceId: idRoll.id, templateId, isIdentified: true, quantity: 1 });
-    }
-    next.party = mapParty(next.party, (c) => (c.id === leader.id ? leader : c));
-  }
-  writeRng(next, rng);
-  const names = chest.items.map((id) => itemTemplate(id).name).join(', ');
-  pushLog(next, `Chest: ${chest.gold} gold${names ? `, ${names}` : ''}.`);
-  return { state: next, events: [event('chest', chest.id)] };
-}
+export { openChest } from './loot';
 
 export function castExplore(
   state: GameState,
@@ -457,6 +439,10 @@ export function castExplore(
     }
     if (effect.type === 'detectSecret') {
       run.detectUntilStep = Math.max(run.detectUntilStep, run.steps + (effect.duration ?? 20));
+      revealNearbyCaches(next);
+    }
+    if (effect.type === 'identify') {
+      pushLog(next, 'Choose an unknown item to identify.');
     }
     if (effect.type === 'heal') {
       const tid = targetId ?? caster.id;
