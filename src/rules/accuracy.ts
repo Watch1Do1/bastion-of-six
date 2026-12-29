@@ -103,5 +103,5 @@ export function scaledWeaponDamage(
   level: number,
   statMod: number,
 ): number {
-  return Math.max(1, Math.round(baseWeapon + level * 1.15 + statMod * 1.4));
+  return Math.max(1, Math.round(baseWeapon + level * 1.28 + statMod * 1.4));
 }

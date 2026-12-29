@@ -24,7 +24,8 @@ import {
   type AttrKey,
   type HumanBonus,
 } from '../data/attributes';
-import { abilitiesFor } from '../data/abilities';
+import { abilitiesFor, abilityEffectText } from '../data/abilities';
+import { martialAbilityBlockReason } from '../rules/combat';
 import { pathPreviewFor } from '../data/paths';
 import { partyLeader } from '../rules/leader';
 import { TEMPLE_UNCURSE_COST } from '../data/town';
@@ -1923,11 +1924,12 @@ function CombatOrders({
           {abilitiesFor(actor.baseClass, actor.level).map((ability) => {
             const used = combat.abilityUses?.[`${actor.id}:${ability.id}`] ?? 0;
             const left = Math.max(0, ability.usesPerFight - used);
+            const blocked = martialAbilityBlockReason(state, actor, ability.id);
             return (
               <button
                 key={ability.id}
-                disabled={left <= 0}
-                title={ability.summary}
+                disabled={!!blocked}
+                title={blocked ?? abilityEffectText(ability, actor.level)}
                 onClick={() => act({ type: 'COMBAT_ABILITY', abilityId: ability.id, targetId: selectedTarget ?? undefined })}
               >
                 {ability.name} ({left})
@@ -1936,6 +1938,19 @@ function CombatOrders({
           })}
           <button onClick={() => act({ type: 'COMBAT_BACKUP' })}>Draw backup</button>
         </div>
+      )}
+      {canAct && actor && abilitiesFor(actor.baseClass, actor.level).length > 0 && (
+        <ul className="ability-notes">
+          {abilitiesFor(actor.baseClass, actor.level).map((ability) => {
+            const blocked = martialAbilityBlockReason(state, actor, ability.id);
+            return (
+              <li key={ability.id}>
+                <strong>{ability.name}.</strong> {abilityEffectText(ability, actor.level)}
+                {blocked ? ` ${blocked}` : ''}
+              </li>
+            );
+          })}
+        </ul>
       )}
       {canAct && actor && state.dungeon?.lightKind === 'torch' && (
         <div className="combat-actions">

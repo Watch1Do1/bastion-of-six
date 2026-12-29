@@ -104,7 +104,7 @@ Dual-discipline elves later pay 1 extra mana, or cast the second list at reduced
 | Ossuary Reliquary | constructed | 16 | 30 | 3–7 | A slow construct with thick Defense. | 36 | Worked stone and fittings. |
 | Barrow Wight | undead | 15 | 28 | 4–9 | Undead. A hit drinks a little life back. Weak to holy harm. | 40 | Barrow coin and rare grave-gear. |
 | Fallen Knight | undead | 16 | 32 | 4–10 | A heavy undead blade. Ignores poison and sleep. Weak to holy harm. | 44 | The best ordinary chance at arms. |
-| Warden of the Ossuary | boss | 16 | 78 | 5–11 | Boss undead. Drains on a hit. Once, near half health, calls one skeleton. The fight stays the same size for every party. Weak to holy harm. | 240 | The Warden’s coffer always holds a good piece, and can hold a relic. |
+| Warden of the Ossuary | boss | 15 | 176 | 15–22 | Boss undead. Sweeps every hero in the front rank, and a lighter blow carries into the back rank. Drains once from the deepest wound. Once, near half health, calls one skeleton. The fight stays the same size for every party. Weak to holy harm. | 240 | The Warden’s coffer always holds a good piece, and can hold a relic. |
 
 ### Floor encounter tables
 
@@ -202,18 +202,18 @@ Each attribute starts at 8. Creation spends 24 points. Scores above 13 cost more
 
 Walking restores no hit points. Mana returns at 0.4% of maximum mana per step. Fractions accumulate, and there is no 1-point minimum. A meal’s mana bonus applies to that recovery. Healing cast outside combat uses the same level bonus as healing in combat.
 
-The company may try to flee once each round. A failed retreat costs the acting companion’s turn. Defend lasts until that companion’s next turn. Every member receives the same experience from a fight. Scaled fights pay from the unscaled group. Wandering fights also offset the encounter rate, so each character earns about the same experience per step at every party size, and a party of three keeps the earlier pace. The Warden and other unscaled fights pay in full. A skeleton called up by the Warden gives no experience.
+The company may try to flee once each round. A failed retreat costs the acting companion’s turn. Defend lasts until that companion’s next turn. Every member receives the same experience from a fight. Scaled fights pay from the unscaled group. Wandering fights also offset the encounter rate, so each character earns about the same experience per step at every party size. A typical playthrough walks 72 steps on floor 1, 80 on floor 2, and 76 on floor 3, fights the fixed encounter on each floor, and then faces the Warden. That route reaches the Warden around level 5 or 6 and finishes the dungeon around level 6 or 7. Level 2 needs 70 XP, level 3 needs 200, level 4 needs 380, level 5 needs 600, level 6 needs 740, level 7 needs 1000, level 8 needs 1280, and level 9 needs 1600. Existing saves keep the level they already earned. The Warden and other unscaled fights pay in full. A skeleton called up by the Warden gives no experience.
 
-Fighters and Rogues learn arts that spend no mana:
+Fighters and Rogues learn arts that spend no mana. Each art’s current numbers are shown in combat, and an art that cannot be used from that slot stays disabled with the reason. Opening bolts were eased so a new Mage is closer to the other callings: Firebolt, Force Bolt, Briar Lash, and Shade Bolt now start from 5. Verdant Bloom starts from 8. Weapon damage grows a little faster with level.
 
 | Art | Class | Level | Uses | Effect |
 | --- | --- | --- | --- | --- |
-| Hold Fast | Fighter | 1 | 2 per fight | +4 Defense until the next turn |
-| Sundering Blow | Fighter | 3 | 1 per fight | A heavy melee blow for +4 damage. Hallway rank rules still apply |
-| Stand Between | Fighter | 5 | 1 per fight | The next blow aimed at an adjacent ally lands on the Fighter |
-| Low Cut | Rogue | 1 | 2 per fight | A melee cut that leaves grave-oil. The oil bites the living and the undead |
-| Set the Ambush | Rogue | 3 | 1 per fight | The next connecting strike is a critical hit |
-| Open the Guard | Rogue | 5 | 1 per fight | The next hit against the marked foe is a critical hit |
+| Hold Fast | Fighter | 1 | 2 per fight | A harder guard than Defend. +5 Defense at level 1, rising by 1 every two levels, until the next turn |
+| Sundering Blow | Fighter | 3 | 1 per fight | A melee blow with extra damage equal to 4 plus level. Hallway rank rules still apply |
+| Stand Between | Fighter | 5 | 1 per fight | Until the next turn, blows aimed at an adjacent ally land on the Fighter, who also gains Defense |
+| Low Cut | Rogue | 1 | 2 per fight | A melee cut. Grave-oil bites for 1 plus half level, rounded down, each round for 3 rounds |
+| Set the Ambush | Rogue | 3 | 1 per fight | An attack with a small damage bonus. If it connects, the next strike is a critical hit |
+| Open the Guard | Rogue | 5 | 1 per fight | An attack that lowers the foe’s Defense by 2. The next hit against that foe is a critical hit |
 
 Promotion paths and auras are shown on the character sheet and at The Sixfold Hall, and marked as coming later. Human paths: Knight or Paladin, High Priest or Inquisitor, Archmage or Chronomancer, Master Thief or Assassin. An elf later adds a second discipline. Hybrid directions are Aether + Verdant, Aether + Umbral, and Verdant + Umbral. Auras will touch the 2×3 neighbors: beside you, and the slot in front or behind.
 

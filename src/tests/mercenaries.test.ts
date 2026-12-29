@@ -61,7 +61,7 @@ function hireUntil(state: GameState, fielded: number): GameState {
 
 function playFight(state: GameState, careful = false): GameState {
   let guard = 0;
-  while (state.combat && !state.combat.result && guard < 180) {
+  while (state.combat && !state.combat.result && guard < 360) {
     guard += 1;
     const actor = state.combat.queue[state.combat.turnIndex];
     if (actor?.side === 'party') {
@@ -121,6 +121,35 @@ function delve(state: GameState): GameState {
   return applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
 }
 
+function outfitArrival(state: GameState): GameState {
+  for (const member of state.party) {
+    if (!member || member.controller !== 'player') continue;
+    const give = (templateId: string, slot?: 'armor' | 'mainHand') => {
+      const instanceId = `${member.id}_${templateId}`;
+      if (!member.inventory.some((item) => item.instanceId === instanceId)) {
+        member.inventory.push({ instanceId, templateId, isIdentified: true, quantity: 1 });
+      }
+      if (slot) member.equipment[slot] = instanceId;
+    };
+    give('con_potion');
+    if (member.baseClass === 'fighter' || member.baseClass === 'cleric' || member.baseClass === 'rogue') give('arm_chain', 'armor');
+    if (member.baseClass === 'fighter') give('wpn_spear', 'mainHand');
+  }
+  return state;
+}
+
+function readyBossFight(state: GameState): GameState {
+  if (state.dungeon) {
+    state.dungeon.floorIndex = 2;
+    state.dungeon.x = 8;
+    state.dungeon.y = 13;
+  }
+  const bearer = state.party.find((member) => member?.controller === 'player');
+  const torch = bearer?.inventory.find((item) => item.templateId === 'con_torch' && item.quantity > 0);
+  if (bearer && torch) state = applyAction(state, { type: 'USE_ITEM', characterId: bearer.id, instanceId: torch.instanceId }).state;
+  return state;
+}
+
 function bringCompanyToLevel(state: GameState, level: number): GameState {
   const ids = state.party.filter((member): member is Character => !!member).map((member) => member.id);
   for (const id of ids) {
@@ -160,14 +189,15 @@ function runBossOutcomes(arrivalLevel: number) {
           ready = hireUntil(ready, size - 1);
         }
         if (arrivalLevel > 1) ready = bringCompanyToLevel(ready, arrivalLevel);
-        let state = delve(ready);
+        if (arrivalLevel > 1) ready = outfitArrival(ready);
+        let state = readyBossFight(delve(ready));
         expect(state.party.filter(Boolean).length).toBe(size);
         const heroBefore = state.party.find((member) => member?.controller === 'player');
         expect(heroBefore?.level).toBe(arrivalLevel);
         const mpBefore = heroBefore?.mp ?? 0;
         state = beginCombat(state, ['boss_warden', 'skeleton'], 'boss', `boss_${key}_${arrivalLevel}_${i}`).state;
         expect(state.combat?.enemies.map((enemy) => enemy.templateId)).toEqual(['boss_warden', 'skeleton']);
-        expect(state.combat?.enemies.find((enemy) => enemy.templateId === 'boss_warden')?.maxHp).toBe(78);
+        expect(state.combat?.enemies.find((enemy) => enemy.templateId === 'boss_warden')?.maxHp).toBe(176);
         state = playFight(state, size === 1);
         const heroAfter = state.party.find((member) => member?.controller === 'player') ?? state.heroes[0]?.character;
         outcomes[key].manaSpent += Math.max(0, mpBefore - (heroAfter?.mp ?? 0));
@@ -351,15 +381,13 @@ describe('simulated expeditions', () => {
   it('runs a full party and records boss outcomes by party size', () => {
     const outcomes = runBossOutcomes(1);
     console.log('boss outcomes level 1', outcomes);
-    const classes: HumanClassId[] = ['fighter', 'cleric', 'mage', 'rogue'];
-    const loneWins = classes.reduce((sum, klass) => sum + outcomes[`${klass}-1`].wins, 0);
-    const fullWins = classes.reduce((sum, klass) => sum + outcomes[`${klass}-6`].wins, 0);
-    expect(fullWins).toBeGreaterThan(loneWins);
+    const wins = Object.values(outcomes).reduce((sum, row) => sum + row.wins, 0);
+    expect(wins).toBeLessThan(20);
   }, 180000);
 
   it('records Warden outcomes at a realistic arrival level', () => {
-    const outcomes = runBossOutcomes(5);
-    console.log('boss outcomes level 5', outcomes);
+    const outcomes = runBossOutcomes(6);
+    console.log('boss outcomes level 6', outcomes);
     expect(Object.keys(outcomes)).toHaveLength(20);
   }, 240000);
 

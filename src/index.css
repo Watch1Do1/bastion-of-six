@@ -379,6 +379,9 @@ input, select {
 }
 
 .combat-actions { display: flex; flex-wrap: wrap; gap: 0.4rem; }
+.ability-notes { margin: 0.35rem 0 0; padding-left: 1.1rem; color: #d8cbb4; font-size: 0.86rem; }
+.ability-notes li { margin: 0.12rem 0; }
+.combat-actions button:disabled { opacity: 0.55; }
 .enemy-picks { display: flex; gap: 0.4rem; flex-wrap: wrap; }
 
 @media (max-width: 980px) {

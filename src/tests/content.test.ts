@@ -349,7 +349,7 @@ describe('progression sanity', () => {
     let level = 1;
     while (xpToReach(level + 1) <= xpEach && level < 9) level += 1;
     expect(level).toBeGreaterThanOrEqual(4);
-    expect(level).toBeLessThanOrEqual(7);
+    expect(level).toBeLessThanOrEqual(6);
     const mage = hero({ id: 'm', name: 'Soren', race: 'human', baseClass: 'mage' });
     expect(knownSpellsFor({ ...mage, level }).length).toBeGreaterThan(mage.knownSpellIds.length);
   });

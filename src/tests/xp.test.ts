@@ -5,7 +5,7 @@ import {
   expectedWanderXpPerHundredSteps,
   scaledFightAward,
 } from '../data/monsters';
-import { xpToReach } from '../data/progression';
+import { TYPICAL_PLAYTHROUGH_STEPS, xpToReach } from '../data/progression';
 import { applyAction } from '../rules/reducer';
 import { createNewGame } from '../rules/newGame';
 import { createCharacter } from '../rules/character';
@@ -106,12 +106,36 @@ describe('experience pace', () => {
       clear[size] = { xp: Math.round(xp), level: levelForXp(xp) };
     }
 
+    const typical: Record<number, { arrivalXp: number; arrivalLevel: number; finishXp: number; finishLevel: number }> = {};
+    for (const size of sizes) {
+      let xp = 0;
+      for (let floor = 0; floor < 3; floor += 1) {
+        xp += (TYPICAL_PLAYTHROUGH_STEPS[floor] * expectedWanderXpPerHundredSteps(floor, size)) / 100;
+        const fixed = FIXED_ENCOUNTERS.find((encounter) => encounter.floor === floor);
+        if (fixed) xp += scaledFightAward(fixed.monsters, floor, size, 'fixed');
+      }
+      const arrivalLevel = levelForXp(xp);
+      const finishXp = xp + encounterGroupXp(BOSS_TILE.monsters);
+      typical[size] = {
+        arrivalXp: Math.round(xp),
+        arrivalLevel,
+        finishXp: Math.round(finishXp),
+        finishLevel: levelForXp(finishXp),
+      };
+      expect(arrivalLevel).toBeGreaterThanOrEqual(5);
+      expect(arrivalLevel).toBeLessThanOrEqual(6);
+      expect(levelForXp(finishXp)).toBeGreaterThanOrEqual(6);
+      expect(levelForXp(finishXp)).toBeLessThanOrEqual(7);
+    }
+
     console.log('xp per 100 steps', {
       floor1: byFloor[0],
       floor2: byFloor[1],
       floor3: byFloor[2],
       overall,
       fullClear: clear,
+      typical,
+      typicalSteps: TYPICAL_PLAYTHROUGH_STEPS,
       openTiles: [openTiles(0), openTiles(1), openTiles(2)],
     });
   });

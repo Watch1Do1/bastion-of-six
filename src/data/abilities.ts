@@ -14,7 +14,7 @@ export const MARTIAL_ABILITIES: MartialAbility[] = [
     classes: ['fighter'],
     unlockLevel: 1,
     usesPerFight: 2,
-    summary: 'Brace harder than a plain guard. +4 Defense until your next turn. A foundation for later guarding paths.',
+    summary: 'A harder guard than Defend. Defense rises with level and lasts until your next turn. A foundation for later guarding paths.',
   },
   {
     id: 'ftr_sundering_blow',
@@ -22,7 +22,7 @@ export const MARTIAL_ABILITIES: MartialAbility[] = [
     classes: ['fighter'],
     unlockLevel: 3,
     usesPerFight: 1,
-    summary: 'A heavy melee blow for +4 damage. Hallway rank rules still apply. Later heavy-weapon paths build on this.',
+    summary: 'A heavy melee blow. The extra damage grows with level. Hallway rank rules still apply. Later heavy-weapon paths build on this.',
   },
   {
     id: 'ftr_stand_between',
@@ -30,7 +30,7 @@ export const MARTIAL_ABILITIES: MartialAbility[] = [
     classes: ['fighter'],
     unlockLevel: 5,
     usesPerFight: 1,
-    summary: 'Until your next turn, the next blow aimed at an adjacent ally lands on you instead.',
+    summary: 'Until your next turn, blows aimed at an adjacent ally land on you, and you keep a raised guard.',
   },
   {
     id: 'rog_low_cut',
@@ -38,7 +38,7 @@ export const MARTIAL_ABILITIES: MartialAbility[] = [
     classes: ['rogue'],
     unlockLevel: 1,
     usesPerFight: 2,
-    summary: 'A melee cut that leaves grave-oil on the wound. The oil bites living foes and the undead alike.',
+    summary: 'A melee cut that leaves grave-oil. The oil bites harder as you gain levels, and it harms the living and the undead.',
   },
   {
     id: 'rog_set_ambush',
@@ -46,7 +46,7 @@ export const MARTIAL_ABILITIES: MartialAbility[] = [
     classes: ['rogue'],
     unlockLevel: 3,
     usesPerFight: 1,
-    summary: 'Your next attack this fight is a critical hit if it connects. Setup for later ambush paths.',
+    summary: 'An attack that also sets the next connecting strike to land as a critical hit. Setup for later ambush paths.',
   },
   {
     id: 'rog_open_guard',
@@ -54,7 +54,7 @@ export const MARTIAL_ABILITIES: MartialAbility[] = [
     classes: ['rogue'],
     unlockLevel: 5,
     usesPerFight: 1,
-    summary: 'Mark one foe. The next hit against that foe is a critical hit.',
+    summary: 'An attack that opens one foe. That foe is easier to hit, and the next hit against them is a critical hit.',
   },
 ];
 
@@ -65,4 +65,55 @@ export function abilitiesFor(baseClass: string | undefined, level: number): Mart
 
 export function abilityById(id: string): MartialAbility | undefined {
   return MARTIAL_ABILITIES.find((ability) => ability.id === id);
+}
+
+/** Defend grants +3. Hold Fast stays ahead of that and grows with level. */
+export function holdFastDefense(level: number): number {
+  return 5 + Math.floor(Math.max(1, level) / 2);
+}
+
+export function sunderingBonus(level: number): number {
+  return 4 + Math.max(1, level);
+}
+
+export function standBetweenDefense(level: number): number {
+  return 4 + Math.floor(Math.max(1, level) / 3);
+}
+
+export function graveOilBite(level: number): number {
+  return 1 + Math.floor(Math.max(1, level) / 2);
+}
+
+export function ambushBonus(level: number): number {
+  return 2 + Math.floor(Math.max(1, level) / 3);
+}
+
+export function openGuardPenalty(): number {
+  return 2;
+}
+
+export function abilityEffectText(ability: MartialAbility, level: number): string {
+  if (ability.id === 'ftr_hold_fast') {
+    return `+${holdFastDefense(level)} Defense until your next turn. Defend is only +3.`;
+  }
+  if (ability.id === 'ftr_sundering_blow') {
+    return `A melee attack with +${sunderingBonus(level)} damage.`;
+  }
+  if (ability.id === 'ftr_stand_between') {
+    return `Until your next turn, adjacent allies' blows land on you, and you gain +${standBetweenDefense(level)} Defense.`;
+  }
+  if (ability.id === 'rog_low_cut') {
+    return `A melee cut. Grave-oil then bites for ${graveOilBite(level)} each round, for 3 rounds.`;
+  }
+  if (ability.id === 'rog_set_ambush') {
+    return `An attack for +${ambushBonus(level)} damage. If it connects, your next strike is a critical hit.`;
+  }
+  if (ability.id === 'rog_open_guard') {
+    return `An attack. The foe loses ${openGuardPenalty()} Defense, and the next hit against them is a critical hit.`;
+  }
+  return ability.summary;
+}
+
+export function abilityNeedsStrike(abilityId: string): boolean {
+  return abilityId === 'ftr_sundering_blow' || abilityId === 'rog_low_cut' || abilityId === 'rog_set_ambush' || abilityId === 'rog_open_guard';
 }

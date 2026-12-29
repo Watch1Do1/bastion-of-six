@@ -33,7 +33,16 @@ import {
 } from './fallen';
 import { resolveItem } from './gear';
 import { menderExploreSlots, menderSpells } from './character';
-import { abilityById } from '../data/abilities';
+import {
+  abilityById,
+  abilityNeedsStrike,
+  ambushBonus,
+  graveOilBite,
+  holdFastDefense,
+  openGuardPenalty,
+  standBetweenDefense,
+  sunderingBonus,
+} from '../data/abilities';
 import { partyLeader, partyLeaderName } from './leader';
 import { attrMod } from '../data/attributes';
 import { makeId } from './ids';
@@ -212,10 +221,9 @@ function tickEnemyStatuses(enemy: EnemyInstance): EnemyInstance {
     .filter((s) => s.remaining > 0);
   let hp = enemy.hp;
   const poisoned = enemy.statuses.some((s) => s.id === 'poison') && !enemy.undead;
-  const oiled = enemy.statuses.some((s) => s.id === 'graveoil');
-  if ((poisoned || oiled) && hp > 0) {
-    hp = Math.max(0, hp - 1);
-  }
+  const oil = enemy.statuses.find((s) => s.id === 'graveoil');
+  if (oil && hp > 0) hp = Math.max(0, hp - Math.max(1, oil.potency));
+  else if (poisoned && hp > 0) hp = Math.max(0, hp - 1);
   return { ...enemy, statuses, hp };
 }
 
@@ -714,21 +722,84 @@ function resolveEnemyTurn(state: GameState, enemy: EnemyInstance): void {
     setBanner(state, `${enemy.name} hangs back. The hallway is too narrow to strike.`);
     return;
   }
+  if (enemy.templateId === 'boss_warden') {
+    const living = livingParty(state.party);
+    if (living.length === 0) return;
+    const front = living.filter((member) => FRONT_SLOTS.includes(slotOf(state.party, member.id)));
+    const targets = front.length > 0 ? front : living;
+    const line =
+      targets.length > 1
+        ? `${enemy.name} sweeps the front rank.`
+        : `${enemy.name} strikes at ${targets[0]!.name}.`;
+    combatLog(state, line);
+    setBanner(state, line, enemy.name);
+    let drained = 0;
+    let drainedFrom: Character | null = null;
+    for (const member of targets) {
+      const stillUp = state.party.find((entry) => entry?.id === member.id);
+      if (!stillUp || stillUp.hp <= 0 || stillUp.dead) continue;
+      const dealt = resolveEnemyStrike(state, enemy, member.id, false);
+      if (dealt > drained) {
+        drained = dealt;
+        drainedFrom = stillUp;
+      }
+    }
+    const back = livingParty(state.party).filter((member) => !FRONT_SLOTS.includes(slotOf(state.party, member.id)));
+    if (back.length > 0 && front.length > 0) {
+      combatLog(state, `${enemy.name}'s sweep carries into the back rank.`);
+      for (const member of back) {
+        const stillUp = state.party.find((entry) => entry?.id === member.id);
+        if (!stillUp || stillUp.hp <= 0 || stillUp.dead) continue;
+        const dealt = resolveEnemyStrike(state, enemy, member.id, false, 0.2);
+        if (dealt > drained) {
+          drained = dealt;
+          drainedFrom = stillUp;
+        }
+      }
+    }
+    if (drained > 0 && drainedFrom && state.combat) {
+      const shrug = chance(rngOf(state), Math.max(0, attrMod(drainedFrom.attributes.luk)) * 0.04);
+      writeRng(state, shrug.rng);
+      if (!shrug.hit) {
+        state.combat.enemies = state.combat.enemies.map((entry) =>
+          entry.id === enemy.id ? { ...entry, hp: Math.min(entry.maxHp, entry.hp + Math.max(1, Math.round(drained / 3))) } : entry,
+        );
+        combatLog(state, `${enemy.name} drinks a little life from the wound.`);
+      }
+    }
+    return;
+  }
+  resolveEnemyStrike(state, enemy, null, true);
+}
+
+function resolveEnemyStrike(
+  state: GameState,
+  enemy: EnemyInstance,
+  forcedTargetId: string | null,
+  drainOnHit: boolean,
+  damageScale = 1,
+): number {
   let rng = rngOf(state);
   const living = livingParty(state.party);
-  if (living.length === 0) return;
-  const front = living.filter((c) => FRONT_SLOTS.includes(slotOf(state.party, c.id)));
-  const preferFront = chance(rng, 0.75);
-  rng = preferFront.rng;
-  const pool = preferFront.hit && front.length > 0 ? front : living;
-  const picked = pickOne(rng, pool);
-  rng = picked.rng;
-  let target = picked.value;
+  if (living.length === 0) return 0;
+  let target: Character;
+  if (forcedTargetId) {
+    const forced = living.find((member) => member.id === forcedTargetId);
+    if (!forced) return 0;
+    target = forced;
+  } else {
+    const front = living.filter((c) => FRONT_SLOTS.includes(slotOf(state.party, c.id)));
+    const preferFront = chance(rng, 0.75);
+    rng = preferFront.rng;
+    const pool = preferFront.hit && front.length > 0 ? front : living;
+    const picked = pickOne(rng, pool);
+    rng = picked.rng;
+    target = picked.value;
+  }
   const hero = partyLeader(state.party);
   const interceptor = state.combat?.interceptBy ? living.find((c) => c.id === state.combat?.interceptBy) : undefined;
   if (interceptor && target.id !== interceptor.id && adjacentSlots(slotOf(state.party, interceptor.id)).includes(slotOf(state.party, target.id))) {
     target = interceptor;
-    if (state.combat) state.combat.interceptBy = null;
     combatLog(state, `${interceptor.name} stands between the blow and an ally.`);
   }
   const guardian = living.find((c) => c.mercRole === 'guardian' && c.id !== hero?.id);
@@ -756,7 +827,7 @@ function resolveEnemyTurn(state: GameState, enemy: EnemyInstance): void {
     const pack = enemy.special === 'pack' && (state.combat?.enemies.filter((e) => e.hp > 0 && e.templateId === enemy.templateId).length ?? 0) > 1 ? 1 : 0;
     const shock = enemy.special === 'shock' ? 2 : 0;
     const bolt = casting.hit ? 2 : 0;
-    dmg = Math.max(1, Math.round((raw.value + pack + shock + bolt) * (casting.hit ? 1 : result.damageMultiplier)));
+    dmg = Math.max(1, Math.round((raw.value + pack + shock + bolt) * (casting.hit ? 1 : result.damageMultiplier) * damageScale));
   }
   writeRng(state, rng);
   const before = target.hp;
@@ -780,7 +851,7 @@ function resolveEnemyTurn(state: GameState, enemy: EnemyInstance): void {
       return { ...c, hp, dead: hp <= 0, statuses };
     });
     settleFallen(state);
-    if (enemy.special === 'drain' && state.combat) {
+    if (drainOnHit && enemy.special === 'drain' && state.combat) {
       const shrug = chance(rngOf(state), Math.max(0, attrMod(target.attributes.luk)) * 0.04);
       writeRng(state, shrug.rng);
       if (!shrug.hit) {
@@ -796,7 +867,7 @@ function resolveEnemyTurn(state: GameState, enemy: EnemyInstance): void {
     combatLog(state, `${target.name} may be poisoned.`);
     noteImpact(state, target.id, 'party', 0, 'POISON');
   }
-  if (dmg > 0 && enemy.special === 'drain') combatLog(state, `${enemy.name} drinks a little life from the wound.`);
+  if (drainOnHit && dmg > 0 && enemy.special === 'drain') combatLog(state, `${enemy.name} drinks a little life from the wound.`);
   if (dmg > 0 && enemy.special === 'chill') {
     combatLog(state, `${target.name} is chilled and slowed.`);
     noteImpact(state, target.id, 'party', 0, 'SLOW');
@@ -814,6 +885,7 @@ function resolveEnemyTurn(state: GameState, enemy: EnemyInstance): void {
     noteImpact(state, target.id, 'party', 0, 'MISS', enemy.id, enemy.name);
     setBanner(state, `${enemy.name} misses ${target.name}.`);
   }
+  return dmg;
 }
 
 function resolveMercTurn(state: GameState, merc: Character): void {
@@ -973,7 +1045,8 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
   const acc = accuracyInFight(state, actor);
   const forcedCrit =
     !!state.combat.ambushReady?.[actor.id] || state.combat.markedEnemyId === enemy.id;
-  const rolled = resolveAttackRoll(die.value, acc, enemy.defense, true);
+  const guardPenalty = state.combat.markedEnemyId === enemy.id ? openGuardPenalty() : 0;
+  const rolled = resolveAttackRoll(die.value, acc, enemy.defense - guardPenalty, true);
   const result =
     forcedCrit && rolled.damageMultiplier > 0
       ? { ...rolled, outcome: 'crit' as const, damageMultiplier: Math.max(rolled.damageMultiplier, 1.75) }
@@ -1328,87 +1401,86 @@ function maybeCallTheDead(state: GameState): void {
   setBanner(state, line, warden.name);
 }
 
-function applyAbility(state: GameState, actor: Character, abilityId: string, targetId?: string): void {
-  if (!state.combat) return;
+export function martialAbilityBlockReason(state: GameState, actor: Character, abilityId: string): string | null {
+  if (!state.combat) return 'No fight is underway.';
   const ability = abilityById(abilityId);
   const allowed =
     (actor.baseClass === 'fighter' || actor.baseClass === 'rogue') &&
     !!ability &&
     ability.classes.includes(actor.baseClass) &&
     actor.level >= ability.unlockLevel;
-  if (!allowed || !ability) {
-    combatLog(state, `${actor.name} does not know that art.`);
-    applyDefend(state, actor);
-    return;
+  if (!allowed || !ability) return `${actor.name} does not know that art.`;
+  if (abilityUsesLeft(state, actor, abilityId) <= 0) return `${ability.name} is spent for this fight.`;
+  if (!abilityNeedsStrike(abilityId)) return null;
+  const slot = slotOf(state.party, actor.id);
+  const space = state.combat.space ?? 'room';
+  if (!canStrikeFromSlot(actor, slot, space)) {
+    return strikeBlockReason(actor, slot, space) ?? `${actor.name} cannot strike from this slot.`;
   }
-  if (abilityUsesLeft(state, actor, abilityId) <= 0) {
-    combatLog(state, `${ability.name} is spent for this fight.`);
-    applyDefend(state, actor);
-    return;
+  if (isTorchBearer(state, actor.id) && torchHandConflict(actor)) {
+    return torchHandConflict(actor);
   }
+  if (!livingEnemies(state.combat).length) return 'No foe is left to strike.';
+  return null;
+}
+
+function applyAbility(state: GameState, actor: Character, abilityId: string, targetId?: string): boolean {
+  if (!state.combat) return false;
+  const blocked = martialAbilityBlockReason(state, actor, abilityId);
+  if (blocked) {
+    combatLog(state, blocked);
+    setBanner(state, blocked);
+    return false;
+  }
+  const ability = abilityById(abilityId)!;
   if (abilityId === 'ftr_hold_fast') {
     spendAbility(state, actor, abilityId);
-    applyDefend(state, actor, 4, `${actor.name} holds fast. The guard lasts until the next turn.`);
-    return;
+    const guard = holdFastDefense(actor.level);
+    applyDefend(state, actor, guard, `${actor.name} holds fast. +${guard} Defense until the next turn.`);
+    return true;
   }
   if (abilityId === 'ftr_stand_between') {
     spendAbility(state, actor, abilityId);
     state.combat.interceptBy = actor.id;
-    applyDefend(state, actor, 3, `${actor.name} stands between the company and the next blow.`);
-    return;
-  }
-  if (abilityId === 'rog_set_ambush') {
-    spendAbility(state, actor, abilityId);
-    state.combat.ambushReady = { ...(state.combat.ambushReady ?? {}), [actor.id]: true };
-    const line = `${actor.name} sets an ambush. The next connecting strike is a critical hit.`;
-    combatLog(state, line);
-    noteActor(state, actor.id, actor.id, actor.name);
-    setBanner(state, line);
-    return;
-  }
-  if (abilityId === 'rog_open_guard') {
-    const enemy = state.combat.enemies.find((entry) => entry.id === targetId && entry.hp > 0) ?? livingEnemies(state.combat)[0];
-    if (!enemy) {
-      applyDefend(state, actor);
-      return;
-    }
-    spendAbility(state, actor, abilityId);
-    state.combat.markedEnemyId = enemy.id;
-    const line = `${actor.name} opens ${enemy.name}'s guard. The next hit against that foe is a critical hit.`;
-    combatLog(state, line);
-    noteActor(state, actor.id, enemy.id, enemy.name);
-    setBanner(state, line);
-    return;
-  }
-  const slot = slotOf(state.party, actor.id);
-  const space = state.combat.space ?? 'room';
-  if (!canStrikeFromSlot(actor, slot, space)) {
-    const reason = strikeBlockReason(actor, slot, space) ?? `${actor.name} cannot strike from here.`;
-    combatLog(state, reason);
-    applyDefend(state, actor);
-    return;
+    const guard = standBetweenDefense(actor.level);
+    applyDefend(state, actor, guard, `${actor.name} stands between the company and incoming blows.`);
+    return true;
   }
   const enemy = state.combat.enemies.find((entry) => entry.id === targetId && entry.hp > 0) ?? livingEnemies(state.combat)[0];
   if (!enemy) {
-    applyDefend(state, actor);
-    return;
+    combatLog(state, 'No foe is left to strike.');
+    return false;
   }
   spendAbility(state, actor, abilityId);
-  if (abilityId === 'ftr_sundering_blow') state.combat.pendingBlowBonus = 4;
+  if (abilityId === 'ftr_sundering_blow') state.combat.pendingBlowBonus = sunderingBonus(actor.level);
+  if (abilityId === 'rog_set_ambush') state.combat.pendingBlowBonus = ambushBonus(actor.level);
+  const before = enemy.hp;
   applyAttack(state, actor, enemy.id);
+  const struck = state.combat.enemies.find((entry) => entry.id === enemy.id);
+  const connected = !!struck && struck.hp < before;
   if (abilityId === 'rog_low_cut') {
-    const struck = state.combat.enemies.find((entry) => entry.id === enemy.id);
-    if (struck && struck.hp > 0 && struck.hp < enemy.hp) {
+    if (struck && struck.hp > 0 && connected) {
+      const bite = graveOilBite(actor.level);
       state.combat.enemies = state.combat.enemies.map((entry) =>
         entry.id === enemy.id
-          ? { ...entry, statuses: [...entry.statuses.filter((status) => status.id !== 'graveoil'), { id: 'graveoil', remaining: 3, potency: 1 }] }
+          ? { ...entry, statuses: [...entry.statuses.filter((status) => status.id !== 'graveoil'), { id: 'graveoil', remaining: 3, potency: bite }] }
           : entry,
       );
-      combatLog(state, `${actor.name} leaves grave-oil on ${enemy.name}. It bites the living and the undead.`);
+      combatLog(state, `${actor.name} leaves grave-oil on ${enemy.name}. It bites for ${bite} and harms the living and the undead.`);
     } else if (struck && struck.hp <= 0) {
       combatLog(state, `${enemy.name} falls before the grave-oil can settle.`);
     }
   }
+  if (abilityId === 'rog_set_ambush' && connected) {
+    state.combat.ambushReady = { ...(state.combat.ambushReady ?? {}), [actor.id]: true };
+    combatLog(state, `${actor.name} sets an ambush. The next connecting strike is a critical hit.`);
+  }
+  if (abilityId === 'rog_open_guard' && connected && struck && struck.hp > 0) {
+    state.combat.markedEnemyId = enemy.id;
+    combatLog(state, `${actor.name} opens ${enemy.name}'s guard. The foe is easier to hit, and the next hit is a critical hit.`);
+  }
+  void ability;
+  return true;
 }
 
 export function combatAttack(state: GameState, targetId: string): ActionResult {
@@ -1508,7 +1580,8 @@ export function combatAbility(state: GameState, abilityId: string, targetId?: st
   const events: GameEvent[] = [];
   const actor = requirePlayerTurn(next);
   if (!actor || !next.combat) return { state: next, events };
-  applyAbility(next, actor, abilityId, targetId);
+  const used = applyAbility(next, actor, abilityId, targetId);
+  if (!used) return { state: next, events };
   next.combat.waitingActorId = null;
   advanceTurn(next);
   return settleCombat(next, events);

@@ -421,8 +421,11 @@ describe('attributes, tavern, paths, and abilities', () => {
     state.combat!.space = 'hallway';
     state = playUntilHero(state);
     if (state.combat?.waitingActorId === rogue.id) {
+      const waiting = state.combat.waitingActorId;
       state = applyAction(state, { type: 'COMBAT_ABILITY', abilityId: 'rog_low_cut', targetId: state.combat.enemies[0]!.id }).state;
       expect(state.log.some((line) => line.text.includes('back rank') || line.text.includes('hallway'))).toBe(true);
+      expect(state.combat?.waitingActorId).toBe(waiting);
+      expect(state.party.find((member) => member?.id === rogue.id)?.statuses.some((status) => status.id === 'defend')).toBe(false);
     }
   });
 
@@ -430,8 +433,9 @@ describe('attributes, tavern, paths, and abilities', () => {
     let state = delve(town(81, hero('chr_f', 'Aldric', 'fighter')));
     state = beginCombat(state, ['boss_warden', 'skeleton'], 'boss', 'warden').state;
     const warden = state.combat!.enemies.find((enemy) => enemy.templateId === 'boss_warden')!;
-    expect(warden.maxHp).toBe(78);
+    expect(warden.maxHp).toBe(176);
     expect(state.combat!.enemies).toHaveLength(2);
+    state.party = state.party.map((member) => (member ? { ...member, hp: 80, maxHp: 80 } : member)) as typeof state.party;
     warden.hp = Math.floor(warden.maxHp / 2);
     state = playUntilHero(state);
     let guard = 0;

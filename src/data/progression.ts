@@ -355,9 +355,19 @@ export const AURA_DEFS = [
   { id: 'shroud', name: 'Shroud', unlockLevel: 16, effect: 'Adjacent allies are a little harder to hit. Coming later.' },
 ];
 
+/**
+ * A typical playthrough walks the stair route and nearby rooms, without mapping every dead end:
+ * 72 steps on floor 1, 80 on floor 2, and 76 on floor 3, plus the fixed fight on each floor, then the Warden.
+ */
+export const TYPICAL_PLAYTHROUGH_STEPS = [72, 80, 76] as const;
+
+/** Experience needed to reach each level. Existing saves keep the level they already earned. */
+const XP_FOR_LEVEL = [0, 0, 70, 200, 380, 600, 740, 1000, 1280, 1600];
+
 export function xpToReach(level: number): number {
   if (level <= 1) return 0;
-  return Math.round(45 * Math.pow(level - 1, 1.55));
+  if (level < XP_FOR_LEVEL.length) return XP_FOR_LEVEL[level] ?? 0;
+  return Math.round(1600 * Math.pow((level - 1) / 8, 1.45));
 }
 
 export function classDef(id: HumanClassId): ClassDef {
