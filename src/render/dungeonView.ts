@@ -32,22 +32,23 @@ function shade(
 ): string {
   const reach = Math.max(1, profile.viewDepth);
   const dist = Math.min(1, depth / (reach + 0.35));
-  const falloff = Math.max(0.18, profile.clarity * (1 - dist * (0.42 + (1 - profile.clarity) * 0.28)));
+  const falloff = Math.max(0.34, profile.clarity * (1 - dist * (0.34 + (1 - profile.clarity) * 0.22)));
   let r = base[0] * falloff;
   let g = base[1] * falloff;
   let b = base[2] * falloff;
-  if (profile.warmth < 0.45) {
-    r *= 0.78;
-    g *= 0.88;
-    b = Math.min(255, b * 1.16);
+  if (profile.warmth < 0.55) {
+    r *= 0.82;
+    g *= 0.9;
+    b = Math.min(255, b * 1.12);
   } else {
-    r = Math.min(255, r * (0.9 + profile.warmth * 0.16));
-    g = Math.min(255, g * (0.94 + profile.warmth * 0.08));
+    r = Math.min(255, r * (0.92 + profile.warmth * 0.06));
+    g = Math.min(255, g * (0.94 + profile.warmth * 0.03));
+    b = Math.min(255, b * 1.04);
   }
   if (face === 'side') {
-    r *= 0.62;
-    g *= 0.62;
-    b *= 0.66;
+    r *= 0.74;
+    g *= 0.74;
+    b *= 0.78;
   } else if (face === 'ceiling') {
     r *= 0.78;
     g *= 0.78;
@@ -161,7 +162,7 @@ function drawWall(
         [x4, y4],
       ],
       fill,
-      0.2,
+      depth >= 2 ? 0.08 : 0.16,
     );
   } else {
     drawQuad(
@@ -525,17 +526,16 @@ export function drawDungeonView(
   ctx.fillRect(0, 0, w, h);
 
   if (lit) {
-    const glow = ctx.createRadialGradient(w * 0.16, h * 0.38, 8, w * 0.16, h * 0.38, w * 0.42);
-    const warm = profile.warmth;
-    glow.addColorStop(0, `rgba(${Math.round(180 + warm * 70)},${Math.round(140 + warm * 40)},${Math.round(90 + (1 - warm) * 80)},${0.16 * flicker})`);
+    const glow = ctx.createRadialGradient(w * 0.16, h * 0.38, 8, w * 0.16, h * 0.38, w * 0.36);
+    glow.addColorStop(0, `rgba(168, 184, 196, ${0.1 * flicker})`);
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = warm > 0.5 ? '#c9843a' : '#7aa0c8';
+    ctx.fillStyle = '#8aa0b4';
     ctx.beginPath();
     ctx.ellipse(w * 0.12, h * 0.4, 7, 11, 0, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = warm > 0.5 ? '#f0d080' : '#d8ecff';
+    ctx.fillStyle = '#e4eef6';
     ctx.beginPath();
     ctx.ellipse(w * 0.12, h * 0.38, 3, 5, 0, 0, Math.PI * 2);
     ctx.fill();
@@ -550,15 +550,10 @@ export function drawDungeonView(
     if (torch && left > 0) {
       const duration = Math.max(1, lightProfile('torch').durationSteps);
       const fade = Math.max(0, Math.min(1, left / duration));
-      const wash = ctx.createRadialGradient(w * 0.16, h * 0.4, 8, w * 0.28, h * 0.46, w * 0.72);
-      wash.addColorStop(0, `rgba(224, 162, 74, ${(0.16 + 0.2 * fade) * (lit ? 1 : 0.25)})`);
-      wash.addColorStop(1, 'rgba(0,0,0,0)');
-      ctx.fillStyle = wash;
-      ctx.fillRect(0, 0, w, h);
       const torchH = h * 0.78;
       const torchW = torchH * (torch.width / Math.max(1, torch.height));
       ctx.save();
-      ctx.globalAlpha = (lit ? 0.28 : 0.08) + 0.62 * fade;
+      ctx.globalAlpha = (lit ? 0.18 : 0.06) + 0.42 * fade;
       ctx.drawImage(torch, -torchW * 0.18, h * 0.16, torchW, torchH);
       ctx.restore();
     }
@@ -860,7 +855,7 @@ function drawEnemies(
     const attacking = combatView ? combatView.actorId === enemy.id : state.combat?.lastActorId === enemy.id;
     const targeted = combatView?.targetId === enemy.id;
     const monster = monsterArt(enemy.templateId);
-    const size = Math.min(enemy.templateId === 'boss_warden' ? 112 : 92, Math.max(56, h - 78)) * scale;
+    const size = Math.min(enemy.templateId === 'boss_warden' ? 210 : 168, Math.max(96, h - 36)) * scale;
     ctx.save();
     ctx.translate(x, y);
     if (selected || attacking || targeted) {

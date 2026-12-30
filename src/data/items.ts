@@ -576,7 +576,7 @@ export const ITEMS: Record<string, ItemTemplate> = {
     accuracyMod: 0,
     defenseMod: 0,
     usableInExploration: true,
-    usableInCombat: false,
+    usableInCombat: true,
     lightKind: 'torch',
     baseValueGold: 8,
     requiredLevel: 1,

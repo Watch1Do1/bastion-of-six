@@ -3,7 +3,7 @@ import type { GameState } from './types';
 
 export function createTitleState(seed: number, now: number): GameState {
   return {
-    version: 1,
+    version: 2,
     screen: 'title',
     rngSeed: seed,
     rngCursor: 0,
@@ -32,6 +32,9 @@ export function createTitleState(seed: number, now: number): GameState {
     bossDefeated: false,
     createdAt: now,
     leaderPeerId: 'local',
+    partyChat: [],
+    identifyRequest: null,
+    lightOffer: null,
   };
 }
 

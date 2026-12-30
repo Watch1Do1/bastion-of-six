@@ -5,7 +5,7 @@ import { resolveItem } from './gear';
 import { SPELLS } from '../data/spells';
 import { REVIVE_SPELL_ID } from '../data/revival';
 import { maxMpFor, isCaster, castStatValue, startingHp, storedMaxHp } from './resources';
-import type { Attributes, Character, DisciplineId, HumanClassId, ItemInstance, RaceId } from './types';
+import type { Attributes, Character, DisciplineId, GenderId, HumanClassId, ItemInstance, RaceId } from './types';
 
 export function emptyAura() {
   return { auraId: null, unlocked: false };
@@ -22,15 +22,15 @@ export function startingGear(race: RaceId, baseClass?: HumanClassId): string[] {
 
 /** Menders learn Kindle the Fallen at level 4, the same step as Clerics. */
 export function menderSpells(level = 1): string[] {
-  const spells = ['clr_minor_heal', 'clr_cure_poison'];
+  const spells = ['clr_minor_heal', 'clr_cure_poison', 'mag_light'];
   if (level >= 4) spells.push(REVIVE_SPELL_ID);
   return spells;
 }
 
 export function menderExploreSlots(level = 1): [string | null, string | null, string | null] {
   return level >= 4
-    ? ['clr_minor_heal', 'clr_cure_poison', REVIVE_SPELL_ID]
-    : ['clr_minor_heal', 'clr_cure_poison', null];
+    ? ['clr_minor_heal', 'mag_light', REVIVE_SPELL_ID]
+    : ['clr_minor_heal', 'clr_cure_poison', 'mag_light'];
 }
 
 export function knownSpellsFor(character: Pick<Character, 'race' | 'baseClass' | 'disciplines' | 'level'>): string[] {
@@ -72,12 +72,13 @@ export function refreshDerived(character: Character): Character {
     maxMp,
     hp: character.dead ? 0 : Math.min(maxHp, Math.max(1, Math.round(hpRatio * maxHp) || maxHp)),
     mp: Math.min(maxMp, Math.round(mpRatio * maxMp)),
-    knownSpellIds:
+    knownSpellIds: (
       character.mercRole === 'mender'
         ? menderSpells(character.level)
         : character.mercRole
           ? []
-          : knownSpellsFor(character),
+          : knownSpellsFor(character)
+    ).filter((id) => !(character.lockedSpellIds ?? []).includes(id)),
   };
 }
 
@@ -89,6 +90,7 @@ export function createCharacter(opts: {
   attributes: Attributes;
   instanceIds: string[];
   discipline?: DisciplineId;
+  gender?: GenderId;
 }): Character {
   const gear = startingGear(opts.race, opts.baseClass);
   const inventory: ItemInstance[] = gear.map((templateId, i) => ({
@@ -137,11 +139,13 @@ export function createCharacter(opts: {
     dead: false,
     controller: 'player',
     sheetHand: 'patrick',
+    gender: opts.gender,
     portraitId: defaultPortraitId({
       race: opts.race,
       baseClass: opts.race === 'human' ? opts.baseClass : undefined,
       disciplines: opts.race === 'elf' ? [opts.discipline ?? 'aether'] : [],
       mercRole: undefined,
+      gender: opts.gender,
     }),
     mpRegenCarry: 0,
     rareAttributeGains: 0,

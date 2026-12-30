@@ -27,6 +27,7 @@ export type Screen =
 export type MercRole = 'guardian' | 'striker' | 'mender' | 'scout';
 export type MercStance = 'aggressive' | 'balanced' | 'cautious';
 export type ControllerKind = 'player' | 'ai';
+export type GenderId = 'male' | 'female';
 export type PlaybackSpeed = 'normal' | 'fast' | 'step';
 export type FightSpace = 'hallway' | 'room';
 export type SurpriseSide = 'party' | 'enemy' | null;
@@ -208,6 +209,20 @@ export interface Character {
   sheetHand?: string;
   /** Placeholder portrait id. Fuller customization can replace this later. */
   portraitId?: string;
+  /** Chosen at creation. Painted portraits are filtered by this. */
+  gender?: GenderId;
+  /** Mercenary casts Light on their own when the corridor goes dark or a torch is nearly spent. */
+  autoCastLight?: boolean;
+  /** Field-trained in the dungeon. The hall still has to finish the lesson. */
+  fieldTrained?: boolean;
+  /** Hit points still owed from a field level, restored when hall training finishes. */
+  fieldHpOwed?: number;
+  /** Spells learned in the field that stay locked until hall training. */
+  lockedSpellIds?: string[];
+  /** Arts learned in the field that stay locked until hall training. */
+  lockedArtIds?: string[];
+  /** Shield set aside while this companion holds a lit torch. */
+  stowedOffHand?: string;
   /** Fractional mana recovered while walking. */
   mpRegenCarry?: number;
   /** Rare +1 attribute gains already taken. Hook only; cap 2. */
@@ -274,6 +289,10 @@ export interface ChestEncounter {
   trap: TrapKind | null;
   trapKnown: boolean;
   disarmed: boolean;
+  /** Coffers may be locked. Room chests stay unlocked. */
+  locked?: boolean;
+  lockKnown?: boolean;
+  unlocked?: boolean;
   gold: number;
   items: ItemInstance[];
   log: string[];
@@ -339,6 +358,8 @@ export interface CombatState {
   wardenCalled?: boolean;
   /** Second skeleton, called only for a company of six near a quarter health. */
   wardenCalledAgain?: boolean;
+  /** True after the acting hero has spent the half-turn weapon swap. */
+  halfTurnUsed?: boolean;
   ambushReady?: Record<string, boolean>;
   markedEnemyId?: string | null;
   interceptBy?: string | null;
@@ -471,8 +492,36 @@ export interface HeroRecord {
   formation?: Array<string | null>;
 }
 
+export interface PartyChatMessage {
+  id: string;
+  t: number;
+  fromId: string | null;
+  fromName: string;
+  text: string;
+  kind: 'note' | 'chat' | 'offer' | 'system';
+  /** Open offer the party can answer. */
+  offer?: 'light' | 'identify';
+  offerOpen?: boolean;
+}
+
+export interface IdentifyRequest {
+  ownerId: string;
+  instanceId: string;
+  requesterId: string;
+  open: boolean;
+}
+
+export interface LightOffer {
+  mercId: string;
+  spellId: string;
+  manaCost: number;
+  open: boolean;
+}
+
+export const SAVE_VERSION = 2;
+
 export interface GameState {
-  version: 1;
+  version: 2;
   screen: Screen;
   rngSeed: number;
   rngCursor: number;
@@ -507,6 +556,10 @@ export interface GameState {
   createdAt: number;
   /** Leader peer for later co-op. Solo uses 'local'. */
   leaderPeerId: string;
+  /** Local party notes and quick replies. Ready for later co-op peers. */
+  partyChat: PartyChatMessage[];
+  identifyRequest: IdentifyRequest | null;
+  lightOffer: LightOffer | null;
 }
 
 export interface GameEvent {
@@ -556,6 +609,7 @@ export type GameAction =
   | { type: 'EQUIP'; characterId: string; instanceId: string }
   | { type: 'UNEQUIP'; characterId: string; slot: 'mainHand' | 'offHand' | 'armor' }
   | { type: 'TRAIN_LEVEL_UP'; characterId: string }
+  | { type: 'FIELD_TRAIN'; characterId: string }
   | { type: 'TAVERN_MEAL'; mealId: string }
   | { type: 'ENTER_DUNGEON'; now: number }
   | { type: 'MOVE'; dir: MoveDir; now: number }
@@ -564,10 +618,11 @@ export type GameAction =
   | { type: 'REOPEN_TRANSITION' }
   | { type: 'TURN'; dir: TurnDir }
   | { type: 'SEARCH' }
-  | { type: 'DISARM' }
+  | { type: 'DISARM'; characterId?: string }
   | { type: 'OPEN_CHEST' }
   | { type: 'INSPECT_CHEST' }
-  | { type: 'DISARM_CHEST' }
+  | { type: 'DISARM_CHEST'; characterId?: string }
+  | { type: 'UNLOCK_CHEST'; characterId: string }
   | { type: 'LEAVE_CHEST' }
   | { type: 'LOOT_REVEAL_NEXT' }
   | { type: 'LOOT_ASSIGN'; instanceId: string; characterId: string }
@@ -583,7 +638,7 @@ export type GameAction =
   | { type: 'SET_TORCH_BEARER'; characterId: string }
   | { type: 'COMBAT_ATTACK'; targetId: string }
   | { type: 'COMBAT_PASS_TORCH'; characterId: string }
-  | { type: 'COMBAT_BACKUP' }
+  | { type: 'COMBAT_BACKUP'; instanceId?: string }
   | { type: 'COMBAT_CAST'; spellId: string; targetId?: string; slotA?: number; slotB?: number }
   | { type: 'COMBAT_ITEM'; instanceId: string; targetId?: string }
   | { type: 'COMBAT_DEFEND' }
@@ -598,6 +653,14 @@ export type GameAction =
   | { type: 'SET_QUICK_SLOT'; characterId: string; mode: 'combat' | 'explore'; index: 0 | 1 | 2; spellId: string | null }
   | { type: 'GIVE_ITEM'; fromId: string; toId: string; instanceId: string }
   | { type: 'DROP_ITEM'; characterId: string; instanceId: string }
+  | { type: 'SCRAP_ITEM'; characterId: string; instanceId: string }
+  | { type: 'ASK_IDENTIFY'; characterId: string; instanceId: string }
+  | { type: 'ACCEPT_IDENTIFY'; casterId: string }
+  | { type: 'DECLINE_IDENTIFY' }
+  | { type: 'SEND_CHAT'; text: string; fromId?: string }
+  | { type: 'ANSWER_LIGHT_OFFER'; accept: boolean }
+  | { type: 'SET_AUTO_LIGHT'; characterId: string; enabled: boolean }
+  | { type: 'ORDER_MERC_SPELL'; casterId: string; spellId: string }
   | { type: 'RETURN_TO_TOWN'; now: number }
   | { type: 'SELECT_CHARACTER'; characterId: string }
   | { type: 'SET_SHEET_HAND'; characterId: string; handId: string }

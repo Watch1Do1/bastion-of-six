@@ -134,8 +134,8 @@ describe('hit points, hallways, surprise, and playback', () => {
   });
 
   it('queues each resolved action for playback and accepts step speed', () => {
-    expect(beatTotal('normal')).toBe(1900);
-    expect(PLAYBACK_BEATS.normal).toEqual({ announce: 550, target: 500, result: 850 });
+    expect(beatTotal('normal')).toBe(3100);
+    expect(PLAYBACK_BEATS.normal).toEqual({ announce: 900, target: 800, result: 1400 });
     let state = heroReady(11);
     state = applyAction(state, { type: 'SET_PLAYBACK_SPEED', speed: 'step' }).state;
     expect(state.playbackSpeed).toBe('step');

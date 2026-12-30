@@ -1,8 +1,8 @@
 export type PlaybackSpeed = 'normal' | 'fast' | 'step';
 
-/** Milliseconds for each combat beat. A normal action is about 1.9 seconds. */
+/** Milliseconds for each combat beat. A normal action is a slower, readable beat. */
 export const PLAYBACK_BEATS: Record<Exclude<PlaybackSpeed, 'step'>, { announce: number; target: number; result: number }> = {
-  normal: { announce: 550, target: 500, result: 850 },
+  normal: { announce: 900, target: 800, result: 1400 },
   fast: { announce: 280, target: 240, result: 420 },
 };
 

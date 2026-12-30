@@ -34,6 +34,8 @@ import {
 } from './fallen';
 import { resolveItem } from './gear';
 import { menderExploreSlots, menderSpells } from './character';
+import { isEncumbered } from './carry';
+import { noteReadyToTrain } from './partyChat';
 import {
   abilityById,
   abilityNeedsStrike,
@@ -124,7 +126,9 @@ export function beginCombat(
     if (c.dead || c.hp <= 0) return;
     const init = rollDie(rng, 6);
     rng = init.rng;
-    queue.push({ side: 'party', id: c.id, initiative: c.attributes.dex + init.value });
+    const burden = isEncumbered(c) ? -40 : 0;
+    const lead = c.controller === 'player' && !c.mercRole ? 2 : 0;
+    queue.push({ side: 'party', id: c.id, initiative: c.attributes.dex + init.value + burden + lead });
   });
   for (const enemy of spawned.enemies) {
     const init = rollDie(rng, 6);
@@ -433,6 +437,7 @@ function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
   const recipients = partyMembers(state.party).length || 1;
   const xp = share * recipients;
   state.party = mapParty(state.party, (c) => ({ ...c, xp: c.xp + share }));
+  noteReadyToTrain(state);
   state.party = mapParty(state.party, (c) => {
     if (!c.mercRole || c.dead || c.hp <= 0) return c;
     let grown = c;
@@ -582,6 +587,7 @@ export function settleCombat(state: GameState, events: GameEvent[]): ActionResul
       }
       if (state.combat.waitingActorId !== c.id) {
         state.combat.waitingActorId = c.id;
+        state.combat.halfTurnUsed = false;
         state.combat.turnSeq += 1;
         state.combat.recap = [...(state.combat.sinceHeroTurn ?? [])];
         state.combat.sinceHeroTurn = [];
@@ -1072,11 +1078,15 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
   let dmg = 0;
   if (result.damageMultiplier > 0) {
     const weapon = equippedTemplate(actor, 'mainHand');
-    const base = weapon ? (weapon.damageMin + weapon.damageMax) / 2 : 3;
+    const torchClub = actor.inventory.find((item) => item.instanceId === actor.equipment.mainHand)?.templateId === 'con_torch';
+    const base = torchClub ? 2.5 : weapon ? (weapon.damageMin + weapon.damageMax) / 2 : 3;
     const scaled = scaledWeaponDamage(base, actor.level, statBonus(attackStatValue(actor))) + roomDamageBonus(actor, space);
     const variance = nextInt(rng, 85, 115);
     rng = variance.rng;
     dmg = Math.max(1, Math.round(scaled * (variance.value / 100) * result.damageMultiplier));
+    if (torchClub && state.dungeon?.lightKind === 'torch' && (state.dungeon.lightUntilStep ?? -1) >= (state.dungeon.steps ?? 0)) {
+      dmg += 2;
+    }
     if (state.combat.pendingBlowBonus) dmg += state.combat.pendingBlowBonus;
   }
   state.combat.pendingBlowBonus = 0;
@@ -1439,7 +1449,8 @@ export function martialAbilityBlockReason(state: GameState, actor: Character, ab
     (actor.baseClass === 'fighter' || actor.baseClass === 'rogue') &&
     !!ability &&
     ability.classes.includes(actor.baseClass) &&
-    actor.level >= ability.unlockLevel;
+    actor.level >= ability.unlockLevel &&
+    !(actor.lockedArtIds ?? []).includes(abilityId);
   if (!allowed || !ability) return `${actor.name} does not know that art.`;
   if (abilityUsesLeft(state, actor, abilityId) <= 0) return `${ability.name} is spent for this fight.`;
   if (!abilityNeedsStrike(abilityId)) return null;
@@ -1586,24 +1597,28 @@ export function combatPassTorch(state: GameState, characterId: string): ActionRe
   return settleCombat(next, events);
 }
 
-export function combatBackup(state: GameState): ActionResult {
+export function combatBackup(state: GameState, instanceId?: string): ActionResult {
   const next = cloneState(state);
   const events: GameEvent[] = [];
   const actor = requirePlayerTurn(next);
   if (!actor || !next.combat) return { state: next, events };
-  const backup = oneHandedBackup(actor);
+  if (next.combat.halfTurnUsed) {
+    combatLog(next, `${actor.name} already swapped a weapon this turn.`);
+    return { state: next, events };
+  }
+  const backup =
+    (instanceId ? actor.inventory.find((item) => item.instanceId === instanceId) : null) ?? oneHandedBackup(actor);
   if (!backup) {
-    combatLog(next, `${actor.name} has no one-handed backup weapon.`);
+    combatLog(next, `${actor.name} has no backup weapon.`);
     return { state: next, events };
   }
   const equipment = { ...actor.equipment, mainHand: backup.instanceId };
   next.party = mapParty(next.party, (member) => (member.id === actor.id ? { ...member, equipment } : member));
-  combatLog(next, `${actor.name} draws ${resolveItem(backup).name}. The change costs this turn.`);
+  next.combat.halfTurnUsed = true;
+  combatLog(next, `${actor.name} draws ${resolveItem(backup).name}. The swap is a half turn.`);
   noteActor(next, actor.id, actor.id, actor.name);
   setBanner(next, `${actor.name} draws ${resolveItem(backup).name}.`);
-  next.combat.waitingActorId = null;
-  advanceTurn(next);
-  return settleCombat(next, events);
+  return { state: next, events };
 }
 
 export function combatAbility(state: GameState, abilityId: string, targetId?: string): ActionResult {
@@ -1640,7 +1655,8 @@ export function combatFlee(state: GameState): ActionResult {
   let rng = rngOf(next);
   const living = livingParty(next.party);
   const avgDex = living.reduce((s, c) => s + c.attributes.dex, 0) / Math.max(1, living.length);
-  const chanceToFlee = Math.min(0.85, 0.4 + statBonus(avgDex) * 0.05);
+  const burden = living.some((member) => isEncumbered(member)) ? 0.18 : 0;
+  const chanceToFlee = Math.min(0.85, 0.4 + statBonus(avgDex) * 0.05 - burden);
   const rolled = chance(rng, chanceToFlee);
   rng = rolled.rng;
   writeRng(next, rng);

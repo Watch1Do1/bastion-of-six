@@ -187,6 +187,9 @@ export function claimStarters(state: GameState): ActionResult {
     .filter(Boolean)
     .join(' and ');
   pushLog(next, `${names} agree to walk with ${hero.character.name} for no fee.`);
+  if (roles.includes('mender')) {
+    pushLog(next, 'No other mercenary role knows Light, so the Mender knows a basic Light spell.');
+  }
   return { state: next, events: [event('starters', names)] };
 }
 
@@ -240,6 +243,9 @@ export function hireMercenary(state: GameState, offerId: string): ActionResult {
   hero.hirePool = hero.hirePool.filter((entry) => entry.id !== offerId);
   deployHero(next, hero.id);
   pushLog(next, `${offer.name} the ${MERC_ROLE_LABEL[offer.role]} is hired${offer.free ? ' for no fee' : ` for ${offer.fee} gold`}.`);
+  if (offer.role === 'mender') {
+    pushLog(next, 'No other mercenary role knows Light, so the Mender knows a basic Light spell.');
+  }
   return { state: next, events: [event('hire', offer.name)] };
 }
 

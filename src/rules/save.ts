@@ -29,6 +29,17 @@ function normalizeCharacter(member: Character): Character {
   }
   if (!member.sheetHand) member.sheetHand = 'patrick';
   if (!member.portraitId) member.portraitId = defaultPortraitId(member);
+  if (member.gender !== 'male' && member.gender !== 'female') {
+    member.gender = member.portraitId?.endsWith('_02') ? 'male' : 'female';
+  }
+  if (member.autoCastLight == null) member.autoCastLight = false;
+  if (member.fieldTrained == null) member.fieldTrained = false;
+  if (member.fieldHpOwed == null) member.fieldHpOwed = 0;
+  if (!Array.isArray(member.lockedSpellIds)) member.lockedSpellIds = [];
+  if (!Array.isArray(member.lockedArtIds)) member.lockedArtIds = [];
+  if (member.mercRole === 'mender' && !member.knownSpellIds.includes('mag_light')) {
+    member.knownSpellIds = [...member.knownSpellIds, 'mag_light'];
+  }
   if (member.attributes) member.attributes = clampAttributes(member.attributes);
   if (member.rareAttributeGains == null) member.rareAttributeGains = 0;
   if (member.promotionAttributeSpend == null) member.promotionAttributeSpend = 0;
@@ -66,10 +77,10 @@ function normalizeCharacter(member: Character): Character {
 export function deserializeState(raw: string): GameState {
   const parsed = JSON.parse(raw) as GameState;
   const version = (parsed as { version?: number }).version;
-  if ((version !== 1 && version !== 6) || !Array.isArray(parsed.party)) {
+  if ((version !== 1 && version !== 2 && version !== 6) || !Array.isArray(parsed.party)) {
     throw new Error('Save data is not a Bastion of Six party.');
   }
-  parsed.version = 1;
+  parsed.version = 2;
   parsed.party = normalizeParty(parsed.party).map((member) => (member ? normalizeCharacter(member) : member)) as GameState['party'];
   if (!Array.isArray(parsed.heroes)) {
     const members = parsed.party.filter((member): member is Character => !!member);
@@ -169,6 +180,15 @@ export function deserializeState(raw: string): GameState {
     parsed.combat.xpScaled = !!parsed.combat.xpScaled;
     parsed.combat.xpBaseIds = parsed.combat.xpBaseIds ?? undefined;
     parsed.combat.enemies = parsed.combat.enemies.map((enemy, index) => ({ ...enemy, rank: enemy.rank ?? index }));
+    parsed.combat.halfTurnUsed = !!parsed.combat.halfTurnUsed;
+  }
+  if (!Array.isArray(parsed.partyChat)) parsed.partyChat = [];
+  if (parsed.identifyRequest === undefined) parsed.identifyRequest = null;
+  if (parsed.lightOffer === undefined) parsed.lightOffer = null;
+  if (parsed.chest) {
+    parsed.chest.locked = !!parsed.chest.locked;
+    parsed.chest.lockKnown = !!parsed.chest.lockKnown;
+    parsed.chest.unlocked = parsed.chest.unlocked ?? !parsed.chest.locked;
   }
   return parsed;
 }

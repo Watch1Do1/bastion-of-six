@@ -8,9 +8,7 @@ import {
   menuItemById,
 } from '../data/town';
 import { atLevelCap, classDef, disciplineDef, xpToReach } from '../data/progression';
-import { levelHpGain } from './resources';
-import { rollDie } from './rng';
-import { defaultQuickSlots, menderExploreSlots, menderSpells, refreshDerived } from './character';
+import { refreshDerived } from './character';
 import { spellDef } from '../data/spells';
 import { makeId } from './ids';
 import { findMember, mapParty, occupiedCount, partyMembers, replaceMember } from './party';
@@ -24,6 +22,8 @@ import { applyRaceModifiers, clampAttributes, validatePointBuy, type HumanBonus 
 import { conMod, startingHp } from './resources';
 import type { Attributes, HumanBonusChoice } from './types';
 import { carryHeroHome } from './combat';
+import { scrapValue } from './carry';
+import { finishFieldTraining, grantFullLevel } from './training';
 import { heroFallen, partyWiped } from './derived';
 import { chooseTorchBearer, clearWeakened, ensureExpeditionLedger, isFallen, needsBothHands, snapshotExpedition, torchHeld } from './fallen';
 import { REVIVE_ITEM_ID } from '../data/revival';
@@ -150,7 +150,9 @@ export function storeBuy(state: GameState, templateId: string, characterId: stri
     return { state: next, events: [] };
   }
   const tmpl = itemTemplate(templateId);
-  if (next.gold < tmpl.baseValueGold) {
+  const pack = templateId === 'con_torch' ? 10 : 1;
+  const price = tmpl.baseValueGold * pack;
+  if (next.gold < price) {
     pushLog(next, 'Not enough gold.');
     return { state: next, events: [] };
   }
@@ -160,19 +162,19 @@ export function storeBuy(state: GameState, templateId: string, characterId: stri
   const idRoll = makeId(rng, 'itm');
   rng = idRoll.rng;
   writeRng(next, rng);
-  next.gold -= tmpl.baseValueGold;
+  next.gold -= price;
   const existing = buyer.inventory.find(
     (i) => i.templateId === templateId && tmpl.category !== 'weapon' && tmpl.category !== 'armor' && tmpl.category !== 'offhand',
   );
   if (existing && (tmpl.category === 'consumable' || tmpl.category === 'camp')) {
     buyer.inventory = buyer.inventory.map((i) =>
-      i.instanceId === existing.instanceId ? { ...i, quantity: i.quantity + 1 } : i,
+      i.instanceId === existing.instanceId ? { ...i, quantity: i.quantity + pack } : i,
     );
   } else {
-    buyer.inventory.push({ instanceId: idRoll.id, templateId, isIdentified: true, quantity: 1 });
+    buyer.inventory.push({ instanceId: idRoll.id, templateId, isIdentified: true, quantity: pack });
   }
   next.party = replaceMember(next.party, buyer);
-  pushLog(next, `${buyer.name} buys ${tmpl.name}.`);
+  pushLog(next, pack > 1 ? `${buyer.name} buys a bundle of ${pack} torches.` : `${buyer.name} buys ${tmpl.name}.`);
   return { state: next, events: [event('buy', tmpl.name)] };
 }
 
@@ -209,7 +211,14 @@ export function equipItem(state: GameState, characterId: string, instanceId: str
   const item = character.inventory.find((i) => i.instanceId === instanceId);
   if (!item) return { state: next, events: [] };
   const tmpl = resolveItem(item);
-  const slot = tmpl.category === 'weapon' ? 'mainHand' : tmpl.category === 'armor' ? 'armor' : tmpl.category === 'offhand' ? 'offHand' : null;
+  const slot =
+    tmpl.category === 'weapon' || item.templateId === 'con_torch'
+      ? 'mainHand'
+      : tmpl.category === 'armor'
+        ? 'armor'
+        : tmpl.category === 'offhand'
+          ? 'offHand'
+          : null;
   if (!slot) {
     pushLog(next, 'That cannot be equipped.');
     return { state: next, events: [] };
@@ -273,6 +282,12 @@ export function trainLevelUp(state: GameState, characterId: string): ActionResul
   const next = cloneState(state);
   const character = findMember(next.party, characterId);
   if (!character) return { state: next, events: [] };
+  if (character.fieldTrained) {
+    const finished = finishFieldTraining(next, character);
+    if (!finished) return { state: next, events: [] };
+    next.party = replaceMember(next.party, finished);
+    return { state: next, events: [event('level_up', finished.name)] };
+  }
   if (atLevelCap(character.level)) {
     pushLog(next, `${character.name} is at max level. Promotion rites come later.`);
     return { state: next, events: [] };
@@ -282,41 +297,7 @@ export function trainLevelUp(state: GameState, characterId: string): ActionResul
     pushLog(next, `${character.name} needs ${need - character.xp} more XP.`);
     return { state: next, events: [] };
   }
-  let rng = rngOf(next);
-  const bumped = { ...character, level: character.level + 1, attributes: { ...character.attributes } };
-  const hpInfo =
-    bumped.race === 'elf' && bumped.disciplines[0] ? disciplineDef(bumped.disciplines[0]) : classDef(bumped.baseClass ?? 'fighter');
-  const die = rollDie(rng, hpInfo.hpDie);
-  rng = die.rng;
-  const rolled = levelHpGain(die.value, hpInfo.hpDie, bumped.attributes.con);
-  const conText = `${rolled.conMod >= 0 ? '+' : ''}${rolled.conMod} CON`;
-  const floorText = rolled.floored !== rolled.roll ? `, counted as ${rolled.floored}` : '';
-  bumped.levelHpGains = [...(character.levelHpGains ?? []), rolled.gain];
-  bumped.lastHpRoll = `Rolled ${rolled.roll} on d${hpInfo.hpDie}${floorText}, ${conText} = +${rolled.gain} HP`;
-  writeRng(next, rng);
-  const grown = refreshDerived(bumped);
-  grown.hp = grown.maxHp;
-  grown.mp = grown.maxMp;
-  grown.lastHpRoll = bumped.lastHpRoll;
-  if (character.mercRole) {
-    grown.controller = 'ai';
-    grown.mercRole = character.mercRole;
-    grown.stance = character.stance ?? 'balanced';
-    if (character.mercRole === 'mender') {
-      grown.knownSpellIds = menderSpells(grown.level);
-      grown.combatQuickSlots = ['clr_minor_heal', 'clr_cure_poison', null];
-      grown.exploreQuickSlots = menderExploreSlots(grown.level);
-    } else {
-      grown.knownSpellIds = [];
-      grown.combatQuickSlots = [null, null, null];
-      grown.exploreQuickSlots = [null, null, null];
-      grown.maxMp = 0;
-      grown.mp = 0;
-    }
-  }
-  const defaults = defaultQuickSlots(grown.knownSpellIds);
-  grown.combatQuickSlots = grown.combatQuickSlots.map((id, i) => id ?? defaults.combatQuickSlots[i]) as Character['combatQuickSlots'];
-  grown.exploreQuickSlots = grown.exploreQuickSlots.map((id, i) => id ?? defaults.exploreQuickSlots[i]) as Character['exploreQuickSlots'];
+  const grown = grantFullLevel(next, character);
   next.party = replaceMember(next.party, grown);
   pushLog(next, `${grown.name} reaches level ${grown.level}. ${grown.lastHpRoll}.`);
   return { state: next, events: [event('level_up', grown.lastHpRoll ?? grown.name)] };
@@ -447,7 +428,7 @@ function cursedWorn(character: Character, instanceId: string): boolean {
 
 export function giveItem(state: GameState, fromId: string, toId: string, instanceId: string): ActionResult {
   const next = cloneState(state);
-  if (next.screen !== 'town' && next.screen !== 'dungeon') return { state: next, events: [] };
+  if (next.screen !== 'town' && next.screen !== 'dungeon' && next.screen !== 'camp') return { state: next, events: [] };
   const from = findMember(next.party, fromId);
   const to = findMember(next.party, toId);
   if (!from || !to || from.id === to.id || to.dead) {
@@ -471,6 +452,27 @@ export function giveItem(state: GameState, fromId: string, toId: string, instanc
   next.party = replaceMember(replaceMember(next.party, from), to);
   pushLog(next, `${from.name} gives ${itemLabel(item)} to ${to.name}.`);
   return { state: next, events: [event('give_item', item.templateId)] };
+}
+
+export function scrapItem(state: GameState, characterId: string, instanceId: string): ActionResult {
+  const next = cloneState(state);
+  if (next.screen !== 'dungeon' && next.screen !== 'camp') {
+    pushLog(next, 'Field scrap is for the mission.');
+    return { state: next, events: [] };
+  }
+  const character = findMember(next.party, characterId);
+  const item = character?.inventory.find((entry) => entry.instanceId === instanceId);
+  if (!character || !item) return { state: next, events: [] };
+  if (Object.values(character.equipment).includes(instanceId)) {
+    pushLog(next, 'Unequip that piece before scrapping it.');
+    return { state: next, events: [] };
+  }
+  const gold = scrapValue(item);
+  character.inventory = character.inventory.filter((entry) => entry.instanceId !== instanceId);
+  next.gold += gold;
+  next.party = replaceMember(next.party, character);
+  pushLog(next, `${character.name} scraps ${itemLabel(item)} for ${gold} gold. The piece is gone.`);
+  return { state: next, events: [event('scrap', item.templateId)] };
 }
 
 export function dropItem(state: GameState, characterId: string, instanceId: string): ActionResult {

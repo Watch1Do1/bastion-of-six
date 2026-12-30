@@ -703,5 +703,62 @@ input, select {
   .hero-banner { min-height: 160px; }
   .portrait-choice { width: 88px; }
   .portrait-choice img { height: 78px; }
-  .play-lock .slot-portrait { width: 32px; height: 32px; }
+  .play-lock .slot-portrait { width: 48px; height: 48px; }
 }
+
+.play-lock .dungeon-layout.mode-leader,
+.play-lock .dungeon-layout.mode-party,
+.play-lock .dungeon-layout.mode-battle {
+  grid-template-columns: 230px minmax(0, 1fr) 280px;
+}
+.party-column {
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.party-column .party-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+.play-lock .party-column .slot-card { min-height: 0; }
+.play-lock .slot-portrait { width: 64px; height: 64px; }
+.play-lock .slot-card .bar.mp,
+.play-lock .slot-card .mp-line { display: block; }
+.bar.mp { background: #1a2430; }
+.bar.mp span { background: #6aa4d8; display: block; height: 100%; }
+.ready-flag { color: #f0d080; font-weight: 700; }
+.item-icon { width: 36px; height: 36px; object-fit: contain; vertical-align: middle; margin-right: 0.35rem; }
+.store-ware { display: inline-flex; align-items: center; gap: 0.25rem; }
+.chest-art { width: min(280px, 70%); height: auto; display: block; margin: 0.4rem auto; }
+.utility-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 0.4rem;
+}
+.utility-grid button { min-height: 2.4rem; }
+.merc-orders { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; }
+.follow-banner {
+  position: absolute; right: 0.5rem; top: 0.45rem;
+  background: rgba(12, 10, 8, 0.78); color: #ffe08a; padding: 0.2rem 0.45rem;
+}
+.play-lock .view-wrap.follower-view { flex: 0 0 34%; min-height: 140px; }
+.play-lock .mode-battle .view-wrap.combat-view { flex: 1 1 46%; min-height: 240px; }
+.turn-ribbon { display: flex; gap: 0.3rem; flex-wrap: wrap; }
+.turn-ribbon span { padding: 0.12rem 0.4rem; background: #241c16; border: 1px solid #6a5438; }
+.turn-ribbon span.now { outline: 2px solid #e0a24a; }
+.enemy-stage { display: flex; gap: 0.4rem; flex-wrap: wrap; }
+.enemy-stage button { display: flex; flex-direction: column; align-items: flex-start; min-width: 140px; }
+.hero-loadout { display: flex; gap: 0.6rem; flex-wrap: wrap; }
+.party-chat { display: flex; flex-direction: column; min-height: 0; flex: 1 1 auto; }
+.party-chat .row { flex-wrap: wrap; }
+.chat-log { overflow: auto; flex: 1 1 auto; min-height: 80px; }
+.play-lock .mode-leader .dungeon-main { overflow: auto; }
+.play-lock .mode-leader .dungeon-side .log { flex: 1 1 72px; max-height: 28%; }
+.play-lock .mode-leader .party-chat { flex: 0 0 auto; min-height: 168px; }
+.play-lock .mode-leader .map-help { display: none; }
+.chat-line { margin: 0.25rem 0; }
+.section-head { display: flex; justify-content: space-between; align-items: baseline; }
+.gender-pick { margin: 0.5rem 0; }

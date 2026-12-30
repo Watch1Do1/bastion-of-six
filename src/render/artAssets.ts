@@ -41,6 +41,7 @@ const GROUPS: Record<ArtGroup, string[]> = {
     'merc_striker',
     'merc_mender',
     'merc_scout',
+    'item_torch_bundle',
   ],
   town: ['city_hearthwatch', 'lodge_lantern', 'outfitter_brass_needle', 'sanctum_stillwater', 'mentors_sixfold'],
   dungeon: [
@@ -58,6 +59,7 @@ const GROUPS: Record<ArtGroup, string[]> = {
     'door_wood',
     'exit_hearthwatch',
     'chest',
+    'obj_coffer',
     'light_torch',
     'rat',
     'wolf',
@@ -107,6 +109,16 @@ export function surfaceArt(materialId: string, surface: 'wall' | 'floor' | 'ceil
 
 export function monsterArt(templateId: string): HTMLImageElement | null {
   return artImage(templateId);
+}
+
+export function itemIconUrl(templateId: string, quantity = 1): string | undefined {
+  if (templateId === 'con_torch' && quantity >= 10) return artUrl('item_torch_bundle');
+  return undefined;
+}
+
+export function chestArtUrl(kind: string | undefined): string | undefined {
+  if (kind === 'coffer') return artUrl('obj_coffer');
+  return artUrl('chest');
 }
 
 export function townArtUrl(building: string): string | undefined {

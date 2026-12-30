@@ -6,14 +6,15 @@
   "source": "Game IDs from v10-src/src/data",
   "counts": {
     "dungeon-surfaces": 9,
-    "dungeon-objects": 6,
+    "dungeon-objects": 7,
+    "item-icons": 1,
     "monsters": 15,
     "portraits": 18,
     "town": 5,
     "interface": 6
   },
-  "totalAssets": 59,
-  "totalAssetBytes": 4954402,
+  "totalAssets": 61,
+  "totalAssetBytes": 5004938,
   "legacyPortraitIds": [
     "lantern",
     "tower",
@@ -545,6 +546,63 @@
       "groundAnchor": [
         256,
         489
+      ]
+    },
+    {
+      "id": "obj_coffer",
+      "name": "Battered Coffer",
+      "category": "dungeon-objects",
+      "file": "dungeon-objects/obj_coffer.webp",
+      "game": {
+        "objectIds": [
+          "coffer"
+        ],
+        "lootSource": "coffer"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 35482,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor",
+        "Scaled to 70% so the coffer appears smaller than the room chest"
+      ],
+      "groundAnchor": [
+        256,
+        489
+      ]
+    },
+    {
+      "id": "item_torch_bundle",
+      "name": "Bundle of 10 Torches",
+      "category": "item-icons",
+      "file": "item-icons/item_torch_bundle.webp",
+      "game": {
+        "itemTemplateId": "con_torch",
+        "quantity": 10
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 15054,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and centered as an item icon"
       ]
     },
     {

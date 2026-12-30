@@ -58,9 +58,11 @@ export const MARTIAL_ABILITIES: MartialAbility[] = [
   },
 ];
 
-export function abilitiesFor(baseClass: string | undefined, level: number): MartialAbility[] {
+export function abilitiesFor(baseClass: string | undefined, level: number, lockedArtIds: string[] = []): MartialAbility[] {
   if (baseClass !== 'fighter' && baseClass !== 'rogue') return [];
-  return MARTIAL_ABILITIES.filter((ability) => ability.classes.includes(baseClass) && level >= ability.unlockLevel);
+  return MARTIAL_ABILITIES.filter(
+    (ability) => ability.classes.includes(baseClass) && level >= ability.unlockLevel && !lockedArtIds.includes(ability.id),
+  );
 }
 
 export function abilityById(id: string): MartialAbility | undefined {

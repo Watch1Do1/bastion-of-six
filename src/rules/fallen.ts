@@ -180,6 +180,7 @@ export function freeTorchHand(state: GameState, characterId: string): void {
       notes.push('sets aside a two-handed weapon');
     }
     if (equipment.offHand) {
+      member.stowedOffHand = equipment.offHand;
       delete equipment.offHand;
       notes.push('sets the shield aside');
     }
@@ -191,7 +192,18 @@ export function freeTorchHand(state: GameState, characterId: string): void {
       }
     }
     if (notes.length) pushLog(state, `${member.name} ${notes.join(' and ')} to keep a hand free for the torch.`);
-    return { ...member, equipment };
+    return { ...member, equipment, stowedOffHand: member.stowedOffHand };
+  });
+}
+
+export function restoreTorchHand(state: GameState, characterId: string | null | undefined): void {
+  if (!characterId) return;
+  state.party = mapParty(state.party, (member) => {
+    if (member.id !== characterId || !member.stowedOffHand) return member;
+    const shield = member.inventory.find((item) => item.instanceId === member.stowedOffHand);
+    if (!shield || member.equipment.offHand) return { ...member, stowedOffHand: undefined };
+    pushLog(state, `${member.name} takes the shield back in hand.`);
+    return { ...member, equipment: { ...member.equipment, offHand: shield.instanceId }, stowedOffHand: undefined };
   });
 }
 
@@ -199,7 +211,9 @@ export function setTorchBearer(state: GameState, characterId: string): string | 
   const run = state.dungeon;
   const member = findMember(state.party, characterId);
   if (!run || !member || isFallen(member)) return 'That companion cannot take the torch.';
+  const previous = run.torchBearerId;
   run.torchBearerId = member.id;
+  if (previous && previous !== member.id) restoreTorchHand(state, previous);
   if (torchHeld(state)) freeTorchHand(state, member.id);
   pushLog(state, `${member.name} will carry the torch. A torch takes one hand: no two-handed weapon, bow, or shield while holding it. Light spells need no hand.`);
   return null;

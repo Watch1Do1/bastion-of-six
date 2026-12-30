@@ -33,15 +33,18 @@ import { createTitleState } from '../rules/newGame';
 import { hasSave, loadFromLocalStorage, saveToLocalStorage } from '../rules/save';
 import { characterAccuracy, characterDefense, slotOf } from '../rules/derived';
 import { campAmbushChance } from '../rules/resources';
-import { canCampHere, fightAccuracyNotes, partyLit, watchedAmbushChance } from '../rules/fallen';
+import { canCampHere, fightAccuracyNotes, oneHandedBackup, partyLit, watchedAmbushChance } from '../rules/fallen';
 import { DRAUGHT_PRICE } from '../data/revival';
 import { gearCompare } from '../rules/loot';
-import type { Character, CombatImpact, DisciplineId, GameAction, GameState, HumanClassId, ItemInstance, RaceId } from '../rules/types';
+import type { Character, CombatImpact, DisciplineId, GameAction, GameState, GenderId, HumanClassId, ItemInstance, RaceId } from '../rules/types';
 import { tileAt } from '../data/dungeon';
 import { activeLight, lightStepsLeft } from '../rules/explore';
 import { SHEET_HANDS, paintedPortrait, portraitForCharacter, portraitOf, sheetHand } from '../data/sheet';
 import { heroPortraitChoices, portraitChoicesFor } from '../data/art';
-import { preloadArt, townArtUrl } from '../render/artAssets';
+import { chestArtUrl, itemIconUrl, preloadArt, townArtUrl } from '../render/artAssets';
+import { MONSTERS } from '../data/monsters';
+import { PACK_SLOTS, carryCapacity, isEncumbered, packSlotsUsed, packWeight, torchCount } from '../rules/carry';
+import { hallFinishFee, readyToTrain } from '../rules/training';
 import { drawAutomap, drawDungeonView, enemyHitsForState, type CombatView, type ViewFeedback } from '../render/dungeonView';
 import { PLAYBACK_BEATS } from '../data/playback';
 import { canStrikeFromSlot, strikeBlockReason } from '../rules/derived';
@@ -612,7 +615,8 @@ function CreateParty({
   const [race, setRace] = useState<RaceId>('human');
   const [klass, setKlass] = useState<HumanClassId>('fighter');
   const [discipline, setDiscipline] = useState<DisciplineId>('aether');
-  const [portraitId, setPortraitId] = useState(() => heroPortraitChoices('human', 'fighter')[0]);
+  const [gender, setGender] = useState<GenderId>('female');
+  const [portraitId, setPortraitId] = useState(() => heroPortraitChoices('human', 'fighter', undefined, 'female')[0]);
   const [attrs, setAttrs] = useState(() => blankPointBuy());
   const [humanKind, setHumanKind] = useState<'one' | 'two'>('two');
   const [humanOne, setHumanOne] = useState<AttrKey>('str');
@@ -623,8 +627,9 @@ function CreateParty({
   const finalAttrs = applyRaceModifiers(attrs, race, race === 'human' ? humanBonus : null);
   const spent = pointBuySpent(attrs);
   const buyProblem = validatePointBuy(attrs);
-  const portraitChoices = heroPortraitChoices(race, klass, discipline);
+  const portraitChoices = heroPortraitChoices(race, klass, discipline, gender);
   const chosenPortrait = portraitChoices.includes(portraitId as (typeof portraitChoices)[number]) ? portraitId : portraitChoices[0];
+  const pointsLeft = POINT_BUY_BUDGET - spent;
 
   const bump = (key: AttrKey, delta: number) => {
     setAttrs((current) => {
@@ -646,8 +651,10 @@ function CreateParty({
       discipline: race === 'elf' ? discipline : undefined,
       attributes: finalAttrs,
       instanceIds: [0, 1, 2].map((i) => `${id}_g${i}`),
+      gender,
     });
     character.humanBonus = race === 'human' ? { kind: humanBonus.kind, keys: humanBonus.kind === 'one' ? [humanBonus.key] : [...humanBonus.keys] } : null;
+    character.gender = gender;
     character.portraitId = chosenPortrait;
     act({ type: 'ADD_CHARACTER', character });
     setAttrs(blankPointBuy());
@@ -670,7 +677,7 @@ function CreateParty({
               onChange={(e) => {
                 const next = e.target.value as RaceId;
                 setRace(next);
-                setPortraitId(heroPortraitChoices(next, klass, discipline)[0]);
+                setPortraitId(heroPortraitChoices(next, klass, discipline, gender)[0]);
               }}
             >
               <option value="human">Human</option>
@@ -701,7 +708,7 @@ function CreateParty({
                   later={`Coming later at the Mentors' Hall: ${choice.promotions[0].name} or ${choice.promotions[1].name}`}
                   onClick={() => {
                     setKlass(choice.id);
-                    setPortraitId(heroPortraitChoices('human', choice.id)[0]);
+                    setPortraitId(heroPortraitChoices('human', choice.id, undefined, gender)[0]);
                   }}
                 />
               ))}
@@ -725,13 +732,29 @@ function CreateParty({
                   later={`Coming later: a second discipline, ${choice.promotions[0].name} or ${choice.promotions[1].name}`}
                   onClick={() => {
                     setDiscipline(choice.id);
-                    setPortraitId(heroPortraitChoices('elf', undefined, choice.id)[0]);
+                    setPortraitId(heroPortraitChoices('elf', undefined, choice.id, gender)[0]);
                   }}
                 />
               ))}
             </div>
           </>
         )}
+        <div className="row gender-pick">
+          <span className="muted">Gender</span>
+          {(['female', 'male'] as const).map((choice) => (
+            <button
+              key={choice}
+              type="button"
+              className={gender === choice ? 'primary' : ''}
+              onClick={() => {
+                setGender(choice);
+                setPortraitId(heroPortraitChoices(race, klass, discipline, choice)[0]);
+              }}
+            >
+              {choice === 'female' ? 'Female' : 'Male'}
+            </button>
+          ))}
+        </div>
         <div className="portrait-choice-row">
           <span className="muted">Portrait</span>
           {portraitChoices.map((id) => {
@@ -751,13 +774,13 @@ function CreateParty({
           })}
         </div>
         <div className="point-buy" style={{ margin: '0.8rem 0' }}>
-          <p className="muted">Each attribute starts at 8. Spend all 24 points. Scores above 13 cost more. Creation stops at 16 before race.</p>
-          <p className="gold">Points spent {spent} / {POINT_BUY_BUDGET}</p>
+          <p className="muted">Each attribute starts at 8. Spend all 24 points. Scores above 13 cost more. Creation stops at 16 before race. Each line says what that attribute does, and the cost of the next step.</p>
+          <p className="gold">Points left {pointsLeft} · spent {spent} / {POINT_BUY_BUDGET}</p>
           {ATTR_KEYS.map((key) => (
             <div className="menu-item" key={key}>
               <span>
                 <strong>{key === 'faith' ? 'FAITH' : key.toUpperCase()}</strong> {attrs[key]}
-                <span className="muted"> · next {attrs[key] >= POINT_BUY_CAP ? '—' : pointBuyCost(attrs[key] + 1) - pointBuyCost(attrs[key])}</span>
+                <span className="muted"> · next step costs {attrs[key] >= POINT_BUY_CAP ? '—' : pointBuyCost(attrs[key] + 1) - pointBuyCost(attrs[key])}</span>
                 <span className="muted"> · after race {finalAttrs[key]}</span>
                 <div className="muted">{ATTRIBUTE_HELP[key]}</div>
               </span>
@@ -958,6 +981,10 @@ function PartyStrip({
               <div className="state-flag low-flag">TORCH</div>
             )}
             {low && <div className="state-flag low-flag">LOW HP</div>}
+            {readyToTrain(c) && <div className="state-flag ready-flag">READY TO TRAIN</div>}
+            {c.fieldTrained && <div className="state-flag low-flag">FIELD TRAINED</div>}
+            {isEncumbered(c) && <div className="state-flag low-flag">ENCUMBERED</div>}
+            {torchCount(c) > 0 && <div className="muted torch-count">Torches {torchCount(c)}</div>}
             <div className="bar hp">
               <span style={{ width: `${(shownHp / Math.max(1, c.maxHp)) * 100}%` }} />
             </div>
@@ -1086,10 +1113,14 @@ function Town({
                 <p className="muted">Buying for {selected.name}. Select a portrait to change buyer. Unknown gear is named here.</p>
                 {STORE_STOCK.map((id) => {
                   const tmpl = ITEMS[id];
+                  const pack = id === 'con_torch' ? 10 : 1;
+                  const icon = itemIconUrl(id, pack);
                   return (
                     <div className="menu-item" key={id}>
-                      <span>
-                        {tmpl.name} <span className="muted">{tmpl.baseValueGold} gp</span>
+                      <span className="store-ware">
+                        {icon && <img className="item-icon" src={icon} alt="" />}
+                        {pack > 1 ? `Bundle of ${pack} torches` : tmpl.name}{' '}
+                        <span className="muted">{tmpl.baseValueGold * pack} gp</span>
                       </span>
                       <button onClick={() => act({ type: 'STORE_BUY', templateId: id, characterId: selected.id })}>
                         Buy
@@ -1100,7 +1131,10 @@ function Town({
                 <h3>Pack</h3>
                 {selected.inventory.map((item) => (
                   <div className="menu-item" key={item.instanceId}>
-                    <span className={rarityClass(item)}>
+                    <span className={`${rarityClass(item)} store-ware`}>
+                      {itemIconUrl(item.templateId, item.quantity) && (
+                        <img className="item-icon" src={itemIconUrl(item.templateId, item.quantity)} alt="" />
+                      )}
                       {itemLabel(item)} ×{item.quantity}
                       {item.isIdentified ? ` · ${RARITY_LABEL[resolveItem(item).rarity]}` : ' · Unknown'}
                     </span>
@@ -1143,17 +1177,21 @@ function Town({
                 {partyMembers(state.party).map((c) => {
                   const capped = atLevelCap(c.level);
                   const need = xpToReach(c.level + 1);
+                  const finish = !!c.fieldTrained;
+                  const fee = hallFinishFee(c);
                   return (
                     <div className="menu-item" key={c.id}>
                       <span>
                         {c.name} · Lv {c.level} · {capped ? 'Max level' : `XP ${c.xp}/${need}`}
+                        {readyToTrain(c) && <span className="ready-flag"> Ready to train</span>}
+                        {finish && <span className="ready-flag"> Finish field training · {fee} gp</span>}
                       </span>
                       <button
                         className="primary"
-                        disabled={capped || c.xp < need}
+                        disabled={finish ? state.gold < fee : capped || c.xp < need}
                         onClick={() => act({ type: 'TRAIN_LEVEL_UP', characterId: c.id })}
                       >
-                        {capped ? 'Max level' : 'Level Up'}
+                        {finish ? `Finish training (${fee} gp)` : capped ? 'Max level' : 'Level Up'}
                       </button>
                       {c.lastHpRoll && <p className="gold hp-roll">{c.lastHpRoll}</p>}
                       <PathPreview character={c} />
@@ -1262,6 +1300,13 @@ function DungeonHud({
   const actor = findMember(state.party, actingId ?? null);
 
   const facingName = useMemo(() => ['North', 'East', 'South', 'West'][run?.facing ?? 0], [run?.facing]);
+  const [exploreMode, setExploreMode] = useState<'leader' | 'party'>('leader');
+  const [disarmWho, setDisarmWho] = useState('');
+  const [chatText, setChatText] = useState('');
+  const [sideTab, setSideTab] = useState<'log' | 'chat'>('log');
+  const living = partyMembers(state.party).filter((member) => !member.dead && member.hp > 0);
+  const chosenDisarmer = living.some((member) => member.id === disarmWho) ? disarmWho : living.find((member) => member.baseClass === 'rogue' || member.mercRole === 'scout')?.id ?? living[0]?.id ?? '';
+  const playMode = state.screen === 'combat' ? 'battle' : exploreMode;
   const turnRef = state.combat?.queue[state.combat.turnIndex];
   const resolving = state.screen === 'combat' && !!state.combat && !state.combat.result;
   const actingAlly = resolving && turnRef?.side === 'party' ? findMember(state.party, turnRef.id) : null;
@@ -1520,12 +1565,65 @@ function DungeonHud({
   };
 
   return (
-    <div className="dungeon-layout">
+    <div className={`dungeon-layout mode-${playMode}`}>
+      <aside className="party-column panel">
+        <div className="section-head">
+          <h3>Party</h3>
+          <span className="muted">Torches {partyMembers(state.party).reduce((sum, member) => sum + torchCount(member), 0)}</span>
+        </div>
+        <PartyStrip
+          state={state}
+          act={act}
+          impacts={currentImpacts}
+          displayHp={state.screen === 'combat' ? shownParty : undefined}
+          highlightActorId={beat === 'idle' ? (heroWaiting ? state.combat?.waitingActorId ?? null : state.combat?.lastActorId ?? null) : currentEvent?.actorId ?? null}
+          highlightTargetId={beat === 'target' || beat === 'result' ? currentEvent?.targetId ?? null : null}
+          onOpenSheet={onOpenSheet}
+          openOnClick
+          allyPick={allyPick}
+          onPickAlly={(id) => {
+            if (!allyPick) return;
+            resolveAllyPick(allyPick, id, act);
+            setAllyPick(null);
+          }}
+        />
+      </aside>
       <section className="dungeon-main">
-        <div className={`view-wrap${state.screen === 'combat' ? ' combat-view' : ''}`}>
+        {state.screen === 'combat' && state.combat && (
+          <div className="turn-ribbon">
+            {state.combat.queue.map((entry, index) => {
+              const name = entry.side === 'party'
+                ? partyMembers(state.party).find((member) => member.id === entry.id)?.name ?? 'Ally'
+                : state.combat?.enemies.find((enemy) => enemy.id === entry.id)?.name ?? 'Foe';
+              return (
+                <span key={`${entry.id}-${index}`} className={index === state.combat?.turnIndex ? 'now' : ''}>
+                  {name}
+                </span>
+              );
+            })}
+          </div>
+        )}
+        <div className={`view-wrap${state.screen === 'combat' ? ' combat-view' : ''}${playMode === 'party' ? ' follower-view' : ''}`}>
           <canvas ref={viewRef} width={960} height={540} onClick={onViewClick} />
           {state.screen !== 'combat' && <div className="compass-banner">Facing {facingName}</div>}
+          {playMode === 'party' && (
+            <div className="follow-banner">Following {partyLeader(state.party)?.name ?? 'the leader'}</div>
+          )}
         </div>
+        {state.screen === 'combat' && state.combat && (
+          <div className="enemy-stage">
+            {livingEnemies.map((enemy) => {
+              const def = MONSTERS[enemy.templateId];
+              return (
+                <button key={enemy.id} className={selectedTarget === enemy.id ? 'primary' : ''} onClick={() => clickEnemy(enemy.id)}>
+                  <strong>{enemy.name}</strong>
+                  <span>{shownEnemy[enemy.id] ?? enemy.hp}/{enemy.maxHp}</span>
+                  <span className="muted">{def?.undead ? 'Undead · weak to holy harm' : def?.specialNote ?? 'No weakness identified yet'}</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
         <div className="row heading-bar">
           <span className="gold">
             Facing {facingName} · ({run?.x},{run?.y})
@@ -1545,8 +1643,14 @@ function DungeonHud({
             <span className="light-warn">Dark · −4 accuracy{state.screen === 'combat' ? ' in this fight' : ` · ${activeLight(run).viewDepth} tiles`}</span>
           )}
           {run && run.detectUntilStep >= run.steps && <span className="gold">Detect</span>}
+          {state.screen !== 'combat' && (
+            <span className="row mode-toggle">
+              <button className={exploreMode === 'leader' ? 'primary' : ''} onClick={() => setExploreMode('leader')}>Leader</button>
+              <button className={exploreMode === 'party' ? 'primary' : ''} onClick={() => setExploreMode('party')}>Party</button>
+            </span>
+          )}
         </div>
-        {state.screen === 'dungeon' && (
+        {state.screen === 'dungeon' && playMode === 'leader' && (
           <>
             <div className="cmd-grid">
               <button onClick={() => act({ type: 'TURN', dir: 'left' })}>Turn Left</button>
@@ -1560,7 +1664,15 @@ function DungeonHud({
             </div>
             <div className="row dungeon-actions">
               <button onClick={() => act({ type: 'SEARCH' })}>Search</button>
-              <button onClick={() => act({ type: 'DISARM' })}>Disarm</button>
+              <label className="row">
+                Disarm as
+                <select value={chosenDisarmer} onChange={(e) => setDisarmWho(e.target.value)}>
+                  {living.map((member) => (
+                    <option key={member.id} value={member.id}>{member.name}</option>
+                  ))}
+                </select>
+              </label>
+              <button onClick={() => act({ type: 'DISARM', characterId: chosenDisarmer })}>Disarm</button>
               <button onClick={() => act({ type: 'OPEN_CHEST' })}>Open Chest</button>
               <button onClick={() => setCampSetup(true)}>Camp</button>
               {(() => {
@@ -1590,6 +1702,22 @@ function DungeonHud({
                 </button>
               )}
             </div>
+          </>
+        )}
+        {state.screen === 'dungeon' && playMode === 'party' && (
+          <PartyUtilities
+            state={state}
+            act={act}
+            chosenDisarmer={chosenDisarmer}
+            setDisarmWho={setDisarmWho}
+            living={living}
+            onCamp={() => setCampSetup(true)}
+            onOpenSheet={onOpenSheet}
+            setAllyPick={setAllyPick}
+          />
+        )}
+        {state.screen === 'dungeon' && (
+          <>
             {campSetup && (
               <div className="panel camp-setup">
                 <h3>Camp</h3>
@@ -1621,8 +1749,8 @@ function DungeonHud({
               </div>
             )}
             <CompanyOrder state={state} act={act} />
-            <ExploreQuickSlots state={state} act={act} setAllyPick={setAllyPick} setSwapPick={setSwapPick} />
-            <ExploreItems state={state} act={act} setAllyPick={setAllyPick} />
+            {playMode === 'party' && <ExploreQuickSlots state={state} act={act} setAllyPick={setAllyPick} setSwapPick={setSwapPick} />}
+            {playMode === 'party' && <ExploreItems state={state} act={act} setAllyPick={setAllyPick} />}
           </>
         )}
         {state.pendingTransition && (
@@ -1659,6 +1787,18 @@ function DungeonHud({
                 : ' No watch is posted, so everyone recovers fully.'}
             </p>
             <p className="muted">Camp is only for rooms. Fallen companions do not rise from rest. A revival prayer or a Stillwater Draught is needed, and the party can camp first to regain mana.</p>
+            <div className="row field-train-row">
+              {partyMembers(state.party).filter((member) => readyToTrain(member) || member.fieldTrained).map((member) => (
+                <button
+                  key={member.id}
+                  className="primary"
+                  disabled={!!member.fieldTrained}
+                  onClick={() => act({ type: 'FIELD_TRAIN', characterId: member.id })}
+                >
+                  {member.fieldTrained ? `${member.name} field-trained` : `Field Train ${member.name}`}
+                </button>
+              ))}
+            </div>
             <button onClick={() => act({ type: 'BREAK_CAMP' })}>Break Camp</button>
           </div>
         )}
@@ -1758,45 +1898,26 @@ function DungeonHud({
             <button onClick={() => setSwapPick(null)}>Cancel</button>
           </div>
         )}
-        <PartyStrip
-          state={state}
-          act={act}
-          impacts={currentImpacts}
-          displayHp={state.screen === 'combat' ? shownParty : undefined}
-          highlightActorId={beat === 'idle' ? (heroWaiting ? state.combat?.waitingActorId ?? null : state.combat?.lastActorId ?? null) : currentEvent?.actorId ?? null}
-          highlightTargetId={beat === 'target' || beat === 'result' ? currentEvent?.targetId ?? null : null}
-          onOpenSheet={onOpenSheet}
-          allyPick={allyPick}
-          onPickAlly={(id) => {
-            if (!allyPick) return;
-            resolveAllyPick(allyPick, id, act);
-            setAllyPick(null);
-          }}
-        />
+        {state.screen === 'combat' && actor && (
+          <div className="hero-loadout panel">
+            <strong>{actor.name}</strong>
+            <span>Main {actor.inventory.find((item) => item.instanceId === actor.equipment.mainHand) ? itemLabel(actor.inventory.find((item) => item.instanceId === actor.equipment.mainHand)!) : '—'}</span>
+            <span>Backup {oneHandedBackup(actor) ? itemLabel(oneHandedBackup(actor)!) : '—'}</span>
+            <span>Off-hand {actor.inventory.find((item) => item.instanceId === actor.equipment.offHand) ? itemLabel(actor.inventory.find((item) => item.instanceId === actor.equipment.offHand)!) : '—'}</span>
+            <span>
+              Quick{' '}
+              {actor.inventory
+                .filter((item) => resolveItem(item).usableInCombat && item.instanceId !== actor.equipment.mainHand)
+                .slice(0, 3)
+                .map((item) => itemLabel(item))
+                .join(', ') || '—'}
+            </span>
+            <span>HP {actor.hp}/{actor.maxHp} · MP {actor.mp}/{actor.maxMp}</span>
+          </div>
+        )}
       </section>
       <aside className="panel dungeon-side">
-        {state.screen === 'combat' && state.combat ? (
-          <>
-            <div className="row" style={{ justifyContent: 'space-between' }}>
-              <h3>Play-by-play</h3>
-              <button onClick={() => act({ type: 'SET_COMBAT_DETAILS', show: !state.showCombatDetails })}>
-                {state.showCombatDetails ? 'Hide dice' : 'Show dice'}
-              </button>
-            </div>
-            <div className="log combat-log side-combat-log">
-              <div className="muted">Newest first</div>
-              {[...state.combat.log].reverse().map((line, i) => (
-                <div key={`${state.combat!.log.length - i}-${line}`}>{line}</div>
-              ))}
-              {state.showCombatDetails &&
-                [...state.combat.detailLog].reverse().map((line, i) => (
-                  <div className="muted" key={`detail-${state.combat!.detailLog.length - i}-${line}`}>
-                    {line}
-                  </div>
-                ))}
-            </div>
-          </>
-        ) : (
+        {playMode === 'leader' && (
           <>
             <h3>Automap</h3>
             <p className="gold map-caption">
@@ -1811,10 +1932,182 @@ function DungeonHud({
               <li><span className="glyph up" /> Stairs up</li>
             </ul>
             <p className="muted map-help">Arrow shows facing. Map stays centered on the party. WASD move, Q/E strafe. 1–3 quick cast.</p>
-            <Log state={state} />
           </>
         )}
+        {state.screen === 'combat' && state.combat && (
+          <div className="row side-tabs">
+            <button className={sideTab === 'log' ? 'primary' : ''} onClick={() => setSideTab('log')}>Log</button>
+            <button className={sideTab === 'chat' ? 'primary' : ''} onClick={() => setSideTab('chat')}>Chat</button>
+            <button onClick={() => act({ type: 'SET_COMBAT_DETAILS', show: !state.showCombatDetails })}>
+              {state.showCombatDetails ? 'Hide dice' : 'Show dice'}
+            </button>
+          </div>
+        )}
+        {state.screen === 'combat' && state.combat && sideTab === 'log' ? (
+          <div className="log combat-log side-combat-log">
+            <div className="muted">Newest first</div>
+            {[...state.combat.log].reverse().map((line, i) => (
+              <div key={`${state.combat!.log.length - i}-${line}`}>{line}</div>
+            ))}
+            {state.showCombatDetails &&
+              [...state.combat.detailLog].reverse().map((line, i) => (
+                <div className="muted" key={`detail-${state.combat!.detailLog.length - i}-${line}`}>
+                  {line}
+                </div>
+              ))}
+          </div>
+        ) : state.screen !== 'combat' && playMode === 'leader' ? (
+          <Log state={state} />
+        ) : null}
+        {(state.screen !== 'combat' || sideTab === 'chat' || playMode !== 'battle') && (
+          <PartyChatPanel state={state} act={act} chatText={chatText} setChatText={setChatText} />
+        )}
       </aside>
+    </div>
+  );
+}
+
+function PartyChatPanel({
+  state,
+  act,
+  chatText,
+  setChatText,
+}: {
+  state: GameState;
+  act: (a: GameAction) => void;
+  chatText: string;
+  setChatText: (text: string) => void;
+}) {
+  const casters = partyMembers(state.party).filter(
+    (member) => !member.dead && member.knownSpellIds.includes('mag_identify') && member.mp >= 3,
+  );
+  return (
+    <div className="party-chat">
+      <h3>Party chat</h3>
+      <div className="chat-log">
+        {(state.partyChat ?? []).length === 0 && <p className="muted">Notes and quick replies stay with the company.</p>}
+        {[...(state.partyChat ?? [])].reverse().map((message) => (
+          <div key={message.id} className={`chat-line ${message.kind}`}>
+            <strong>{message.fromName}</strong> {message.text}
+            {message.offer === 'light' && message.offerOpen && (
+              <span className="row">
+                <button className="primary" onClick={() => act({ type: 'ANSWER_LIGHT_OFFER', accept: true })}>Yes</button>
+                <button onClick={() => act({ type: 'ANSWER_LIGHT_OFFER', accept: false })}>No</button>
+              </span>
+            )}
+            {message.offer === 'identify' && message.offerOpen && (
+              <span className="row">
+                {casters.map((caster) => (
+                  <button key={caster.id} className="primary" onClick={() => act({ type: 'ACCEPT_IDENTIFY', casterId: caster.id })}>
+                    {caster.name} identifies
+                  </button>
+                ))}
+                <button onClick={() => act({ type: 'DECLINE_IDENTIFY' })}>Set aside</button>
+              </span>
+            )}
+          </div>
+        ))}
+      </div>
+      <div className="row">
+        {['Wait here', "I'm ready", 'Need healing'].map((line) => (
+          <button key={line} onClick={() => act({ type: 'SEND_CHAT', text: line })}>{line}</button>
+        ))}
+      </div>
+      <form
+        className="row"
+        onSubmit={(event) => {
+          event.preventDefault();
+          act({ type: 'SEND_CHAT', text: chatText });
+          setChatText('');
+        }}
+      >
+        <input value={chatText} onChange={(e) => setChatText(e.target.value)} placeholder="Party note" />
+        <button type="submit">Send</button>
+      </form>
+    </div>
+  );
+}
+
+function PartyUtilities({
+  state,
+  act,
+  chosenDisarmer,
+  setDisarmWho,
+  living,
+  onCamp,
+  onOpenSheet,
+  setAllyPick,
+}: {
+  state: GameState;
+  act: (a: GameAction) => void;
+  chosenDisarmer: string;
+  setDisarmWho: (id: string) => void;
+  living: Character[];
+  onCamp: () => void;
+  onOpenSheet: () => void;
+  setAllyPick: (pick: AllyPick | null) => void;
+}) {
+  const lightCaster = living.find((member) => member.knownSpellIds.includes('mag_light') && member.mp >= (SPELLS.mag_light?.manaCost ?? 2));
+  const torch = living.flatMap((member) => member.inventory.map((item) => ({ member, item }))).find((entry) => entry.item.templateId === 'con_torch');
+  const mercs = living.filter((member) => member.controller === 'ai');
+  return (
+    <div className="utility-grid panel">
+      <button
+        className="primary"
+        disabled={!lightCaster}
+        onClick={() => lightCaster && act({ type: 'CAST_EXPLORE', casterId: lightCaster.id, spellId: 'mag_light' })}
+      >
+        Cast Light
+      </button>
+      <button
+        disabled={!torch && state.dungeon?.lightKind !== 'torch'}
+        onClick={() => {
+          if (state.dungeon?.lightKind === 'torch') {
+            const next = living.find((member) => member.id !== state.dungeon?.torchBearerId);
+            if (next) act({ type: 'SET_TORCH_BEARER', characterId: next.id });
+            return;
+          }
+          if (torch) act({ type: 'USE_ITEM', characterId: torch.member.id, instanceId: torch.item.instanceId, targetId: torch.member.id });
+        }}
+      >
+        Light / Pass Torch
+      </button>
+      <button onClick={() => act({ type: 'SEARCH' })}>Search</button>
+      <label>
+        Disarm as
+        <select value={chosenDisarmer} onChange={(e) => setDisarmWho(e.target.value)}>
+          {living.map((member) => (
+            <option key={member.id} value={member.id}>{member.name}</option>
+          ))}
+        </select>
+      </label>
+      <button onClick={() => act({ type: 'DISARM', characterId: chosenDisarmer })}>Disarm</button>
+      <button onClick={() => act({ type: 'OPEN_CHEST' })}>Open Chest</button>
+      <button onClick={onCamp}>Camp</button>
+      <button onClick={onOpenSheet}>Use Item</button>
+      <button onClick={onOpenSheet}>Trade</button>
+      <button onClick={onCamp}>Field Train</button>
+      {mercs.map((merc) => (
+        <div key={merc.id} className="merc-orders">
+          <span>{merc.name}</span>
+          {merc.knownSpellIds.filter((id) => SPELLS[id]?.allowInExploration).map((spellId) => (
+            <button key={spellId} onClick={() => act({ type: 'ORDER_MERC_SPELL', casterId: merc.id, spellId })}>
+              Order {SPELLS[spellId]?.name ?? spellId}
+            </button>
+          ))}
+          {merc.knownSpellIds.some((id) => SPELLS[id]?.effects.some((effect) => effect.type === 'light')) && (
+            <label>
+              <input
+                type="checkbox"
+                checked={!!merc.autoCastLight}
+                onChange={(e) => act({ type: 'SET_AUTO_LIGHT', characterId: merc.id, enabled: e.target.checked })}
+              />
+              Auto-cast Light when dark
+            </label>
+          )}
+        </div>
+      ))}
+      <ExploreItems state={state} act={act} setAllyPick={setAllyPick} />
     </div>
   );
 }
@@ -2006,7 +2299,7 @@ function CombatOrders({
         <p className="light-warn" key={note} title={note}>{note}</p>
       ))}
       {combat.space === 'hallway' && (
-        <p className="muted">Hallway: spears can strike from the back. Two-handed weapons are clumsier here. A one-handed backup can be drawn, and that costs the turn.</p>
+        <p className="muted">Hallway: spears can strike from the back. Two-handed weapons are clumsier here. A weapon swap is a half turn.</p>
       )}
       {combat.space === 'room' && (
         <p className="muted">Room: every rank can strike, and a greatsword or battleaxe hits harder.</p>
@@ -2059,7 +2352,7 @@ function CombatOrders({
           <button onClick={() => act({ type: 'COMBAT_FLEE' })} disabled={!combat.canFlee || combat.fleeAttemptedRound === combat.round}>
             Flee
           </button>
-          {abilitiesFor(actor.baseClass, actor.level).map((ability) => {
+          {abilitiesFor(actor.baseClass, actor.level, actor.lockedArtIds).map((ability) => {
             const used = combat.abilityUses?.[`${actor.id}:${ability.id}`] ?? 0;
             const left = Math.max(0, ability.usesPerFight - used);
             const blocked = martialAbilityBlockReason(state, actor, ability.id);
@@ -2074,12 +2367,12 @@ function CombatOrders({
               </button>
             );
           })}
-          <button onClick={() => act({ type: 'COMBAT_BACKUP' })}>Draw backup</button>
+          <button onClick={() => act({ type: 'COMBAT_BACKUP' })}>Swap Weapon (½ turn)</button>
         </div>
       )}
-      {canAct && actor && abilitiesFor(actor.baseClass, actor.level).length > 0 && (
+      {canAct && actor && abilitiesFor(actor.baseClass, actor.level, actor.lockedArtIds).length > 0 && (
         <ul className="ability-notes">
-          {abilitiesFor(actor.baseClass, actor.level).map((ability) => {
+          {abilitiesFor(actor.baseClass, actor.level, actor.lockedArtIds).map((ability) => {
             const blocked = martialAbilityBlockReason(state, actor, ability.id);
             return (
               <li key={ability.id}>
@@ -2393,7 +2686,8 @@ function CharacterSheet({
   if (!selected) return null;
   const slot = slotOfMember(state.party, selected.id);
   const nextXp = xpToReach(selected.level + 1);
-  const canManage = state.screen === 'town' || state.screen === 'dungeon';
+  const canManage = state.screen === 'town' || state.screen === 'dungeon' || state.screen === 'camp';
+  const onMission = state.screen === 'dungeon' || state.screen === 'camp';
   const partyKnowsSpells = members.some((member) => member.knownSpellIds.length > 0);
   const equipped = (slotName: 'mainHand' | 'offHand' | 'armor') => {
     const id = selected.equipment[slotName];
@@ -2556,9 +2850,20 @@ function CharacterSheet({
           </div>
           <div>
             <h3>Inventory</h3>
+            <p className="sheet-note">
+              Pack {packSlotsUsed(selected)}/{PACK_SLOTS} · Weight {packWeight(selected)}/{carryCapacity(selected)}
+              {isEncumbered(selected) ? ' · Encumbered' : ''}
+              {torchCount(selected) ? ` · Torches ${torchCount(selected)}` : ''}
+              {` · Party torches ${partyMembers(state.party).reduce((sum, member) => sum + torchCount(member), 0)}`}
+            </p>
+            {readyToTrain(selected) && <p className="ready-flag">Ready to train</p>}
+            {selected.fieldTrained && <p className="sheet-note">Field trained. Finish the lesson at the Sixfold Hall for {hallFinishFee(selected)} gp.</p>}
             {selected.inventory.map((item) => (
               <div className="menu-item" key={item.instanceId}>
-                <span className={rarityClass(item)}>
+                <span className={`${rarityClass(item)} store-ware`}>
+                  {itemIconUrl(item.templateId, item.quantity) && (
+                    <img className="item-icon" src={itemIconUrl(item.templateId, item.quantity)} alt="" />
+                  )}
                   <span className="sheet-ink">{itemLabel(item)}</span> ×{item.quantity}
                 </span>
                 {canManage && (
@@ -2593,8 +2898,18 @@ function CharacterSheet({
                       disabled={!giveTo}
                       onClick={() => act({ type: 'GIVE_ITEM', fromId: selected.id, toId: giveTo, instanceId: item.instanceId })}
                     >
-                      Give
+                      {onMission ? 'Trade' : 'Give'}
                     </button>
+                    {!item.isIdentified && onMission && (
+                      <button onClick={() => act({ type: 'ASK_IDENTIFY', characterId: selected.id, instanceId: item.instanceId })}>
+                        Ask to identify
+                      </button>
+                    )}
+                    {onMission && (
+                      <button onClick={() => act({ type: 'SCRAP_ITEM', characterId: selected.id, instanceId: item.instanceId })}>
+                        Scrap
+                      </button>
+                    )}
                     <button onClick={() => act({ type: 'DROP_ITEM', characterId: selected.id, instanceId: item.instanceId })}>Drop</button>
                   </span>
                 )}
@@ -2953,14 +3268,21 @@ function CurseList({
 
 function ChestScreen({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
   const chest = state.chest!;
+  const living = partyMembers(state.party).filter((member) => !member.dead && member.hp > 0);
+  const [who, setWho] = useState(living.find((member) => member.baseClass === 'rogue' || member.mercRole === 'scout')?.id ?? living[0]?.id ?? '');
+  const art = chestArtUrl(chest.kind);
   return (
     <div className="loot-layout">
       <section className="panel loot-panel">
         <p className="muted">A pause before the lid is lifted</p>
         <h2>{chest.title}</h2>
         <div className="chest-visual" aria-hidden="true">
-          <div className="chest-lid" />
-          <div className="chest-body" />
+          {art ? <img className="chest-art" src={art} alt="" /> : (
+            <>
+              <div className="chest-lid" />
+              <div className="chest-body" />
+            </>
+          )}
         </div>
         <p>
           {chest.trapKnown
@@ -2968,10 +3290,22 @@ function ChestScreen({ state, act }: { state: GameState; act: (a: GameAction) =>
               ? 'The lock is trapped. Disarm it, or open and take the risk.'
               : 'The lock looks clean.'
             : 'Inspect the seams before trusting the lock.'}
+          {chest.lockKnown && chest.locked && !chest.unlocked ? ' The lid is locked.' : ''}
         </p>
+        <label className="row">
+          Who tries
+          <select value={who} onChange={(e) => setWho(e.target.value)}>
+            {living.map((member) => (
+              <option key={member.id} value={member.id}>{member.name}</option>
+            ))}
+          </select>
+        </label>
         <div className="row">
           <button onClick={() => act({ type: 'INSPECT_CHEST' })}>Inspect</button>
-          <button onClick={() => act({ type: 'DISARM_CHEST' })} disabled={!chest.trap || chest.disarmed}>
+          {chest.locked && !chest.unlocked && (
+            <button onClick={() => act({ type: 'UNLOCK_CHEST', characterId: who })}>Work the lock</button>
+          )}
+          <button onClick={() => act({ type: 'DISARM_CHEST', characterId: who })} disabled={!chest.trap || chest.disarmed}>
             Attempt Disarm
           </button>
           <button className="primary" onClick={() => act({ type: 'OPEN_CHEST' })}>

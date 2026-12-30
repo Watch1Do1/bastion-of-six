@@ -69,7 +69,7 @@ export const SPELLS: Record<string, SpellDef> = {
     use: 'utility',
     role: 'Light',
     effectKinds: ['light'],
-    learners: ['mage'],
+    learners: ['mage', 'mender'],
     unlockLevel: 1,
     effects: [{ type: 'light', baseValue: 4, duration: 48 }],
   }),

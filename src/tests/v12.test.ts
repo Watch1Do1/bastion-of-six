@@ -33,7 +33,7 @@ const CHEST_KINDS = new Set(CHESTS.map((chest) => chest.kind));
 describe('v12 art manifest', () => {
   it('lists every painted asset and resolves each game id', () => {
     expect(manifest.assets).toHaveLength(manifest.totalAssets);
-    expect(manifest.assets).toHaveLength(59);
+    expect(manifest.assets).toHaveLength(61);
 
     for (const asset of manifest.assets) {
       const game = asset.game as Record<string, unknown>;
@@ -46,7 +46,13 @@ describe('v12 art manifest', () => {
         for (const code of game.tileCodes) expect(TILE_CODES.has(String(code)), `${asset.id} ${code}`).toBe(true);
       }
       if (Array.isArray(game.objectIds)) {
-        for (const objectId of game.objectIds) expect(CHEST_KINDS.has(objectId as 'chest' | 'cache'), String(objectId)).toBe(true);
+        for (const objectId of game.objectIds) {
+          expect(objectId === 'coffer' || CHEST_KINDS.has(objectId as 'chest' | 'cache'), String(objectId)).toBe(true);
+        }
+      }
+      if (typeof game.itemTemplateId === 'string') {
+        expect(game.itemTemplateId).toBe('con_torch');
+        expect(game.quantity).toBe(10);
       }
       if (Array.isArray(game.lightIds)) {
         for (const lightId of game.lightIds) expect(LIGHT_PROFILES[String(lightId)], String(lightId)).toBeTruthy();
@@ -75,7 +81,25 @@ describe('v12 art manifest', () => {
 
   it('ships every manifest image and leaves contact sheets out of the repo', () => {
     const shipped = Object.keys(artFiles).map((path) => path.replace('../assets/art/', ''));
-    expect(shipped).toHaveLength(59);
+    expect(shipped).toHaveLength(61);
+    expect(shipped).toContain('dungeon-objects/obj_coffer.webp');
+    expect(shipped).toContain('item-icons/item_torch_bundle.webp');
+    const coffer = manifest.assets.find((asset) => asset.id === 'obj_coffer');
+    const torches = manifest.assets.find((asset) => asset.id === 'item_torch_bundle');
+    expect(coffer).toMatchObject({
+      file: 'dungeon-objects/obj_coffer.webp',
+      width: 512,
+      height: 512,
+      bytes: 35482,
+      groundAnchor: [256, 489],
+    });
+    expect(torches).toMatchObject({
+      file: 'item-icons/item_torch_bundle.webp',
+      width: 256,
+      height: 256,
+      bytes: 15054,
+    });
+    expect(manifest.totalAssetBytes).toBe(manifest.assets.reduce((sum, asset) => sum + asset.bytes, 0));
     for (const asset of manifest.assets) {
       expect(shipped, asset.file).toContain(asset.file);
     }

@@ -13,6 +13,8 @@ import {
   startCamp,
   turnParty,
   useExploreItem,
+  answerLightOffer,
+  orderMercSpell,
 } from './explore';
 import {
   acknowledgeCombat,
@@ -55,7 +57,11 @@ import {
   trainLevelUp,
   respecAttributes,
   unequipItem,
+  scrapItem,
 } from './town';
+import { fieldTrain } from './training';
+import { sendChat } from './partyChat';
+import { findMember, replaceMember } from './party';
 import {
   assignLoot,
   disarmChest,
@@ -67,6 +73,10 @@ import {
   openChest,
   revealNextLoot,
   templeUncurse,
+  unlockChest,
+  askIdentify,
+  acceptIdentify,
+  declineIdentify,
 } from './loot';
 import { createNewGame } from './newGame';
 import { HERO_CAP, deployHero, heroFromCharacter, persistActiveHero } from './heroes';
@@ -263,13 +273,15 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
     case 'SEARCH':
       return searchArea(state);
     case 'DISARM':
-      return disarmTrap(state);
+      return disarmTrap(state, action.characterId);
     case 'OPEN_CHEST':
       return openChest(state);
     case 'INSPECT_CHEST':
       return inspectChest(state);
     case 'DISARM_CHEST':
-      return disarmChest(state);
+      return disarmChest(state, action.characterId);
+    case 'UNLOCK_CHEST':
+      return unlockChest(state, action.characterId);
     case 'LEAVE_CHEST':
       return leaveChest(state);
     case 'LOOT_REVEAL_NEXT':
@@ -316,7 +328,7 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
     case 'COMBAT_PASS_TORCH':
       return combatPassTorch(state, action.characterId);
     case 'COMBAT_BACKUP':
-      return combatBackup(state);
+      return combatBackup(state, action.instanceId);
     case 'COMBAT_ADVANCE_ENEMY':
       return combatAdvanceEnemy(state);
     case 'COMBAT_ADVANCE':
@@ -331,6 +343,33 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
       return giveItem(state, action.fromId, action.toId, action.instanceId);
     case 'DROP_ITEM':
       return dropItem(state, action.characterId, action.instanceId);
+    case 'SCRAP_ITEM':
+      return scrapItem(state, action.characterId, action.instanceId);
+    case 'ASK_IDENTIFY':
+      return askIdentify(state, action.characterId, action.instanceId);
+    case 'ACCEPT_IDENTIFY':
+      return acceptIdentify(state, action.casterId);
+    case 'DECLINE_IDENTIFY':
+      return declineIdentify(state);
+    case 'SEND_CHAT': {
+      const next = cloneState(state);
+      sendChat(next, action.text, action.fromId);
+      return { state: next, events: [event('chat')] };
+    }
+    case 'ANSWER_LIGHT_OFFER':
+      return answerLightOffer(state, action.accept);
+    case 'SET_AUTO_LIGHT': {
+      const next = cloneState(state);
+      const member = findMember(next.party, action.characterId);
+      if (!member) return { state: next, events: [] };
+      next.party = replaceMember(next.party, { ...member, autoCastLight: action.enabled });
+      pushLog(next, `${member.name} will ${action.enabled ? 'cast Light on their own when the dark closes' : 'ask before casting Light'}.`);
+      return { state: next, events: [event('auto_light')] };
+    }
+    case 'ORDER_MERC_SPELL':
+      return orderMercSpell(state, action.casterId, action.spellId);
+    case 'FIELD_TRAIN':
+      return fieldTrain(state, action.characterId);
     case 'ACK_COMBAT':
       return acknowledgeCombat(state);
     case 'RETURN_TO_TOWN':

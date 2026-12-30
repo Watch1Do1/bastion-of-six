@@ -19,7 +19,9 @@ import {
   clearWeakened,
   ensureTorchBearer,
   isFallen,
+  restoreTorchHand,
   reviveMember,
+  setTorchBearer,
   settleFallen,
   watchedAmbushChance,
   watchRecovery,
@@ -38,6 +40,8 @@ import type {
   TurnDir,
 } from './types';
 import { FACING_DELTA, MAP_SIZE } from './types';
+import { closeOffers, postChat } from './partyChat';
+import { SPELLS } from '../data/spells';
 import { heroFallen, livingParty } from './derived';
 import { partyLeader, partyLeaderName } from './leader';
 
@@ -450,6 +454,7 @@ export function moveParty(state: GameState, dir: MoveDir, now: number): ActionRe
   run.steps += 1;
   run.stepsSinceEncounter += 1;
   tickLight(next);
+  maybeOfferLight(next);
   revealAround(run);
   applyWalkRegen(next, rapid || run.rapidStepChain > 0);
   poisonTick(next);
@@ -508,7 +513,7 @@ export function searchArea(state: GameState): ActionResult {
   return { state: next, events: [event('search', found.join(','))] };
 }
 
-export function disarmTrap(state: GameState): ActionResult {
+export function disarmTrap(state: GameState, characterId?: string): ActionResult {
   const next = cloneState(state);
   const run = next.dungeon;
   if (!run) return { state: next, events: [] };
@@ -523,12 +528,15 @@ export function disarmTrap(state: GameState): ActionResult {
     pushLog(next, 'No armed trap within reach.');
     return { state: next, events: [] };
   }
-  const rogue = partyMembers(next.party).find((c) => (c.baseClass === 'rogue' || c.mercRole === 'scout') && !c.dead);
+  const chosen = characterId ? partyMembers(next.party).find((c) => c.id === characterId && !c.dead) : null;
+  const rogue = chosen ?? partyMembers(next.party).find((c) => (c.baseClass === 'rogue' || c.mercRole === 'scout') && !c.dead);
   const meal = partyMembers(next.party).reduce((sum, c) => sum + (c.activeMealBuff?.trapBonus ?? 0), 0);
   let rng = rngOf(next);
   const sensed = run.trapSenseUntilStep >= run.steps ? 0.2 : 0;
   const heroLuck = Math.max(0, Math.floor(((partyLeader(next.party)?.attributes.luk ?? 10) - 10) / 2));
-  const skill = (rogue ? 0.75 : 0.35) + meal * 0.1 + sensed + heroLuck * 0.03;
+  const skilled = !!rogue && (rogue.baseClass === 'rogue' || rogue.mercRole === 'scout');
+  const luck = rogue ? Math.max(0, Math.floor((rogue.attributes.luk - 10) / 2)) : heroLuck;
+  const skill = (skilled ? 0.75 : 0.35) + meal * 0.1 + sensed + luck * 0.03;
   const rolled = chance(rng, skill);
   rng = rolled.rng;
   writeRng(next, rng);
@@ -740,7 +748,10 @@ export function useExploreItem(state: GameState, characterId: string, instanceId
   });
   if (tmpl.lightKind && next.dungeon) {
     applyLight(next.dungeon, tmpl.lightKind);
-    if (tmpl.lightKind === 'torch') ensureTorchBearer(next);
+    if (tmpl.lightKind === 'torch') {
+      const problem = setTorchBearer(next, user.id);
+      if (problem) ensureTorchBearer(next);
+    }
     revealAround(next.dungeon);
     const profile = activeLight(next.dungeon);
     pushLog(
@@ -900,11 +911,83 @@ export function tickLight(state: GameState): void {
     return;
   }
   const label = lightProfile(run.lightKind).label;
+  const bearer = run.torchBearerId;
   run.lightKind = null;
   run.lightWarnShown = false;
   pushLog(state, `${label} goes out. The dark closes in to about ${AMBIENT_SIGHT.viewDepth} tiles.`);
+  restoreTorchHand(state, bearer);
+  maybeOfferLight(state);
 }
 
 export function viewDepth(run: DungeonRun): number {
   return activeLight(run).viewDepth;
+}
+
+function lightSpellFor(member: { knownSpellIds: string[]; lockedSpellIds?: string[] }): string | null {
+  return (
+    member.knownSpellIds.find((id) => {
+      if ((member.lockedSpellIds ?? []).includes(id)) return false;
+      return SPELLS[id]?.effects.some((effect) => effect.type === 'light');
+    }) ?? null
+  );
+}
+
+export function maybeOfferLight(state: GameState): void {
+  const run = state.dungeon;
+  if (!run || state.screen !== 'dungeon') return;
+  const dark = !run.lightKind || run.lightUntilStep < run.steps;
+  const torchLow = run.lightKind === 'torch' && lightStepsLeft(run) <= 5;
+  if (!dark && !torchLow) {
+    if (state.lightOffer?.open) state.lightOffer = { ...state.lightOffer, open: false };
+    return;
+  }
+  const caster = partyMembers(state.party).find((member) => {
+    if (member.dead || member.controller !== 'ai') return false;
+    const spellId = lightSpellFor(member);
+    return !!spellId && member.mp >= (SPELLS[spellId]?.manaCost ?? 99);
+  });
+  if (!caster) return;
+  const spellId = lightSpellFor(caster);
+  if (!spellId) return;
+  const spell = SPELLS[spellId];
+  if (caster.autoCastLight) {
+    const cast = castExplore(state, caster.id, spellId);
+    state.dungeon = cast.state.dungeon;
+    state.party = cast.state.party;
+    state.log = cast.state.log;
+    state.rngSeed = cast.state.rngSeed;
+    state.rngCursor = cast.state.rngCursor;
+    state.lightOffer = null;
+    postChat(state, `${caster.name} casts ${spell.name} without being asked.`, { fromId: caster.id, kind: 'note' });
+    pushLog(state, `${caster.name} casts ${spell.name} without being asked.`);
+    return;
+  }
+  if (state.lightOffer?.open && state.lightOffer.mercId === caster.id) return;
+  state.lightOffer = { mercId: caster.id, spellId, manaCost: spell.manaCost, open: true };
+  const text = `${caster.name}: Shall I cast ${spell.name}? (${spell.manaCost} MP)`;
+  postChat(state, text, { fromId: caster.id, kind: 'offer', offer: 'light', offerOpen: true });
+  pushLog(state, text);
+}
+
+export function answerLightOffer(state: GameState, accept: boolean): ActionResult {
+  const next = cloneState(state);
+  const offer = next.lightOffer;
+  if (!offer?.open) return { state: next, events: [] };
+  next.lightOffer = { ...offer, open: false };
+  closeOffers(next, 'light');
+  if (!accept) {
+    postChat(next, 'The company leaves the light for now.', { kind: 'system' });
+    return { state: next, events: [] };
+  }
+  return castExplore(next, offer.mercId, offer.spellId);
+}
+
+export function orderMercSpell(state: GameState, casterId: string, spellId: string): ActionResult {
+  const caster = findMember(state.party, casterId);
+  if (!caster || caster.controller !== 'ai') {
+    const next = cloneState(state);
+    pushLog(next, 'Only a mercenary can be ordered to cast.');
+    return { state: next, events: [] };
+  }
+  return castExplore(state, casterId, spellId);
 }

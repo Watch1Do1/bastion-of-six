@@ -12,6 +12,7 @@ import { makeId } from './ids';
 import { findMember, mapParty, partyMembers, replaceMember } from './party';
 import { chance, nextInt, pickOne, rollDie, type RngState } from './rng';
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
+import { closeOffers, postChat } from './partyChat';
 import type {
   ActionResult,
   Character,
@@ -234,12 +235,30 @@ export function prepareCombatSpoils(state: GameState): void {
       title: combat.isBoss ? 'The Warden’s coffer' : 'A battered coffer',
       trap: rolled.trap,
       trapKnown: false,
-      disarmed: false,
+      disarmed: !rolled.trap,
+      locked: false,
+      lockKnown: false,
+      unlocked: true,
       gold: combat.result.gold,
       items: rolled.items,
       log: ['The fallen leave a coffer behind.'],
       afterBoss: combat.isBoss,
     };
+    const lockRoll = chance(rngOf(state), combat.isBoss ? 0.8 : 0.55);
+    writeRng(state, lockRoll.rng);
+    state.chest.locked = lockRoll.hit;
+    state.chest.unlocked = !lockRoll.hit;
+    if (lockRoll.hit) state.chest.log = [...state.chest.log, 'The lid is shut fast.'];
+    if (!state.chest.trap) {
+      const trapRoll = chance(rngOf(state), 0.28);
+      writeRng(state, trapRoll.rng);
+      if (trapRoll.hit) {
+        state.chest.trap = 'poisonNeedle';
+        state.chest.disarmed = false;
+      }
+    } else {
+      state.chest.disarmed = false;
+    }
     state.loot = null;
   }
 }
@@ -266,6 +285,9 @@ export function openChest(state: GameState): ActionResult {
     trap: chest.trap ?? rolled.trap,
     trapKnown: false,
     disarmed: false,
+    locked: false,
+    lockKnown: true,
+    unlocked: true,
     gold: rolled.gold,
     items: rolled.items,
     log: [chest.kind === 'cache' ? 'Stones shift. A cache sits in the hollow.' : 'Iron bands hold the lid shut.'],
@@ -289,13 +311,51 @@ export function inspectChest(state: GameState): ActionResult {
     return { state: next, events: [event('inspect_chest')] };
   }
   chest.trapKnown = true;
-  const text = chest.trap && !chest.disarmed ? `A ${trapName(chest.trap)} is set in the lock.` : 'The lock looks clean.';
+  chest.lockKnown = true;
+  const trapText = chest.trap && !chest.disarmed ? `A ${trapName(chest.trap)} is set in the lock.` : 'No trap shows in the seams.';
+  const lockText = chest.locked && !chest.unlocked ? ' The lid is locked.' : '';
+  const text = `${trapText}${lockText}`;
   chestLog(chest, text);
   pushLog(next, text);
   return { state: next, events: [event('inspect_chest', text)] };
 }
 
-export function disarmChest(state: GameState): ActionResult {
+export function unlockChest(state: GameState, characterId: string): ActionResult {
+  const next = cloneState(state);
+  const chest = next.chest;
+  if (!chest || next.screen !== 'chest') return { state: next, events: [] };
+  if (!chest.locked || chest.unlocked) {
+    chestLog(chest, 'The lid is not locked.');
+    return { state: next, events: [] };
+  }
+  const actor = livingParty(next.party).find((member) => member.id === characterId) ?? livingParty(next.party)[0];
+  if (!actor) return { state: next, events: [] };
+  const floor = next.dungeon?.floorIndex ?? 0;
+  const dc = 11 + floor;
+  const dex = Math.floor((actor.attributes.dex - 10) / 2);
+  const luck = Math.max(0, attrMod(actor.attributes.luk));
+  const skill = dex + (actor.baseClass === 'rogue' || actor.mercRole === 'scout' ? 4 : 0) + luck;
+  let rng = rngOf(next);
+  const die = rollDie(rng, 20);
+  rng = die.rng;
+  writeRng(next, rng);
+  const total = die.value + skill;
+  const line = `${actor.name} works the lock. d20 ${die.value} + ${skill} = ${total} vs ${dc}.`;
+  chestLog(chest, line);
+  pushLog(next, line);
+  chest.lockKnown = true;
+  if (total >= dc) {
+    chest.unlocked = true;
+    chestLog(chest, 'The lock gives.');
+    pushLog(next, 'The lock gives.');
+  } else {
+    chestLog(chest, 'The lock holds.');
+    pushLog(next, 'The lock holds.');
+  }
+  return { state: next, events: [event('unlock_chest')] };
+}
+
+export function disarmChest(state: GameState, characterId?: string): ActionResult {
   const next = cloneState(state);
   const chest = next.chest;
   if (!chest || next.screen !== 'chest') return { state: next, events: [] };
@@ -304,14 +364,20 @@ export function disarmChest(state: GameState): ActionResult {
     return { state: next, events: [] };
   }
   const actor =
-    partyMembers(next.party).find((c) => c.baseClass === 'rogue' && !c.dead) ??
+    (characterId ? livingParty(next.party).find((member) => member.id === characterId) : null) ??
+    partyMembers(next.party).find((c) => (c.baseClass === 'rogue' || c.mercRole === 'scout') && !c.dead) ??
     livingParty(next.party)[0];
   if (!actor) return { state: next, events: [] };
   const floor = next.dungeon?.floorIndex ?? 0;
   const dc = 12 + floor;
   const dex = Math.floor((actor.attributes.dex - 10) / 2);
   const luck = Math.floor(attrMod(actor.attributes.luk) / 2);
-  const skill = dex + (actor.baseClass === 'rogue' ? 4 : 0) + (actor.activeMealBuff?.trapBonus ?? 0) + luck;
+  const skill =
+    dex +
+    (actor.baseClass === 'rogue' ? 4 : 0) +
+    (actor.mercRole === 'scout' ? 3 : 0) +
+    (actor.activeMealBuff?.trapBonus ?? 0) +
+    luck;
   let rng = rngOf(next);
   const die = rollDie(rng, 20);
   rng = die.rng;
@@ -322,10 +388,11 @@ export function disarmChest(state: GameState): ActionResult {
   pushLog(next, line);
   if (die.value === 1 || total < dc) {
     chest.trapKnown = true;
-    const fail = die.value === 1 ? 'Natural 1: the tool slips.' : 'The disarm fails. The trap is still live.';
+    const wide = die.value === 1 || dc - total >= 5;
+    const fail = wide ? 'The disarm fails badly. The trap springs.' : 'The disarm fails. The trap is still live.';
     chestLog(chest, fail);
     pushLog(next, fail);
-    if (die.value === 1) springChestTrap(next, chest);
+    if (wide) springChestTrap(next, chest);
   } else {
     chest.disarmed = true;
     chest.trapKnown = true;
@@ -344,7 +411,14 @@ export function disarmChest(state: GameState): ActionResult {
 function openEncounterChest(state: GameState): ActionResult {
   const chest = state.chest;
   if (!chest) return { state, events: [] };
+  if (chest.locked && !chest.unlocked) {
+    chestLog(chest, 'The lid is locked. Work the lock before opening it.');
+    pushLog(state, 'The lid is locked. Work the lock before opening it.');
+    return { state, events: [event('chest_locked')] };
+  }
   if (chest.trap && !chest.disarmed) {
+    chestLog(chest, 'The trap is still armed. Opening the lid springs it.');
+    pushLog(state, 'The trap is still armed. Opening the lid springs it.');
     springChestTrap(state, chest);
     chest.disarmed = true;
     settleFallen(state);
@@ -528,7 +602,49 @@ export function identifyItem(
   }
   const curse = tmpl.cursed ? ` It is cursed. ${tmpl.curseNote ?? ''}` : '';
   pushLog(next, `${tmpl.unidentifiedName} is ${tmpl.name}.${curse}`);
+  if (next.identifyRequest?.instanceId === instanceId) {
+    next.identifyRequest = { ...next.identifyRequest, open: false };
+  }
   return { state: next, events: [event('identify', tmpl.name)] };
+}
+
+export function askIdentify(state: GameState, characterId: string, instanceId: string): ActionResult {
+  const next = cloneState(state);
+  const holder = findMember(next.party, characterId);
+  const item = holder?.inventory.find((entry) => entry.instanceId === instanceId);
+  if (!holder || !item || item.isIdentified) return { state: next, events: [] };
+  const casters = partyMembers(next.party).filter(
+    (member) => !member.dead && member.knownSpellIds.includes('mag_identify') && member.mp >= 3,
+  );
+  next.identifyRequest = { ownerId: holder.id, instanceId, requesterId: holder.id, open: true };
+  const names = casters.map((member) => member.name).join(', ') || 'no caster here';
+  const text = `${holder.name} asks the party to identify ${itemLabel({ ...item, isIdentified: false })}. Casters who can answer: ${names}.`;
+  pushLog(next, text);
+  postChat(next, text, { fromId: holder.id, kind: 'offer', offer: 'identify', offerOpen: true });
+  return { state: next, events: [event('ask_identify')] };
+}
+
+export function acceptIdentify(state: GameState, casterId: string): ActionResult {
+  const request = state.identifyRequest;
+  if (!request?.open) {
+    const next = cloneState(state);
+    pushLog(next, 'No identify request is open.');
+    return { state: next, events: [] };
+  }
+  const result = identifyItem(state, request.ownerId, request.instanceId, 'spell', casterId);
+  if (result.state.identifyRequest) result.state.identifyRequest = { ...result.state.identifyRequest, open: false };
+  closeOffers(result.state, 'identify');
+  const caster = findMember(result.state.party, casterId);
+  if (caster) postChat(result.state, `${caster.name} answers the identify request.`, { fromId: caster.id, kind: 'note' });
+  return result;
+}
+
+export function declineIdentify(state: GameState): ActionResult {
+  const next = cloneState(state);
+  if (next.identifyRequest) next.identifyRequest = { ...next.identifyRequest, open: false };
+  closeOffers(next, 'identify');
+  pushLog(next, 'The identify request is set aside.');
+  return { state: next, events: [] };
 }
 
 export function templeUncurse(state: GameState, characterId: string, instanceId: string): ActionResult {

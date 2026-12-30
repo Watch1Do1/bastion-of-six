@@ -5,6 +5,7 @@ import { partyMembers } from './party';
 import type { Character, PartySlots, WeaponReach } from './types';
 import { partyLeader } from './leader';
 import { BACK_SLOTS, FRONT_SLOTS } from './types';
+import { isEncumbered, wearingOffType } from './carry';
 
 export function attackStatValue(character: Character): number {
   if (character.race === 'elf' && character.disciplines[0]) {
@@ -22,7 +23,8 @@ export function characterAccuracy(character: Character): number {
   const meal = character.activeMealBuff?.accuracyBonus ?? 0;
   const bless = character.statuses.find((s) => s.id === 'bless')?.potency ?? 0;
   const slow = character.statuses.find((s) => s.id === 'slow')?.potency ?? 0;
-  const gear = (weapon?.accuracyMod ?? 0) + meal + bless - slow;
+  const burden = wearingOffType(character) ? -1 : 0;
+  const gear = (weapon?.accuracyMod ?? 0) + meal + bless - slow + burden;
   return effectiveAccuracy(character.level, statBonus(attackStatValue(character)), gear, 'soft');
 }
 
@@ -35,7 +37,8 @@ export function characterDefense(character: Character, slotIndex: number): numbe
   const defend = character.statuses.find((s) => s.id === 'defend')?.potency ?? 0;
   const meal = character.activeMealBuff?.defenseBonus ?? 0;
   void slotIndex;
-  return 10 + dex + (armor?.defenseMod ?? 0) + (off?.defenseMod ?? 0) + ward + sanctuary + defend + meal;
+  const burden = (isEncumbered(character) ? -1 : 0) + (wearingOffType(character) ? -1 : 0);
+  return 10 + dex + (armor?.defenseMod ?? 0) + (off?.defenseMod ?? 0) + ward + sanctuary + defend + meal + burden;
 }
 
 export function weaponReach(character: Character): WeaponReach {
