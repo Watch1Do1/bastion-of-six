@@ -3,7 +3,10 @@ import { MARTIAL_ABILITIES, abilitiesFor } from '../data/abilities';
 import {
   POINT_BUY_BUDGET,
   applyRaceModifiers,
+  blankPointBuy,
   pointBuySpent,
+  pointBuyStepBlock,
+  raceBonusFor,
   suggestedBuild,
   suggestedHumanBonus,
   validatePointBuy,
@@ -299,6 +302,22 @@ describe('attributes, tavern, paths, and abilities', () => {
     const elf = applyRaceModifiers(suggestedBuild('elf', undefined, 'aether'), 'elf');
     expect(elf.dex).toBe(suggestedBuild('elf', undefined, 'aether').dex + 2);
     expect(elf.str).toBe(suggestedBuild('elf', undefined, 'aether').str - 2);
+  });
+
+  it('shows race chips and explains a blocked point-buy step', () => {
+    expect(raceBonusFor('str', 'human', { kind: 'one', key: 'str' })).toBe(2);
+    expect(raceBonusFor('con', 'human', { kind: 'two', keys: ['str', 'con'] })).toBe(1);
+    expect(raceBonusFor('dex', 'elf')).toBe(2);
+    expect(raceBonusFor('str', 'elf')).toBe(-2);
+    expect(raceBonusFor('luk', 'elf')).toBe(0);
+    const start = blankPointBuy();
+    expect(pointBuyStepBlock(start, 'luk', -1)).toBe('min 8');
+    expect(pointBuyStepBlock(start, 'str', 1)).toBeNull();
+    const capped = { ...start, str: 16 };
+    expect(pointBuyStepBlock(capped, 'str', 1)).toBe('max 16 from points');
+    const spent = suggestedBuild('human', 'fighter');
+    expect(pointBuySpent(spent)).toBe(POINT_BUY_BUDGET);
+    expect(pointBuyStepBlock(spent, 'luk', 1)).toMatch(/^needs \d+ points?$/);
   });
 
   it('gives an old save one clean respec and clamps scores to 18', () => {

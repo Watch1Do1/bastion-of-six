@@ -13,13 +13,13 @@ export interface LightProfile {
   warningSteps: number;
 }
 
-/** Unlit dungeon sight. Dim, cool, and short. */
+/** Unlit dungeon sight. One square ahead, dim, cool, and short. */
 export const AMBIENT_SIGHT: LightProfile = {
   id: 'ambient',
   label: 'Dim',
-  viewDepth: 2,
+  viewDepth: 1,
   warmth: 0.12,
-  clarity: 0.42,
+  clarity: 0.38,
   durationSteps: 0,
   warningSteps: 0,
 };

@@ -688,7 +688,7 @@ export function defaultTurnTarget(state: GameState): EnemyInstance | undefined {
   return state.combat?.enemies.find((enemy) => enemy.hp > 0);
 }
 
-export function combatTimeout(state: GameState): ActionResult {
+export function combatTimeout(state: GameState, spellId?: string, targetId?: string): ActionResult {
   const next = cloneState(state);
   const events: GameEvent[] = [];
   if (!next.combat || next.combat.result || next.screen !== 'combat') return { state: next, events };
@@ -696,10 +696,15 @@ export function combatTimeout(state: GameState): ActionResult {
   if (!settled.state.combat || settled.state.combat.result) return settled;
   const actor = requirePlayerTurn(settled.state);
   if (!actor) return settled;
-  const target = defaultTurnTarget(settled.state);
-  combatLog(settled.state, `Time ran out. ${actor.name} acts by default.`);
-  if (target) applyAttack(settled.state, actor, target.id);
-  else applyDefend(settled.state, actor);
+  if (spellId && targetId) {
+    combatLog(settled.state, `Time ran out. ${actor.name} casts the chosen spell.`);
+    applyCast(settled.state, actor, spellId, targetId);
+  } else {
+    const target = defaultTurnTarget(settled.state);
+    combatLog(settled.state, `Time ran out. ${actor.name} acts by default.`);
+    if (target) applyAttack(settled.state, actor, target.id);
+    else applyDefend(settled.state, actor);
+  }
   if (settled.state.combat) settled.state.combat.waitingActorId = null;
   advanceTurn(settled.state);
   return settleCombat(settled.state, events);
@@ -1112,12 +1117,12 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
   noteActor(state, actor.id, enemy.id, enemy.name);
   if (dmg > 0) {
     const after = Math.max(0, before - dmg);
-    combatLog(state, `${actor.name} ${verb} ${enemy.name} for ${dmg}.`);
+    combatLog(state, `${actor.name} makes a melee attack and ${verb} ${enemy.name} for ${dmg}.`);
     noteImpact(state, enemy.id, 'enemy', -dmg, hitFloat(result.outcome, dmg), actor.id, actor.name);
     setBanner(state, `${actor.name} ${verb} ${enemy.name} for ${dmg}.`);
     if (after <= 0) combatLog(state, `${enemy.name} falls.`);
   } else {
-    combatLog(state, `${actor.name} misses ${enemy.name}.`);
+    combatLog(state, `${actor.name} makes a melee attack and misses ${enemy.name}.`);
     noteImpact(state, enemy.id, 'enemy', 0, 'MISS', actor.id, actor.name);
     setBanner(state, `${actor.name} misses ${enemy.name}.`);
   }
@@ -1165,6 +1170,7 @@ function applyCast(
   }
   state.party = mapParty(state.party, (c) => (c.id === actor.id ? { ...c, mp: c.mp - spell.manaCost } : c));
   const caster = findMember(state.party, actor.id)!;
+  combatLog(state, `${caster.name} casts ${spell.name}. ${spell.manaCost} mana spent.`);
   noteActor(state, caster.id, targetId ?? null, targetId ? actorNameOf(state, targetId) : null);
   const castStat = spell.castingStat === 'faith' ? caster.attributes.faith : caster.attributes.int;
   const powerFor = (base: number) => Math.round(base + castStat * spell.scalingRatio + caster.level * 0.6);

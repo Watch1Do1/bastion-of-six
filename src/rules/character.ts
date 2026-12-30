@@ -5,7 +5,7 @@ import { resolveItem } from './gear';
 import { SPELLS } from '../data/spells';
 import { REVIVE_SPELL_ID } from '../data/revival';
 import { maxMpFor, isCaster, castStatValue, startingHp, storedMaxHp } from './resources';
-import type { Attributes, Character, DisciplineId, GenderId, HumanClassId, ItemInstance, RaceId } from './types';
+import type { Attributes, Character, DisciplineId, HumanClassId, ItemInstance, RaceId } from './types';
 
 export function emptyAura() {
   return { auraId: null, unlocked: false };
@@ -90,7 +90,6 @@ export function createCharacter(opts: {
   attributes: Attributes;
   instanceIds: string[];
   discipline?: DisciplineId;
-  gender?: GenderId;
 }): Character {
   const gear = startingGear(opts.race, opts.baseClass);
   const inventory: ItemInstance[] = gear.map((templateId, i) => ({
@@ -139,13 +138,11 @@ export function createCharacter(opts: {
     dead: false,
     controller: 'player',
     sheetHand: 'patrick',
-    gender: opts.gender,
     portraitId: defaultPortraitId({
       race: opts.race,
       baseClass: opts.race === 'human' ? opts.baseClass : undefined,
       disciplines: opts.race === 'elf' ? [opts.discipline ?? 'aether'] : [],
       mercRole: undefined,
-      gender: opts.gender,
     }),
     mpRegenCarry: 0,
     rareAttributeGains: 0,

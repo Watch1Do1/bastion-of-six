@@ -125,7 +125,7 @@ describe('dungeon maps', () => {
     state.dungeon!.facing = 0;
     state = applyAction(state, { type: 'MOVE', dir: 'forward', now: 3000 }).state;
     expect(state.screen).toBe('dungeon');
-    expect(state.pendingTransition?.prompt).toBe('Return to Hearthwatch?');
+    expect(state.pendingTransition?.prompt).toBe('Climb to Hearthwatch?');
     state = applyAction(state, { type: 'CONFIRM_TRANSITION', now: 3100 }).state;
     expect(state.screen).toBe('town');
   });

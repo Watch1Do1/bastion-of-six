@@ -17,7 +17,6 @@ function heroState(baseClass: 'fighter' | 'mage' | 'rogue' = 'fighter', seed = 2
     baseClass,
     attributes: { str: 15, dex: 12, con: 14, int: 14, faith: 10, luk: 12 },
     instanceIds: ['a', 'b', 'c', 'd'],
-    gender: 'male',
   });
   state = applyAction(state, { type: 'ADD_CHARACTER', character: hero }).state;
   state = applyAction(state, { type: 'FINISH_CREATION', now: 2 }).state;
@@ -25,12 +24,14 @@ function heroState(baseClass: 'fighter' | 'mage' | 'rogue' = 'fighter', seed = 2
 }
 
 describe('v12.1 rules', () => {
-  it('filters creation portraits by gender and keeps male and female choices', () => {
-    expect(heroPortraitChoices('human', 'fighter', undefined, 'female')).toEqual(['human_fighter_01']);
-    expect(heroPortraitChoices('human', 'fighter', undefined, 'male')).toEqual(['human_fighter_02']);
-    expect(heroPortraitChoices('elf', undefined, 'umbral', 'female')).toEqual(['elf_umbral_01']);
+  it('shows both portraits for the calling, and every portrait when asked', () => {
+    expect(heroPortraitChoices('human', 'fighter')).toEqual(['human_fighter_01', 'human_fighter_02']);
+    expect(heroPortraitChoices('elf', undefined, 'umbral')).toEqual(['elf_umbral_01', 'elf_umbral_02']);
+    expect(heroPortraitChoices('human', 'fighter', undefined, true)).toContain('human_cleric_01');
+    expect(heroPortraitChoices('human', 'fighter', undefined, true)).toContain('merc_scout');
     const state = heroState();
-    expect(state.party.find((member) => member?.id === 'chr_hero')?.gender).toBe('male');
+    expect(state.party.find((member) => member?.id === 'chr_hero')).not.toHaveProperty('sex');
+    expect(state.party.find((member) => member?.id === 'chr_hero')).not.toHaveProperty('gender');
     expect(state.version).toBe(2);
   });
 
@@ -40,13 +41,16 @@ describe('v12.1 rules', () => {
     raw.version = 6;
     delete (raw as { partyChat?: unknown }).partyChat;
     const member = raw.party.find((entry) => entry?.id === 'chr_hero')!;
-    delete member.gender;
+    const legacyHero = member as typeof member & { gender?: string; sex?: string };
+    legacyHero.gender = 'male';
+    legacyHero.sex = 'female';
     delete member.autoCastLight;
     const loaded = deserializeState(JSON.stringify(raw));
     const loadedHero = loaded.party.find((entry) => entry?.id === 'chr_hero');
     expect(loaded.version).toBe(2);
     expect(loaded.partyChat).toEqual([]);
-    expect(loadedHero?.gender).toBe('male');
+    expect(loadedHero).not.toHaveProperty('gender');
+    expect(loadedHero).not.toHaveProperty('sex');
     expect(loadedHero?.autoCastLight).toBe(false);
     expect(loadedHero?.lockedSpellIds).toEqual([]);
   });

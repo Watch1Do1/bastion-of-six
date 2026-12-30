@@ -64,6 +64,28 @@ export type HumanBonus =
   | { kind: 'one'; key: AttrKey }
   | { kind: 'two'; keys: [AttrKey, AttrKey] };
 
+export function raceBonusFor(key: AttrKey, race: RaceId, humanBonus?: HumanBonus | null): number {
+  if (race === 'elf') {
+    if (key === 'dex' || key === 'int') return 2;
+    if (key === 'str' || key === 'con') return -2;
+    return 0;
+  }
+  if (race === 'human' && humanBonus) {
+    if (humanBonus.kind === 'one') return humanBonus.key === key ? 2 : 0;
+    const hits = (humanBonus.keys[0] === key ? 1 : 0) + (humanBonus.keys[1] === key ? 1 : 0);
+    return hits;
+  }
+  return 0;
+}
+
+export function pointBuyStepBlock(attrs: Attributes, key: AttrKey, delta: 1 | -1): string | null {
+  if (delta < 0) return attrs[key] <= POINT_BUY_START ? 'min 8' : null;
+  if (attrs[key] >= POINT_BUY_CAP) return 'max 16 from points';
+  const extra = pointBuyCost(attrs[key] + 1) - pointBuyCost(attrs[key]);
+  if (pointBuySpent(attrs) + extra > POINT_BUY_BUDGET) return `needs ${extra} point${extra === 1 ? '' : 's'}`;
+  return null;
+}
+
 export function applyRaceModifiers(attrs: Attributes, race: RaceId, humanBonus?: HumanBonus | null): Attributes {
   const next = { ...attrs };
   if (race === 'elf') {

@@ -189,6 +189,16 @@ export function spaceAt(floor: number, x: number, y: number): 'hallway' | 'room'
   return mark === 'H' ? 'hallway' : 'room';
 }
 
+/** Labels for stairs, doors, and the Hearthwatch stair. Floor-to-floor stairs stay up or down. */
+export function dungeonFeatureLabel(floor: number, tile: string): string | null {
+  if (floor === 0 && (tile === 'S' || tile === 'X')) return 'Stairs up to Hearthwatch';
+  if (tile === '>') return 'Stairs down';
+  if (tile === '<') return 'Stairs up';
+  if (tile === 'D') return 'Door';
+  if (tile === 'S' || tile === 'X') return 'Stairs up to Hearthwatch';
+  return null;
+}
+
 export function tileAt(floor: number, x: number, y: number): string {
   if (x < 0 || y < 0 || x >= 16 || y >= 16) return '#';
   return FLOOR_MAPS[floor][y][x];

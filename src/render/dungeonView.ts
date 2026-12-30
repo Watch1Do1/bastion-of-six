@@ -1,9 +1,9 @@
-import { CHESTS, SECRET_DOORS, TRAPS, tileAt } from '../data/dungeon';
-import { COMBAT_SIGHT, lightProfile, type LightProfile } from '../data/light';
+import { CHESTS, SECRET_DOORS, TRAPS, dungeonFeatureLabel, tileAt } from '../data/dungeon';
+import { COMBAT_SIGHT, type LightProfile } from '../data/light';
 import { materialForFloor, type FloorMaterial } from '../data/materials';
 import { monsterTemplate } from '../data/monsters';
 import type { MonsterCategory } from '../rules/types';
-import { activeLight, isSecretClosed, isWalkable, lightStepsLeft, viewDepth } from '../rules/explore';
+import { activeLight, isSecretClosed, isWalkable, viewDepth } from '../rules/explore';
 import { artImage, monsterArt, preloadArt, surfaceArt } from './artAssets';
 import type { DungeonRun, Facing, GameState } from '../rules/types';
 
@@ -32,7 +32,8 @@ function shade(
 ): string {
   const reach = Math.max(1, profile.viewDepth);
   const dist = Math.min(1, depth / (reach + 0.35));
-  const falloff = Math.max(0.34, profile.clarity * (1 - dist * (0.34 + (1 - profile.clarity) * 0.22)));
+  const floor = profile.id === 'ambient' ? 0.62 : 0.5;
+  const falloff = Math.max(floor, profile.clarity * (1 - dist * (0.28 + (1 - profile.clarity) * 0.18)));
   let r = base[0] * falloff;
   let g = base[1] * falloff;
   let b = base[2] * falloff;
@@ -46,9 +47,9 @@ function shade(
     b = Math.min(255, b * 1.04);
   }
   if (face === 'side') {
-    r *= 0.74;
-    g *= 0.74;
-    b *= 0.78;
+    r *= 0.86;
+    g *= 0.86;
+    b *= 0.88;
   } else if (face === 'ceiling') {
     r *= 0.78;
     g *= 0.78;
@@ -162,7 +163,7 @@ function drawWall(
         [x4, y4],
       ],
       fill,
-      depth >= 2 ? 0.08 : 0.16,
+      depth >= 2 ? 0.14 : 0.08,
     );
   } else {
     drawQuad(
@@ -256,35 +257,91 @@ function drawWall(
 
 function drawOpening(
   ctx: CanvasRenderingContext2D,
-  nearX: number,
-  farX: number,
-  nearT: number,
-  nearB: number,
-  farT: number,
-  farB: number,
-  recess: string,
-  edge: string,
+  side: 'left' | 'right',
+  near: { l: number; r: number; t: number; b: number },
+  far: { l: number; r: number; t: number; b: number },
+  material: FloorMaterial,
+  profile: LightProfile,
+  depth: number,
+  farBlocked: boolean,
 ) {
-  drawQuad(
-    ctx,
-    [
-      [nearX, nearT],
-      [farX, farT],
-      [farX, farB],
-      [nearX, nearB],
-    ],
-    recess,
-  );
-  ctx.strokeStyle = edge;
-  ctx.lineWidth = 2.2;
-  ctx.beginPath();
-  ctx.moveTo(nearX, nearT);
-  ctx.lineTo(nearX, nearB);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(farX, farT);
-  ctx.lineTo(farX, farB);
-  ctx.stroke();
+  const nearX = side === 'left' ? near.l : near.r;
+  const farX = side === 'left' ? far.l : far.r;
+  const outward = side === 'left' ? -1 : 1;
+  const spanNear = Math.max(48, (near.r - near.l) * 0.42);
+  const spanFar = Math.max(28, (far.r - far.l) * 0.42);
+  const outerNear = nearX + outward * spanNear;
+  const outerFar = farX + outward * spanFar;
+  const floorColor = shade(depth, profile, material.floor, 'floor');
+  const ceilColor = shade(depth, profile, material.ceiling, 'ceiling');
+  const wallColor = shade(depth + 1, profile, material.wallFront, 'front');
+  const mortar = shade(depth, profile, material.mortar, 'side');
+  const edge = shade(depth, profile, material.wallFront, 'edge');
+  const floorArt = surfaceArt(material.id, 'floor');
+  const ceilArt = surfaceArt(material.id, 'ceiling');
+  const floorLineNear = near.b - (near.b - near.t) * 0.34;
+  const floorLineFar = far.b - (far.b - far.t) * 0.34;
+  const ceilLineNear = near.t + (near.b - near.t) * 0.24;
+  const ceilLineFar = far.t + (far.b - far.t) * 0.24;
+  const ceilQuad: [number, number][] = [
+    [nearX, near.t],
+    [farX, far.t],
+    [farX, ceilLineFar],
+    [nearX, ceilLineNear],
+  ];
+  const floorQuad: [number, number][] = [
+    [nearX, floorLineNear],
+    [farX, floorLineFar],
+    [farX, far.b],
+    [nearX, near.b],
+  ];
+  const backQuad: [number, number][] = [
+    [nearX, ceilLineNear],
+    [farX, ceilLineFar],
+    [farX, floorLineFar],
+    [nearX, floorLineNear],
+  ];
+  if (ceilArt) drawTexturedQuad(ctx, ceilArt, ceilQuad, ceilColor, 0.08);
+  else drawQuad(ctx, ceilQuad, ceilColor);
+  if (floorArt) drawTexturedQuad(ctx, floorArt, floorQuad, floorColor, 0.06);
+  else drawQuad(ctx, floorQuad, floorColor);
+  if (farBlocked) {
+    drawWall(ctx, nearX, ceilLineNear, farX, ceilLineFar, farX, floorLineFar, nearX, floorLineNear, wallColor, mortar, edge, material, depth + 1);
+  } else {
+    drawQuad(ctx, backQuad, shade(depth + 2, profile, material.fog, 'ceiling'));
+    if (floorArt) drawTexturedQuad(ctx, floorArt, floorQuad, shade(depth + 1, profile, material.floor, 'floor'), 0.1);
+  }
+  if (!farBlocked) {
+    const deeperNear = outerNear + outward * spanNear * 0.55;
+    const deeperFar = outerFar + outward * spanFar * 0.55;
+    const deeperFloor: [number, number][] = [
+      [outerNear, floorLineNear],
+      [outerFar, floorLineFar],
+      [deeperFar, floorLineFar - (far.b - far.t) * 0.06],
+      [deeperNear, floorLineNear - (near.b - near.t) * 0.06],
+    ];
+    if (floorArt) drawTexturedQuad(ctx, floorArt, deeperFloor, shade(depth + 1, profile, material.floor, 'floor'), 0.12);
+    else drawQuad(ctx, deeperFloor, shade(depth + 1, profile, material.floor, 'floor'));
+    drawWall(
+      ctx,
+      deeperNear,
+      ceilLineNear,
+      deeperFar,
+      ceilLineFar,
+      deeperFar,
+      floorLineFar,
+      deeperNear,
+      floorLineNear,
+      shade(depth + 2, profile, material.wallFront, 'front'),
+      mortar,
+      edge,
+      material,
+      depth + 2,
+    );
+  }
+  const jamb = Math.max(7, spanNear * 0.1);
+  drawWall(ctx, nearX, near.t, nearX + outward * jamb, near.t, nearX + outward * jamb, near.b, nearX, near.b, wallColor, mortar, edge, material, depth);
+  drawWall(ctx, farX, far.t, farX + outward * jamb * 0.75, far.t, farX + outward * jamb * 0.75, far.b, farX, far.b, wallColor, mortar, edge, material, depth + 1);
 }
 
 function drawSurfacePattern(
@@ -349,15 +406,63 @@ export function fitCanvasToWrap(canvas: HTMLCanvasElement): void {
 
 export function combatEnemyLayout(count: number, w: number, h: number): { x: number; y: number; r: number }[] {
   const n = Math.max(1, count);
-  const spread = n <= 1 ? 0 : Math.min(0.28, 0.62 / (n - 1));
+  const spread = n <= 1 ? 0 : Math.min(0.24, 0.68 / (n - 1));
   const start = 0.5 - ((n - 1) * spread) / 2;
-  const y = Math.max(72, h - 46);
-  const r = Math.max(34, Math.min(w, h) * 0.16);
+  const y = h * 0.58;
+  const r = Math.max(56, Math.min(w, h) * 0.22);
   return Array.from({ length: count }, (_, i) => ({
     x: w * (start + i * spread),
     y,
     r,
   }));
+}
+
+function drawBattleBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, timeMs: number): void {
+  const sky = ctx.createLinearGradient(0, 0, 0, h);
+  sky.addColorStop(0, '#1c2834');
+  sky.addColorStop(0.58, '#243444');
+  sky.addColorStop(1, '#141c24');
+  ctx.fillStyle = sky;
+  ctx.fillRect(0, 0, w, h);
+  const brickW = Math.max(42, w / 16);
+  const brickH = Math.max(22, h / 14);
+  for (let row = 0; row < Math.ceil((h * 0.68) / brickH); row++) {
+    const offset = row % 2 === 0 ? 0 : brickW / 2;
+    for (let col = -1; col < Math.ceil(w / brickW) + 1; col++) {
+      const shade = 28 + ((row * 7 + col * 3) % 9);
+      ctx.fillStyle = `rgb(${shade + 8}, ${shade + 16}, ${shade + 24})`;
+      ctx.fillRect(col * brickW + offset + 1, row * brickH + 1, brickW - 2, brickH - 2);
+    }
+  }
+  ctx.fillStyle = '#1a242e';
+  ctx.fillRect(0, h * 0.66, w, h * 0.34);
+  ctx.strokeStyle = 'rgba(170, 190, 210, 0.16)';
+  ctx.lineWidth = 1;
+  for (let y = h * 0.68; y < h; y += 16) {
+    ctx.beginPath();
+    ctx.moveTo(0, y);
+    ctx.lineTo(w, y);
+    ctx.stroke();
+  }
+  for (let x = 0; x < w; x += 48) {
+    ctx.beginPath();
+    ctx.moveTo(x, h * 0.66);
+    ctx.lineTo(x + 18, h);
+    ctx.stroke();
+  }
+  const torch = 0.12 + Math.sin(timeMs / 220) * 0.03;
+  ctx.fillStyle = `rgba(232, 176, 84, ${torch})`;
+  ctx.beginPath();
+  ctx.ellipse(w * 0.12, h * 0.28, 18, 28, 0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.beginPath();
+  ctx.ellipse(w * 0.88, h * 0.28, 18, 28, 0, 0, Math.PI * 2);
+  ctx.fill();
+  const glow = ctx.createRadialGradient(w / 2, h * 0.4, 20, w / 2, h * 0.48, h * 0.72);
+  glow.addColorStop(0, 'rgba(150, 180, 210, 0.18)');
+  glow.addColorStop(1, 'rgba(8, 12, 18, 0.42)');
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
 }
 
 export function enemyHitsForState(state: GameState, w: number, h: number): EnemyHit[] {
@@ -374,6 +479,7 @@ export function drawDungeonView(
   selectedEnemyId: string | null = null,
   combatMessage: string | null = null,
   combatView: CombatView | null = null,
+  spellAiming = false,
 ): void {
   const ctx = canvas.getContext('2d');
   const run = state.dungeon;
@@ -386,8 +492,16 @@ export function drawDungeonView(
   const shake = feedback?.kind === 'bump' && age < 280 ? Math.sin(age / 18) * (1 - age / 280) * 10 : 0;
   ctx.save();
   ctx.translate(shake, feedback?.kind === 'move' && age < 220 ? (1 - age / 220) * 6 : 0);
-  const combatLit = !!state.combat;
-  const profile = combatLit ? COMBAT_SIGHT : activeLight(run);
+  if (state.combat) {
+    drawBattleBackdrop(ctx, w, h, timeMs);
+    drawEnemies(ctx, state, w, h, timeMs, selectedEnemyId, combatView, spellAiming);
+    const line = combatMessage || state.combat.banner;
+    if (line) drawCombatBanner(ctx, line, w);
+    ctx.restore();
+    return;
+  }
+  const combatLit = false;
+  const profile = activeLight(run);
   const lit = combatLit || profile.id !== 'ambient';
   const depthMax = combatLit ? COMBAT_SIGHT.viewDepth : viewDepth(run);
   const material = materialForFloor(run.floorIndex);
@@ -401,7 +515,7 @@ export function drawDungeonView(
   const fwd = FACING_DELTA[run.facing];
 
   const plane = (depth: number) => {
-    const scale = 1 / (1 + depth * 0.58);
+    const scale = 1.16 / (1 + depth * 0.56);
     const halfW = w * 0.5 * scale;
     const halfH = h * 0.5 * scale;
     return {
@@ -434,7 +548,6 @@ export function drawDungeonView(
     const edge = shade(d, profile, material.wallFront, 'edge');
     const floorColor = shade(d, profile, material.floor, 'floor');
     const ceilColor = shade(d, profile, material.ceiling, 'ceiling');
-    const recess = shade(d + 1, profile, material.fog, 'ceiling');
 
     const ceilingArt = surfaceArt(material.id, 'ceiling');
     const floorArt = surfaceArt(material.id, 'floor');
@@ -450,12 +563,12 @@ export function drawDungeonView(
       [far.r, far.b],
       [far.l, far.b],
     ];
-    if (ceilingArt) drawTexturedQuad(ctx, ceilingArt, ceilingQuad, ceilColor, lit ? 0.16 : 0.48);
+    if (ceilingArt) drawTexturedQuad(ctx, ceilingArt, ceilingQuad, ceilColor, lit ? 0.16 : 0.22);
     else {
       drawQuad(ctx, ceilingQuad, ceilColor);
       drawSurfacePattern(ctx, near.l, near.r, far.l, far.r, near.t, far.t, mortar, 'ceiling');
     }
-    if (floorArt) drawTexturedQuad(ctx, floorArt, floorQuad, floorColor, lit ? 0.12 : 0.42);
+    if (floorArt) drawTexturedQuad(ctx, floorArt, floorQuad, floorColor, lit ? 0.12 : 0.2);
     else {
       drawQuad(ctx, floorQuad, floorColor);
       drawSurfacePattern(ctx, near.l, near.r, far.l, far.r, near.b, far.b, mortar, 'floor');
@@ -468,20 +581,27 @@ export function drawDungeonView(
     if (leftBlocked) {
       drawWall(ctx, near.l, near.t, far.l, far.t, far.l, far.b, near.l, near.b, wallDark, mortar, edge, material, d);
     } else {
-      drawOpening(ctx, near.l, far.l, near.t, near.b, far.t, far.b, recess, edge);
+      const sideX = cellX + left.dx;
+      const sideY = cellY + left.dy;
+      const farBlocked = !isWalkable(run, run.floorIndex, sideX + left.dx, sideY + left.dy);
+      drawOpening(ctx, 'left', near, far, material, profile, d, farBlocked);
     }
     if (rightBlocked) {
       drawWall(ctx, near.r, near.t, far.r, far.t, far.r, far.b, near.r, near.b, wallDark, mortar, edge, material, d);
     } else {
-      drawOpening(ctx, near.r, far.r, near.t, near.b, far.t, far.b, recess, edge);
+      const sideX = cellX + right.dx;
+      const sideY = cellY + right.dy;
+      const farBlocked = !isWalkable(run, run.floorIndex, sideX + right.dx, sideY + right.dy);
+      drawOpening(ctx, 'right', near, far, material, profile, d, farBlocked);
     }
 
     const tile = tileAt(run.floorIndex, cellX, cellY);
+    const feature = dungeonFeatureLabel(run.floorIndex, tile);
     if (d > 0 && (tile === '>' || tile === '<')) {
-      drawStairs(ctx, tile === '>', cx, far, profile, d);
+      drawStairs(ctx, tile === '>', cx, far, profile, d, feature ?? (tile === '>' ? 'Stairs down' : 'Stairs up'), d <= 1);
     }
     if (d > 0 && (tile === 'S' || tile === 'X' || tile === 'D')) {
-      drawExitDoor(ctx, cx, far, profile, d, tile === 'D' ? 'DOOR' : 'EXIT TO HEARTHWATCH');
+      drawExitDoor(ctx, cx, far, profile, d, feature ?? 'Door', d <= 1);
     }
     const chest = CHESTS.find((c) => c.floor === run.floorIndex && c.x === cellX && c.y === cellY);
     const cacheVisible = chest && (!chest.hidden || run.revealedCaches.includes(chest.id) || run.detectUntilStep >= run.steps);
@@ -518,62 +638,36 @@ export function drawDungeonView(
   }
 
   const fog = ctx.createLinearGradient(0, 0, 0, h);
-  const fogAlpha = lit ? 0.18 + (1 - profile.clarity) * 0.12 : 0.42;
+  const fogAlpha = lit ? 0.18 + (1 - profile.clarity) * 0.12 : 0.16;
   fog.addColorStop(0, `rgba(${material.fog[0]},${material.fog[1]},${material.fog[2]},${fogAlpha})`);
   fog.addColorStop(0.45, 'rgba(0,0,0,0)');
   fog.addColorStop(1, `rgba(${material.fog[0]},${material.fog[1]},${material.fog[2]},${fogAlpha * 0.7})`);
   ctx.fillStyle = fog;
   ctx.fillRect(0, 0, w, h);
 
+  const glow = ctx.createRadialGradient(cx, h * 0.62, h * 0.08, cx, h * 0.55, h * (lit ? 0.92 : 0.62));
   if (lit) {
-    const glow = ctx.createRadialGradient(w * 0.16, h * 0.38, 8, w * 0.16, h * 0.38, w * 0.36);
-    glow.addColorStop(0, `rgba(168, 184, 196, ${0.1 * flicker})`);
-    glow.addColorStop(1, 'rgba(0,0,0,0)');
-    ctx.fillStyle = glow;
-    ctx.fillRect(0, 0, w, h);
-    ctx.fillStyle = '#8aa0b4';
-    ctx.beginPath();
-    ctx.ellipse(w * 0.12, h * 0.4, 7, 11, 0, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#e4eef6';
-    ctx.beginPath();
-    ctx.ellipse(w * 0.12, h * 0.38, 3, 5, 0, 0, Math.PI * 2);
-    ctx.fill();
+    const warm = profile.warmth;
+    glow.addColorStop(0, `rgba(${Math.round(210 + warm * 30)}, ${Math.round(150 + warm * 40)}, ${Math.round(80 + warm * 20)}, ${0.16 * flicker})`);
+    glow.addColorStop(0.45, `rgba(120, 130, 150, ${0.05 * flicker})`);
+    glow.addColorStop(1, 'rgba(8, 12, 22, 0.28)');
   } else {
-    ctx.fillStyle = 'rgba(10, 16, 28, 0.28)';
-    ctx.fillRect(0, 0, w, h);
+    glow.addColorStop(0, 'rgba(90, 100, 112, 0.06)');
+    glow.addColorStop(0.55, 'rgba(8, 12, 20, 0.12)');
+    glow.addColorStop(1, 'rgba(4, 8, 16, 0.34)');
   }
+  ctx.fillStyle = glow;
+  ctx.fillRect(0, 0, w, h);
 
-  if (run.lightKind === 'torch') {
-    const left = lightStepsLeft(run);
-    const torch = artImage('light_torch');
-    if (torch && left > 0) {
-      const duration = Math.max(1, lightProfile('torch').durationSteps);
-      const fade = Math.max(0, Math.min(1, left / duration));
-      const torchH = h * 0.78;
-      const torchW = torchH * (torch.width / Math.max(1, torch.height));
-      ctx.save();
-      ctx.globalAlpha = (lit ? 0.18 : 0.06) + 0.42 * fade;
-      ctx.drawImage(torch, -torchW * 0.18, h * 0.16, torchW, torchH);
-      ctx.restore();
-    }
-  }
-
-  const vig = ctx.createRadialGradient(cx, cy, h * 0.28, cx, cy, h * 0.9);
+  const vig = ctx.createRadialGradient(cx, cy, h * 0.34, cx, cy, h * 0.95);
   vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, lit ? 'rgba(0,0,0,0.28)' : 'rgba(4,8,16,0.55)');
+  vig.addColorStop(1, lit ? 'rgba(0,0,0,0.16)' : 'rgba(4,8,16,0.22)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, w, h);
 
   const standing = tileAt(run.floorIndex, run.x, run.y);
-  if (!state.combat && (standing === '>' || standing === '<' || standing === 'S' || standing === 'X')) {
+  if (!state.combat && dungeonFeatureLabel(run.floorIndex, standing)) {
     drawStandingFeature(ctx, standing, w, h, run.floorIndex);
-  }
-
-  if (state.combat) {
-    drawEnemies(ctx, state, w, h, timeMs, selectedEnemyId, combatView);
-    const line = combatMessage || state.combat.banner;
-    if (line) drawCombatBanner(ctx, line, w);
   }
 
   drawCompass(ctx, run.facing, w, feedback, age);
@@ -675,19 +769,14 @@ function drawStandingFeature(
   floorIndex: number,
 ) {
   const cx = w / 2;
-  const label =
-    tile === '>'
-      ? 'STAIRS DOWN UNDERFOOT'
-      : tile === '<'
-        ? 'STAIRS UP UNDERFOOT'
-        : floorIndex === 0
-          ? 'EXIT STAIR UNDERFOOT'
-          : '';
+  const feature = dungeonFeatureLabel(floorIndex, tile);
+  const label = feature ?? '';
   if (!label) return;
+  const boxW = Math.max(264, label.length * 9 + 28);
   ctx.fillStyle = 'rgba(12, 10, 8, 0.82)';
-  ctx.fillRect(cx - 132, h - 78, 264, 28);
+  ctx.fillRect(cx - boxW / 2, h - 78, boxW, 28);
   ctx.strokeStyle = '#c9a227';
-  ctx.strokeRect(cx - 132, h - 78, 264, 28);
+  ctx.strokeRect(cx - boxW / 2, h - 78, boxW, 28);
   ctx.fillStyle = tile === '<' ? '#d8f0ff' : '#ffe08a';
   ctx.font = 'bold 14px Cinzel, serif';
   ctx.textAlign = 'center';
@@ -701,15 +790,19 @@ function drawStairs(
   far: { l: number; r: number; t: number; b: number; scale: number },
   profile: LightProfile,
   d: number,
+  label: string,
+  showLabel: boolean,
 ) {
   const stairsArt = artImage(down ? 'stairs_down' : 'stairs_up');
   if (stairsArt) {
-    const height = Math.max(28, (far.b - far.t) * 0.58);
-    drawSprite(ctx, stairsArt, cx, far.b - 2, height, Math.max(0.5, 1 - d * 0.1));
-    ctx.fillStyle = down ? '#f0d080' : '#d8f0ff';
-    ctx.font = `${Math.max(11, 15 * far.scale * 2)}px Cinzel, serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText(down ? 'STAIRS DOWN' : 'STAIRS UP', cx, far.t + 18);
+    const height = Math.max(36, (far.b - far.t) * 0.7);
+    drawSprite(ctx, stairsArt, cx, far.b - 2, height, Math.max(0.62, 1 - d * 0.08));
+    if (showLabel) {
+      ctx.fillStyle = down ? '#f0d080' : '#d8f0ff';
+      ctx.font = `${Math.max(12, 16 * far.scale * 2)}px Cinzel, serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(label, cx, far.t + 18);
+    }
     return;
   }
   const width = Math.max(36, (far.r - far.l) * 0.46);
@@ -728,7 +821,7 @@ function drawStairs(
   ctx.fillStyle = down ? '#f0d080' : '#d8f0ff';
   ctx.font = `${Math.max(11, 15 * far.scale * 2)}px Cinzel, serif`;
   ctx.textAlign = 'center';
-  ctx.fillText(down ? 'STAIRS DOWN' : 'STAIRS UP', cx, far.t + 18);
+  if (showLabel) ctx.fillText(label, cx, far.t + 18);
 }
 
 function drawExitDoor(
@@ -737,16 +830,19 @@ function drawExitDoor(
   far: { l: number; r: number; t: number; b: number; scale: number },
   profile: LightProfile,
   d: number,
-  label = 'EXIT TO HEARTHWATCH',
+  label = 'Door',
+  showLabel = false,
 ) {
-  const doorArt = artImage(label === 'DOOR' ? 'door_wood' : 'exit_hearthwatch');
+  const doorArt = artImage(label === 'Door' ? 'door_wood' : 'exit_hearthwatch');
   if (doorArt) {
-    const height = Math.max(36, (far.b - far.t) * 0.72);
-    drawSprite(ctx, doorArt, cx, far.b - 2, height, Math.max(0.5, 1 - d * 0.1));
-    ctx.fillStyle = '#ffe08a';
-    ctx.font = `${Math.max(11, 14 * far.scale * 2)}px Cinzel, serif`;
-    ctx.textAlign = 'center';
-    ctx.fillText(label, cx, far.b - height - 8);
+    const height = Math.max(48, (far.b - far.t) * 0.82);
+    drawSprite(ctx, doorArt, cx, far.b - 2, height, Math.max(0.7, 1 - d * 0.08));
+    if (showLabel) {
+      ctx.fillStyle = '#ffe08a';
+      ctx.font = `${Math.max(12, 15 * far.scale * 2)}px Cinzel, serif`;
+      ctx.textAlign = 'center';
+      ctx.fillText(label, cx, far.b - height - 8);
+    }
     return;
   }
   const dw = Math.max(28, (far.r - far.l) * 0.28);
@@ -766,7 +862,7 @@ function drawExitDoor(
   ctx.fill();
   ctx.font = `${Math.max(11, 14 * far.scale * 2)}px Cinzel, serif`;
   ctx.textAlign = 'center';
-  ctx.fillText(label, cx, y - 6);
+  if (showLabel) ctx.fillText(label, cx, y - 6);
 }
 
 function categoryColors(category: MonsterCategory): { head: string; body: string } {
@@ -833,11 +929,11 @@ function drawEnemies(
   timeMs: number,
   selectedEnemyId: string | null,
   combatView: CombatView | null = null,
+  spellAiming = false,
 ) {
   const enemies = state.combat?.enemies.filter((e) => (combatView?.enemyHp[e.id] ?? e.hp) > 0) ?? [];
   const slots = combatEnemyLayout(enemies.length, w, h);
   enemies.forEach((enemy, i) => {
-    const shownHp = combatView?.enemyHp[enemy.id] ?? enemy.hp;
     const impact = !combatView?.showResult
       ? undefined
       : [...(state.combat?.impacts ?? [])].reverse().find((hit) => {
@@ -850,17 +946,17 @@ function drawEnemies(
     const slot = slots[i];
     const x = slot.x + shake;
     const y = slot.y + Math.sin(timeMs / 300 + i) * 3;
-    const scale = Math.max(0.72, Math.min(1.1, h / 240));
+    const scale = 1;
     const selected = selectedEnemyId === enemy.id;
     const attacking = combatView ? combatView.actorId === enemy.id : state.combat?.lastActorId === enemy.id;
     const targeted = combatView?.targetId === enemy.id;
     const monster = monsterArt(enemy.templateId);
-    const size = Math.min(enemy.templateId === 'boss_warden' ? 210 : 168, Math.max(96, h - 36)) * scale;
+    const size = Math.min(enemy.templateId === 'boss_warden' ? 360 : 290, Math.max(170, h * 0.72));
     ctx.save();
     ctx.translate(x, y);
-    if (selected || attacking || targeted) {
-      ctx.strokeStyle = attacking ? '#ff8a70' : targeted ? '#9ad0ff' : '#ffe08a';
-      ctx.lineWidth = attacking || targeted ? 4 : 3;
+    if (selected || attacking || targeted || spellAiming) {
+      ctx.strokeStyle = spellAiming ? '#7ec8ff' : attacking ? '#ff8a70' : targeted ? '#9ad0ff' : '#ffe08a';
+      ctx.lineWidth = spellAiming || attacking || targeted ? 4 : 3;
       ctx.beginPath();
       ctx.ellipse(0, -size * 0.48, size * 0.42, size * 0.5, 0, 0, Math.PI * 2);
       ctx.stroke();
@@ -878,18 +974,6 @@ function drawEnemies(
       drawMonsterShape(ctx, enemy.category ?? (enemy.undead ? 'undead' : 'humanoid'), enemy.templateId);
     }
     ctx.restore();
-    ctx.fillStyle = selected ? '#ffe08a' : '#f4ead4';
-    ctx.font = `${Math.max(11, Math.round(h * 0.048))}px Cinzel, serif`;
-    ctx.textAlign = 'center';
-    const labelY = Math.min(h - 28, y + 14);
-    ctx.fillText(enemy.name, x, labelY);
-    ctx.fillText(`${shownHp}/${enemy.maxHp}`, x, labelY + 13);
-    const pct = shownHp / enemy.maxHp;
-    const barY = Math.min(h - 8, labelY + 18);
-    ctx.fillStyle = '#2a1810';
-    ctx.fillRect(x - 36, barY, 72, 8);
-    ctx.fillStyle = selected ? '#e6c56a' : '#c4453c';
-    ctx.fillRect(x - 36, barY, 72 * pct, 8);
     if (fresh && impact) {
       ctx.fillStyle = impact.text.startsWith('MISS')
         ? '#f4f4f4'
@@ -917,7 +1001,7 @@ export function drawAutomap(canvas: HTMLCanvasElement, run: DungeonRun): void {
   const cell = size / view;
   const originX = run.x - Math.floor(view / 2);
   const originY = run.y - Math.floor(view / 2);
-  ctx.fillStyle = '#12100e';
+  ctx.fillStyle = '#d9c297';
   ctx.fillRect(0, 0, size, size);
   const revealed = run.revealed[run.floorIndex];
   for (let vy = 0; vy < view; vy++) {
@@ -925,9 +1009,13 @@ export function drawAutomap(canvas: HTMLCanvasElement, run: DungeonRun): void {
       const x = originX + vx;
       const y = originY + vy;
       if (x < 0 || y < 0 || x > 15 || y > 15) continue;
-      if (!revealed?.[y]?.[x]) continue;
+      if (!revealed?.[y]?.[x]) {
+        ctx.fillStyle = '#3a2c1c';
+        ctx.fillRect(vx * cell, vy * cell, cell - 1, cell - 1);
+        continue;
+      }
       const walk = isWalkable(run, run.floorIndex, x, y);
-      ctx.fillStyle = walk ? '#8a7350' : '#3a3024';
+      ctx.fillStyle = walk ? '#efdfb8' : '#6c5638';
       ctx.fillRect(vx * cell, vy * cell, cell - 1, cell - 1);
       const tile = tileAt(run.floorIndex, x, y);
       if (tile === '>') drawMapGlyph(ctx, vx * cell, vy * cell, cell, 'down');
@@ -961,8 +1049,8 @@ export function drawAutomap(canvas: HTMLCanvasElement, run: DungeonRun): void {
   ctx.save();
   ctx.translate(px, py);
   ctx.rotate(angle);
-  ctx.fillStyle = '#ffe08a';
-  ctx.strokeStyle = '#2a2010';
+  ctx.fillStyle = '#a52f25';
+  ctx.strokeStyle = '#3b2116';
   ctx.lineWidth = 1.5;
   ctx.beginPath();
   ctx.moveTo(cell * 0.48, 0);
@@ -973,11 +1061,11 @@ export function drawAutomap(canvas: HTMLCanvasElement, run: DungeonRun): void {
   ctx.fill();
   ctx.stroke();
   ctx.restore();
-  ctx.fillStyle = '#f4ead4';
+  ctx.fillStyle = '#49351f';
   ctx.font = '12px Cinzel, serif';
   ctx.textAlign = 'center';
   ctx.fillText('N', size / 2, 12);
-  ctx.fillStyle = '#ffe08a';
+  ctx.fillStyle = '#6a3a18';
   ctx.font = 'bold 12px Cinzel, serif';
   ctx.fillText(['N', 'E', 'S', 'W'][run.facing], px + dir.dx * cell * 0.72, py + dir.dy * cell * 0.72 + 4);
 }

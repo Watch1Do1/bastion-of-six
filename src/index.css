@@ -324,6 +324,30 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
 .chest-visual { width: 120px; margin: 0.6rem 0 0.8rem; }
 .chest-lid { height: 18px; background: #8a5a28; border: 1px solid #e0c070; border-bottom: 0; }
 .chest-body { height: 52px; background: #6a431c; border: 1px solid #e0c070; }
+.chest-layout { grid-template-columns: minmax(0, 1.35fr) minmax(340px, 0.9fr); }
+.chest-stage {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 260px;
+  margin: 0.4rem 0 0.7rem;
+  background: radial-gradient(circle at 50% 42%, rgba(232, 196, 120, 0.22), rgba(12, 10, 8, 0.2) 42%, #0c0a08 78%);
+  border: 1px solid #3a2c1c;
+}
+.chest-stage .chest-visual { width: auto; margin: 0; }
+.chest-stage .chest-art { width: auto; height: 250px; max-width: min(420px, 86%); object-fit: contain; margin: 0; filter: drop-shadow(0 0 18px rgba(232, 196, 120, 0.35)); }
+.chest-stage .chest-lid { width: 180px; height: 28px; }
+.chest-stage .chest-body { width: 180px; height: 110px; }
+.chest-status { text-align: center; margin: 0.2rem 0 0.6rem; }
+.who-tries { display: flex; flex-direction: column; gap: 0.35rem; align-items: center; margin-bottom: 0.6rem; }
+.who-chips { display: flex; flex-wrap: wrap; gap: 0.4rem; justify-content: center; }
+.who-chip { display: flex; align-items: center; gap: 0.35rem; padding: 0.2rem 0.45rem 0.2rem 0.2rem; }
+.who-chip img { width: 36px; height: 36px; object-fit: cover; }
+.who-chip.selected { border-color: #ffe08a; box-shadow: 0 0 0 1px #ffe08a; }
+.chest-actions { display: flex; flex-wrap: wrap; gap: 0.45rem; justify-content: center; }
+.chest-actions button { min-height: 2.6rem; min-width: 8.5rem; font-size: 1rem; }
+.chest-layout .slot-card { min-height: 92px; }
+.chest-layout .slot-portrait, .chest-layout .ally-card img { width: 72px; height: 72px; }
 .chest-log { height: 140px; margin-top: 0.7rem; }
 .gold-count { display: flex; align-items: baseline; gap: 0.6rem; margin: 0.4rem 0 0.7rem; }
 .gold-count strong { font-size: 2rem; color: var(--gold-2); font-family: Cinzel, serif; }
@@ -732,7 +756,7 @@ input, select {
 .ready-flag { color: #f0d080; font-weight: 700; }
 .item-icon { width: 36px; height: 36px; object-fit: contain; vertical-align: middle; margin-right: 0.35rem; }
 .store-ware { display: inline-flex; align-items: center; gap: 0.25rem; }
-.chest-art { width: min(280px, 70%); height: auto; display: block; margin: 0.4rem auto; }
+.chest-art { width: auto; height: 250px; display: block; margin: 0.4rem auto; }
 .utility-grid {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
@@ -761,4 +785,67 @@ input, select {
 .play-lock .mode-leader .map-help { display: none; }
 .chat-line { margin: 0.25rem 0; }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; }
-.gender-pick { margin: 0.5rem 0; }
+.portrait-choice-row { align-items: center; }
+.point-rule { margin: 0.2rem 0 0.45rem; color: #f6ead2; }
+.race-bonus {
+  margin: 0.35rem 0 0.55rem;
+  padding: 0.45rem 0.55rem;
+  border: 1px solid #6d5834;
+  background: #16120e;
+}
+.race-bonus-title { margin: 0 0 0.3rem; color: #f0d48a; font-family: Cinzel, serif; }
+.seg-choice { display: flex; gap: 0.35rem; }
+.seg-choice button {
+  flex: 1;
+  background: #241c14;
+  color: #f6ead2;
+  border: 1px solid #8a7040;
+}
+.seg-choice button.selected {
+  background: #3a2c18;
+  border-color: #ffe08a;
+  color: #fff4dc;
+  box-shadow: inset 0 0 0 1px #ffe08a;
+}
+.race-pick, .race-pick-row { margin-top: 0.4rem; }
+.race-pick-row { display: flex; gap: 0.5rem; flex-wrap: wrap; }
+.race-pick { flex: 1; min-width: 140px; }
+.attr-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 168px;
+  gap: 0.45rem;
+  align-items: center;
+  padding: 0.38rem 0;
+  border-bottom: 1px solid #2a241c;
+}
+.attr-name { display: flex; align-items: center; gap: 0.35rem; }
+.attr-final {
+  color: #fff4dc;
+  font-size: 1.55rem;
+  font-weight: 700;
+  line-height: 1.05;
+}
+.attr-small { color: #d9cbb0; font-size: 0.74rem; }
+.race-chip {
+  border: 1px solid #7dcea0;
+  color: #d8f5e4;
+  background: #1a2a20;
+  padding: 0 0.28rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+}
+.race-chip.loss { border-color: #d08070; color: #ffd2c8; background: #2a1814; }
+.attr-step {
+  display: grid;
+  grid-template-columns: 36px 36px;
+  gap: 0.25rem;
+  justify-items: stretch;
+  align-items: center;
+}
+.attr-step button { width: 36px; height: 32px; padding: 0; }
+.attr-step .step-why {
+  grid-column: 1 / -1;
+  color: #f0d48a;
+  font-size: 0.7rem;
+  line-height: 1.2;
+}

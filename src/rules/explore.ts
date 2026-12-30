@@ -151,25 +151,86 @@ function markSeen(run: DungeonRun, x: number, y: number): void {
   run.revealed[floor][y][x] = true;
 }
 
+function blocksSight(run: DungeonRun, floor: number, x: number, y: number): boolean {
+  const tile = tileAt(floor, x, y);
+  if (tile === '#') return true;
+  if (tile === 'D' && isSecretClosed(run, floor, x, y)) return true;
+  return false;
+}
+
+function revealSeenWalls(run: DungeonRun, x: number, y: number): void {
+  for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
+    const nx = x + dx;
+    const ny = y + dy;
+    if (blocksSight(run, run.floorIndex, nx, ny)) markSeen(run, nx, ny);
+  }
+}
+
+function revealVisibleRoom(run: DungeonRun, startX: number, startY: number, depth: number): void {
+  const floor = run.floorIndex;
+  if (blocksSight(run, floor, startX, startY)) {
+    markSeen(run, startX, startY);
+    return;
+  }
+  const queue: { x: number; y: number }[] = [{ x: startX, y: startY }];
+  const seen = new Set<string>([`${startX},${startY}`]);
+  while (queue.length) {
+    const cell = queue.shift()!;
+    const dist = Math.max(Math.abs(cell.x - run.x), Math.abs(cell.y - run.y));
+    if (dist > depth) continue;
+    markSeen(run, cell.x, cell.y);
+    revealSeenWalls(run, cell.x, cell.y);
+    for (const [dx, dy] of [[0, -1], [1, 0], [0, 1], [-1, 0]] as const) {
+      const nx = cell.x + dx;
+      const ny = cell.y + dy;
+      const key = `${nx},${ny}`;
+      if (seen.has(key)) continue;
+      if (Math.max(Math.abs(nx - run.x), Math.abs(ny - run.y)) > depth) continue;
+      seen.add(key);
+      if (blocksSight(run, floor, nx, ny)) {
+        markSeen(run, nx, ny);
+        continue;
+      }
+      queue.push({ x: nx, y: ny });
+    }
+  }
+}
+
 export function revealAround(run: DungeonRun): void {
   const floor = run.floorIndex;
   if (!run.revealed[floor]) run.revealed[floor] = emptyReveal();
   const depth = viewDepth(run);
   markSeen(run, run.x, run.y);
+  revealSeenWalls(run, run.x, run.y);
   const forward = FACING_DELTA[run.facing];
   const left = FACING_DELTA[((run.facing + 3) % 4) as Facing];
   const right = FACING_DELTA[((run.facing + 1) % 4) as Facing];
   for (const side of [left, right]) {
-    markSeen(run, run.x + side.dx, run.y + side.dy);
+    const sx = run.x + side.dx;
+    const sy = run.y + side.dy;
+    markSeen(run, sx, sy);
+    if (!blocksSight(run, floor, sx, sy)) revealVisibleRoom(run, sx, sy, depth);
   }
   for (let i = 1; i <= depth; i++) {
     const x = run.x + forward.dx * i;
     const y = run.y + forward.dy * i;
     if (x < 0 || y < 0 || x >= MAP_SIZE || y >= MAP_SIZE) break;
     markSeen(run, x, y);
-    markSeen(run, x + left.dx, y + left.dy);
-    markSeen(run, x + right.dx, y + right.dy);
-    if (!isWalkable(run, floor, x, y)) break;
+    if (blocksSight(run, floor, x, y)) break;
+    revealSeenWalls(run, x, y);
+    for (const side of [left, right]) {
+      const sx = x + side.dx;
+      const sy = y + side.dy;
+      markSeen(run, sx, sy);
+      if (!blocksSight(run, floor, sx, sy)) revealVisibleRoom(run, sx, sy, depth);
+    }
+  }
+  if (run.detectUntilStep >= run.steps) {
+    for (const door of SECRET_DOORS) {
+      if (door.floor !== floor || run.openedSecrets.includes(door.id)) continue;
+      const dist = Math.max(Math.abs(door.x - run.x), Math.abs(door.y - run.y));
+      if (dist <= Math.max(depth, 3)) markSeen(run, door.x, door.y);
+    }
   }
 }
 
@@ -321,8 +382,8 @@ export function transitionAt(floorIndex: number, tile: string) {
   if (floorIndex === 0 && (tile === 'S' || tile === 'X')) {
     return {
       kind: 'exit' as const,
-      description: 'Daylight leaks down the entry stair. The streets of Hearthwatch wait above.',
-      prompt: 'Return to Hearthwatch?',
+      description: 'Stairs climb up to Hearthwatch. Daylight waits above.',
+      prompt: 'Climb to Hearthwatch?',
     };
   }
   if (tile === '>') {
@@ -596,6 +657,7 @@ export function castExplore(
     if (effect.type === 'detectSecret') {
       run.detectUntilStep = Math.max(run.detectUntilStep, run.steps + (effect.duration ?? 20));
       revealNearbyCaches(next);
+      revealAround(run);
     }
     if (effect.type === 'detectTrap') {
       run.trapSenseUntilStep = Math.max(run.trapSenseUntilStep, run.steps + (effect.duration ?? 20));
@@ -605,6 +667,7 @@ export function castExplore(
       run.magicSenseUntilStep = Math.max(run.magicSenseUntilStep, run.steps + (effect.duration ?? 20));
       run.detectUntilStep = Math.max(run.detectUntilStep, run.steps + (effect.duration ?? 20));
       revealNearbyCaches(next);
+      revealAround(run);
       const touched = partyMembers(next.party).flatMap((member) =>
         member.inventory.filter((item) => !item.isIdentified).map((item) => itemLabelSafe(item)),
       );

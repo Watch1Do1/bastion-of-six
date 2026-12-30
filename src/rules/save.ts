@@ -5,12 +5,29 @@ import { startingHp } from './resources';
 import { heroFromCharacter } from './heroes';
 import { emptyParty, normalizeParty } from './party';
 import { clampAttributes } from '../data/attributes';
-import { SAVE_KEY, type Character, type GameState } from './types';
+import { revealAround } from './explore';
+import { MAP_SIZE, SAVE_KEY, type Character, type GameState } from './types';
 
 type CharacterAttributes = Character['attributes'] & { pie?: number };
 
+function stripIdentityFields(member: Character): Character {
+  const next = { ...member } as Character & { gender?: string; sex?: string };
+  delete next.gender;
+  delete next.sex;
+  return next;
+}
+
 export function serializeState(state: GameState): string {
-  return JSON.stringify(state);
+  const clean: GameState = {
+    ...state,
+    party: state.party.map((member) => (member ? stripIdentityFields(member) : member)) as GameState['party'],
+    heroes: state.heroes.map((hero) => ({
+      ...hero,
+      character: stripIdentityFields(hero.character),
+      mercenaries: hero.mercenaries.map((merc) => ({ ...merc, character: stripIdentityFields(merc.character) })),
+    })),
+  };
+  return JSON.stringify(clean);
 }
 
 function normalizeCharacter(member: Character): Character {
@@ -28,10 +45,10 @@ function normalizeCharacter(member: Character): Character {
     member.controller = member.mercRole ? 'ai' : 'player';
   }
   if (!member.sheetHand) member.sheetHand = 'patrick';
+  const legacy = member as Character & { gender?: string; sex?: string };
+  delete legacy.gender;
+  delete legacy.sex;
   if (!member.portraitId) member.portraitId = defaultPortraitId(member);
-  if (member.gender !== 'male' && member.gender !== 'female') {
-    member.gender = member.portraitId?.endsWith('_02') ? 'male' : 'female';
-  }
   if (member.autoCastLight == null) member.autoCastLight = false;
   if (member.fieldTrained == null) member.fieldTrained = false;
   if (member.fieldHpOwed == null) member.fieldHpOwed = 0;
@@ -127,6 +144,21 @@ export function deserializeState(raw: string): GameState {
     parsed.lastCombatResult.coffer = false;
   }
   if (parsed.dungeon && parsed.dungeon.revealedCaches === undefined) parsed.dungeon.revealedCaches = [];
+  if (parsed.dungeon && !parsed.dungeon.revealed) {
+    const blank = () => Array.from({ length: MAP_SIZE }, () => Array.from({ length: MAP_SIZE }, () => false));
+    parsed.dungeon.revealed = { 0: blank(), 1: blank(), 2: blank() };
+    revealAround(parsed.dungeon);
+  }
+  if (parsed.dungeon?.revealed) {
+    for (const floor of Object.keys(parsed.dungeon.revealed)) {
+      const grid = parsed.dungeon.revealed[Number(floor)];
+      if (!Array.isArray(grid)) continue;
+      for (let y = 0; y < grid.length; y++) {
+        if (!Array.isArray(grid[y])) continue;
+        for (let x = 0; x < grid[y].length; x++) grid[y][x] = !!grid[y][x];
+      }
+    }
+  }
   if (parsed.dungeon && parsed.dungeon.trapSenseUntilStep === undefined) parsed.dungeon.trapSenseUntilStep = -1;
   if (parsed.dungeon && parsed.dungeon.magicSenseUntilStep === undefined) parsed.dungeon.magicSenseUntilStep = -1;
   if (parsed.dungeon && parsed.dungeon.expeditionFights === undefined) parsed.dungeon.expeditionFights = 0;

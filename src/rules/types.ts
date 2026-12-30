@@ -27,7 +27,6 @@ export type Screen =
 export type MercRole = 'guardian' | 'striker' | 'mender' | 'scout';
 export type MercStance = 'aggressive' | 'balanced' | 'cautious';
 export type ControllerKind = 'player' | 'ai';
-export type GenderId = 'male' | 'female';
 export type PlaybackSpeed = 'normal' | 'fast' | 'step';
 export type FightSpace = 'hallway' | 'room';
 export type SurpriseSide = 'party' | 'enemy' | null;
@@ -209,8 +208,6 @@ export interface Character {
   sheetHand?: string;
   /** Placeholder portrait id. Fuller customization can replace this later. */
   portraitId?: string;
-  /** Chosen at creation. Painted portraits are filtered by this. */
-  gender?: GenderId;
   /** Mercenary casts Light on their own when the corridor goes dark or a torch is nearly spent. */
   autoCastLight?: boolean;
   /** Field-trained in the dungeon. The hall still has to finish the lesson. */
@@ -647,7 +644,7 @@ export type GameAction =
   | { type: 'RESPEC_ATTRIBUTES'; characterId: string; attributes: Attributes; humanBonus?: HumanBonusChoice | null }
   | { type: 'COMBAT_ADVANCE_ENEMY' }
   | { type: 'COMBAT_ADVANCE' }
-  | { type: 'COMBAT_TIMEOUT' }
+  | { type: 'COMBAT_TIMEOUT'; spellId?: string; targetId?: string }
   | { type: 'SET_TURN_TIMER'; seconds: number }
   | { type: 'ACK_COMBAT' }
   | { type: 'SET_QUICK_SLOT'; characterId: string; mode: 'combat' | 'explore'; index: 0 | 1 | 2; spellId: string | null }

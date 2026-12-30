@@ -42,41 +42,35 @@ const HUMAN_PORTRAITS: Record<'fighter' | 'cleric' | 'mage' | 'rogue', [PaintedP
   rogue: ['human_rogue_01', 'human_rogue_02'],
 };
 
-export type PortraitGender = 'male' | 'female';
-
-/** Painted set: the first portrait of each calling is female, the second is male. */
-export function portraitGender(id: string): PortraitGender | null {
-  if (id.endsWith('_01')) return 'female';
-  if (id.endsWith('_02')) return 'male';
-  return null;
-}
-
 export function heroPortraitChoices(
   race: RaceId,
   baseClass?: HumanClassId,
   discipline?: DisciplineId,
-  gender?: PortraitGender,
+  showAll = false,
 ): PaintedPortraitId[] {
-  const all =
-    race === 'elf'
-      ? [...ELF_PORTRAITS[discipline === 'verdant' || discipline === 'umbral' ? discipline : 'aether']]
-      : [...HUMAN_PORTRAITS[baseClass === 'cleric' || baseClass === 'mage' || baseClass === 'rogue' ? baseClass : 'fighter']];
-  if (!gender) return all;
-  return all.filter((id) => portraitGender(id) === gender);
+  if (showAll) return [...PAINTED_PORTRAIT_IDS];
+  return race === 'elf'
+    ? [...ELF_PORTRAITS[discipline === 'verdant' || discipline === 'umbral' ? discipline : 'aether']]
+    : [...HUMAN_PORTRAITS[baseClass === 'cleric' || baseClass === 'mage' || baseClass === 'rogue' ? baseClass : 'fighter']];
 }
 
 export function mercPortraitId(role: MercRole): PaintedPortraitId {
   return `merc_${role}`;
 }
 
-export function defaultPortraitId(character: Pick<Character, 'race' | 'baseClass' | 'disciplines' | 'mercRole' | 'gender'>): string {
+export function defaultPortraitId(character: Pick<Character, 'race' | 'baseClass' | 'disciplines' | 'mercRole'>): string {
   if (character.mercRole) return mercPortraitId(character.mercRole);
-  return heroPortraitChoices(character.race, character.baseClass, character.disciplines[0], character.gender)[0];
+  return heroPortraitChoices(character.race, character.baseClass, character.disciplines[0])[0];
 }
 
-export function portraitChoicesFor(character: Character): string[] {
+export function portraitChoicesFor(character: Character, showAll = false): string[] {
+  if (showAll) return [...PAINTED_PORTRAIT_IDS];
   if (character.mercRole) return [mercPortraitId(character.mercRole)];
-  return heroPortraitChoices(character.race, character.baseClass, character.disciplines[0], character.gender);
+  const choices = heroPortraitChoices(character.race, character.baseClass, character.disciplines[0]);
+  if (character.portraitId && isPaintedPortraitId(character.portraitId) && !choices.includes(character.portraitId)) {
+    return [...choices, character.portraitId];
+  }
+  return choices;
 }
 
 export const PORTRAIT_LABELS: Record<PaintedPortraitId, string> = {

@@ -334,7 +334,7 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
     case 'COMBAT_ADVANCE':
       return combatAdvance(state);
     case 'COMBAT_TIMEOUT':
-      return combatTimeout(state);
+      return combatTimeout(state, action.spellId, action.targetId);
     case 'SET_TURN_TIMER':
       return setTurnTimer(state, action.seconds);
     case 'SET_QUICK_SLOT':

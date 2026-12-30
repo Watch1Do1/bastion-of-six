@@ -2,8 +2,13 @@ import { describe, expect, it } from 'vitest';
 import { applyAction } from '../rules/reducer';
 import { createNewGame } from '../rules/newGame';
 import { createCharacter } from '../rules/character';
-import { lightStepsLeft, viewDepth } from '../rules/explore';
+import { lightStepsLeft, revealAround, viewDepth } from '../rules/explore';
+import { dungeonFeatureLabel } from '../data/dungeon';
+import { deserializeState, serializeState } from '../rules/save';
+import { transitionAt } from '../rules/explore';
 import { LIGHT_PROFILES } from '../data/light';
+import { accuracyInFight, partyLit } from '../rules/fallen';
+import { characterAccuracy } from '../rules/derived';
 import { STORE_STOCK } from '../data/items';
 import { beginCombat } from '../rules/combat';
 import { materialForFloor } from '../data/materials';
@@ -50,7 +55,7 @@ describe('dungeon light and sight', () => {
   it('keeps unlit sight short and lets a torch open a shorter, briefer light than a good spell', () => {
     let state = fighterState();
     state = applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
-    expect(viewDepth(state.dungeon!)).toBe(2);
+    expect(viewDepth(state.dungeon!)).toBe(1);
     const torch = state.party[0]!.inventory.find((item) => item.templateId === 'con_torch')!;
     state = applyAction(state, {
       type: 'USE_ITEM',
@@ -82,7 +87,7 @@ describe('dungeon light and sight', () => {
     state = applyAction(state, { type: 'MOVE', dir: 'forward', now: 900 }).state;
     expect(state.screen).toBe('dungeon');
     expect(state.dungeon?.lightKind).toBeNull();
-    expect(viewDepth(state.dungeon!)).toBe(2);
+    expect(viewDepth(state.dungeon!)).toBe(1);
     expect(state.log.some((entry) => entry.text.includes('goes out'))).toBe(true);
   });
 
@@ -105,12 +110,77 @@ describe('dungeon light and sight', () => {
   it('reveals only what the current light can see, and gives each floor its own wall set', () => {
     let state = mageState();
     const run = state.dungeon!;
-    expect(run.revealed[0][run.y][run.x + 2]).toBe(true);
-    expect(run.revealed[0][run.y][run.x + 4]).toBe(false);
+    expect(run.revealed[0][run.y][run.x + 1]).toBe(true);
+    expect(run.revealed[0][run.y][run.x + 2]).toBe(false);
     state = applyAction(state, { type: 'CAST_EXPLORE', casterId: 'chr_m', spellId: 'mag_light' }).state;
     expect(state.dungeon!.revealed[0][state.dungeon!.y][state.dungeon!.x + 4]).toBe(true);
     expect(materialForFloor(0).id).not.toBe(materialForFloor(1).id);
     expect(materialForFloor(1).pattern).not.toBe(materialForFloor(2).pattern);
+  });
+
+  it('sees one square ahead in the dark, about three with a torch, and farther with a light spell', () => {
+    let state = fighterState();
+    state = applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
+    expect(viewDepth(state.dungeon!)).toBe(1);
+    expect(state.dungeon!.revealed[0][1][2]).toBe(true);
+    expect(state.dungeon!.revealed[0][1][3]).toBe(false);
+    const torch = state.party[0]!.inventory.find((item) => item.templateId === 'con_torch')!;
+    state = applyAction(state, { type: 'USE_ITEM', characterId: 'chr_f', instanceId: torch.instanceId, targetId: 'chr_f' }).state;
+    expect(viewDepth(state.dungeon!)).toBe(3);
+    expect(state.dungeon!.revealed[0][1][4]).toBe(true);
+    expect(state.dungeon!.revealed[0][1][5]).toBe(false);
+  });
+
+  it('reveals a square by stepping on it and keeps walls from revealing the far side', () => {
+    let state = fighterState();
+    state = applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
+    const torch = state.party[0]!.inventory.find((item) => item.templateId === 'con_torch')!;
+    state = applyAction(state, { type: 'USE_ITEM', characterId: 'chr_f', instanceId: torch.instanceId, targetId: 'chr_f' }).state;
+    state.dungeon!.x = 5;
+    state.dungeon!.y = 1;
+    state.dungeon!.facing = 1;
+    revealAround(state.dungeon!);
+    expect(state.dungeon!.revealed[0][1][6]).toBe(true);
+    expect(state.dungeon!.revealed[0][1][9]).toBe(false);
+    state.dungeon!.stepsSinceEncounter = 0;
+    state = applyAction(state, { type: 'MOVE', dir: 'forward', now: 40 }).state;
+    expect(state.dungeon?.x).toBe(5);
+    state.dungeon!.x = 4;
+    state.dungeon!.y = 2;
+    state.dungeon!.facing = 1;
+    revealAround(state.dungeon!);
+    expect(state.dungeon!.revealed[0][2][4]).toBe(true);
+    state = applyAction(state, { type: 'MOVE', dir: 'forward', now: 80 }).state;
+    expect(state.dungeon!.revealed[0][state.dungeon!.y][state.dungeon!.x]).toBe(true);
+  });
+
+  it('keeps already revealed squares when an older save is loaded', () => {
+    let state = fighterState();
+    state = applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
+    state.dungeon!.revealed[0][8][8] = true;
+    const loaded = deserializeState(serializeState(state));
+    expect(loaded?.dungeon?.revealed[0][8][8]).toBe(true);
+    expect(loaded?.dungeon?.revealed[0][1][1]).toBe(true);
+  });
+
+  it('names the Hearthwatch stair as a climb up, and keeps floor stairs as up or down', () => {
+    expect(dungeonFeatureLabel(0, 'S')).toBe('Stairs up to Hearthwatch');
+    expect(dungeonFeatureLabel(0, 'X')).toBe('Stairs up to Hearthwatch');
+    expect(dungeonFeatureLabel(0, '>')).toBe('Stairs down');
+    expect(dungeonFeatureLabel(1, '<')).toBe('Stairs up');
+    expect(dungeonFeatureLabel(0, 'D')).toBe('Door');
+    expect(transitionAt(0, 'S')?.prompt).toBe('Climb to Hearthwatch?');
+    expect(transitionAt(0, '>')?.prompt).toBe('Descend?');
+    expect(transitionAt(1, '<')?.prompt).toBe('Ascend?');
+  });
+
+  it('keeps the darkness accuracy penalty while the party can still see one square', () => {
+    let state = fighterState();
+    state = applyAction(state, { type: 'ENTER_DUNGEON', now: 3 }).state;
+    const hero = state.party[0]!;
+    expect(partyLit(state)).toBe(false);
+    expect(viewDepth(state.dungeon!)).toBe(1);
+    expect(accuracyInFight(state, hero)).toBeCloseTo(characterAccuracy(hero) - 3);
   });
 });
 
