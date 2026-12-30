@@ -6,6 +6,7 @@ import { heroFromCharacter } from './heroes';
 import { emptyParty, normalizeParty } from './party';
 import { clampAttributes } from '../data/attributes';
 import { revealAround } from './explore';
+import { settleMercenaryTraining } from './training';
 import { MAP_SIZE, SAVE_KEY, type Character, type GameState } from './types';
 
 type CharacterAttributes = Character['attributes'] & { pie?: number };
@@ -233,7 +234,9 @@ export function loadFromLocalStorage(): GameState | null {
   const raw = localStorage.getItem(SAVE_KEY);
   if (!raw) return null;
   try {
-    return deserializeState(raw);
+    const state = deserializeState(raw);
+    settleMercenaryTraining(state, state.screen === 'town');
+    return state;
   } catch {
     return null;
   }

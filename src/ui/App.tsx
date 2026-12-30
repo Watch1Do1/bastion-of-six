@@ -46,7 +46,7 @@ import { heroPortraitChoices, portraitChoicesFor } from '../data/art';
 import { chestArtUrl, itemIconUrl, preloadArt, townArtUrl } from '../render/artAssets';
 import { MONSTERS } from '../data/monsters';
 import { PACK_SLOTS, carryCapacity, isEncumbered, packSlotsUsed, packWeight, torchCount } from '../rules/carry';
-import { hallFinishFee, readyToTrain } from '../rules/training';
+import { hallFinishFee, hpRollLine, learnedLine, readyToTrain } from '../rules/training';
 import { drawAutomap, drawDungeonView, enemyHitsForState, type CombatView, type ViewFeedback } from '../render/dungeonView';
 import { PLAYBACK_BEATS } from '../data/playback';
 import { canStrikeFromSlot, strikeBlockReason } from '../rules/derived';
@@ -1143,7 +1143,7 @@ function PartyStrip({
               )}
               {fallen && <div className="state-flag fallen">FALLEN</div>}
               {weakened && <div className="state-flag low-flag">WEAKENED</div>}
-              {readyToTrain(c) && <div className="state-flag ready-flag">READY TO TRAIN</div>}
+              {readyToTrain(c) && !c.mercRole && <div className="state-flag ready-flag">READY TO TRAIN</div>}
               {wounded && <div className="heal-hint">{fallen ? 'Fallen · Click to view' : 'Click to heal / target'}</div>}
             </div>
           </button>
@@ -1170,7 +1170,13 @@ function Town({
   const selected = findMember(state.party, state.selectedCharacterId) ?? partyMembers(state.party)[0];
   return (
     <div className="town-layout">
-      <section className="town-scene">
+      <section className={`town-scene${state.townBuilding === 'training' ? ' training-hall' : ''}`}>
+        {state.townNotice && (
+          <div className="town-notice">
+            <p>{state.townNotice}</p>
+            <button onClick={() => act({ type: 'DISMISS_TOWN_NOTICE' })}>Close</button>
+          </div>
+        )}
         <div
           className="hero-banner"
           style={{
@@ -1320,40 +1326,7 @@ function Town({
                 ))}
               </>
             )}
-            {state.townBuilding === 'training' && (
-              <>
-                <h2>{HEARTHWATCH_BUILDINGS.training.name}</h2>
-                <p className="building-kind">{HEARTHWATCH_BUILDINGS.training.genericType}</p>
-                {partyMembers(state.party).map((c) => {
-                  const capped = atLevelCap(c.level);
-                  const need = xpToReach(c.level + 1);
-                  const finish = !!c.fieldTrained;
-                  const fee = hallFinishFee(c);
-                  return (
-                    <div className="menu-item" key={c.id}>
-                      <span>
-                        {c.name} · Lv {c.level} · {capped ? 'Max level' : `XP ${c.xp}/${need}`}
-                        {readyToTrain(c) && <span className="ready-flag"> Ready to train</span>}
-                        {finish && <span className="ready-flag"> Finish field training · {fee} gp</span>}
-                      </span>
-                      <button
-                        className="primary"
-                        disabled={finish ? state.gold < fee : capped || c.xp < need}
-                        onClick={() => act({ type: 'TRAIN_LEVEL_UP', characterId: c.id })}
-                      >
-                        {finish ? `Finish training (${fee} gp)` : capped ? 'Max level' : 'Level Up'}
-                      </button>
-                      {c.lastHpRoll && <p className="gold hp-roll">{c.lastHpRoll}</p>}
-                      <PathPreview character={c} />
-                      {c.attributeRespecAvailable && c.controller === 'player' && !c.mercRole && (
-                        <RespecPanel character={c} act={act} />
-                      )}
-                      <p className="muted">Rare attribute gains {c.rareAttributeGains ?? 0} / 2. Promotion spend {c.promotionAttributeSpend ?? 0}. Both stay closed for now.</p>
-                    </div>
-                  );
-                })}
-              </>
-            )}
+            {state.townBuilding === 'training' && <HallTraining state={state} act={act} />}
             {state.townBuilding === 'tavern' && (
               <TavernPanel state={state} act={act} />
             )}
@@ -2055,7 +2028,7 @@ function DungeonHud({
             </p>
             <p className="muted">Camp is only for rooms. Fallen companions do not rise from rest. A revival prayer or a Stillwater Draught is needed, and the party can camp first to regain mana.</p>
             <div className="row field-train-row">
-              {partyMembers(state.party).filter((member) => readyToTrain(member) || member.fieldTrained).map((member) => (
+              {partyMembers(state.party).filter((member) => !member.mercRole && (readyToTrain(member) || member.fieldTrained)).map((member) => (
                 <button
                   key={member.id}
                   className="primary"
@@ -3298,7 +3271,13 @@ function CharacterSheet({
               {` · Party torches ${partyMembers(state.party).reduce((sum, member) => sum + torchCount(member), 0)}`}
             </p>
             {readyToTrain(selected) && <p className="ready-flag">Ready to train</p>}
-            {selected.fieldTrained && <p className="sheet-note">Field trained. Finish the lesson at the Sixfold Hall for {hallFinishFee(selected)} gp.</p>}
+            {selected.fieldTrained && (
+              <p className="sheet-note">
+                {selected.mercRole
+                  ? 'Field trained. The lesson finishes when the company returns to Hearthwatch.'
+                  : `Field trained. Finish the lesson at the Sixfold Hall for {hallFinishFee(selected)} gp.`}
+              </p>
+            )}
             {selected.inventory.map((item) => (
               <div className="menu-item" key={item.instanceId}>
                 <span className={`${rarityClass(item)} store-ware`}>
@@ -3526,6 +3505,47 @@ function rarityClass(item: ItemInstance): string {
 function learnerOf(character: Character): string {
   if (character.race === 'elf') return character.disciplines[0] ?? 'aether';
   return character.baseClass ?? 'fighter';
+}
+
+function HallTraining({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
+  const hero = partyMembers(state.party).find((member) => !member.mercRole && member.controller === 'player') ?? partyLeader(state.party);
+  if (!hero) return null;
+  const capped = atLevelCap(hero.level);
+  const need = xpToReach(hero.level + 1);
+  const finish = !!hero.fieldTrained;
+  const fee = hallFinishFee(hero);
+  const ready = finish || readyToTrain(hero);
+  const span = Math.max(1, need - xpToReach(hero.level));
+  const filled = capped ? 1 : Math.max(0, Math.min(1, (hero.xp - xpToReach(hero.level)) / span));
+  const summary = hero.lastLevelSummary?.level === hero.level ? hero.lastLevelSummary : null;
+  return (
+    <div className="train-card">
+      <h2>{HEARTHWATCH_BUILDINGS.training.name}</h2>
+      <p className="building-kind">{HEARTHWATCH_BUILDINGS.training.genericType}</p>
+      <h3>{finish ? `${hero.name} is ready to finish level ${hero.level}` : ready && !capped ? `${hero.name} is ready for level ${hero.level + 1}` : capped ? `${hero.name} is at the level cap` : `${hero.name} is level ${hero.level}`}</h3>
+      <div className="train-xp" aria-label="Experience">
+        <span style={{ width: `${Math.round(filled * 100)}%` }} />
+      </div>
+      <p className="train-xp-label">{capped ? 'Max level' : `${hero.xp} / ${need} XP`}</p>
+      {!ready && !capped && <p>Needs {Math.max(0, need - hero.xp)} more XP to reach level {hero.level + 1}.</p>}
+      {finish && <p>Field training is unfinished. The hall clears the penalty for {fee} gp.</p>}
+      <button
+        className="primary train-go"
+        disabled={finish ? state.gold < fee : !ready || capped}
+        onClick={() => act({ type: 'TRAIN_LEVEL_UP', characterId: hero.id })}
+      >
+        {finish ? `Finish training (${fee} gp)` : capped ? 'Max level' : `Train to level ${hero.level + 1}`}
+      </button>
+      {summary && (
+        <div className="train-summary">
+          <p>{hpRollLine(hero)}</p>
+          <p>{learnedLine(hero)}</p>
+          <p>HP {hero.maxHp} · MP {hero.maxMp} · Level {hero.level}</p>
+        </div>
+      )}
+      {hero.attributeRespecAvailable && <RespecPanel character={hero} act={act} />}
+    </div>
+  );
 }
 
 function PathPreview({ character }: { character: Character }) {

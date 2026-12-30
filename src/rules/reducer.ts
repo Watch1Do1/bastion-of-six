@@ -59,7 +59,7 @@ import {
   unequipItem,
   scrapItem,
 } from './town';
-import { fieldTrain } from './training';
+import { fieldTrain, settleMercenaryTraining } from './training';
 import { sendChat } from './partyChat';
 import { findMember, replaceMember } from './party';
 import {
@@ -94,6 +94,8 @@ import type { ActionResult, Character, GameAction, GameState } from './types';
 
 export function applyAction(state: GameState, action: GameAction): ActionResult {
   const result = applyActionInner(state, action);
+  const arrivedInTown = result.state.screen === 'town' && (state.screen !== 'town' || action.type === 'LOAD_STATE');
+  settleMercenaryTraining(result.state, arrivedInTown);
   persistActiveHero(result.state);
   return result;
 }
@@ -254,6 +256,11 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
       return unequipItem(state, action.characterId, action.slot);
     case 'TRAIN_LEVEL_UP':
       return trainLevelUp(state, action.characterId);
+    case 'DISMISS_TOWN_NOTICE': {
+      const next = cloneState(state);
+      next.townNotice = null;
+      return { state: next, events: [] };
+    }
     case 'RESPEC_ATTRIBUTES':
       return respecAttributes(state, action.characterId, action.attributes, action.humanBonus);
     case 'TAVERN_MEAL':

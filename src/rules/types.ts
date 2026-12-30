@@ -183,6 +183,19 @@ export interface Character {
   levelHpGains?: number[];
   /** Last level-up roll, kept so the Mentors' Hall can show it. */
   lastHpRoll?: string;
+  /** Last hall or field level, kept so the training card can show the summary. */
+  lastLevelSummary?: {
+    level: number;
+    hpGain: number;
+    roll: number;
+    floored: number;
+    die: number;
+    conMod: number;
+    spells: string[];
+    arts: string[];
+    maxHp: number;
+    maxMp: number;
+  };
   mp: number;
   maxMp: number;
   /** Linear 1–6 adjacency aura. Unlocks around Lv 16. */
@@ -557,6 +570,8 @@ export interface GameState {
   partyChat: PartyChatMessage[];
   identifyRequest: IdentifyRequest | null;
   lightOffer: LightOffer | null;
+  /** Short arrival note after mercenaries finish training in town. */
+  townNotice?: string | null;
 }
 
 export interface GameEvent {
@@ -606,6 +621,7 @@ export type GameAction =
   | { type: 'EQUIP'; characterId: string; instanceId: string }
   | { type: 'UNEQUIP'; characterId: string; slot: 'mainHand' | 'offHand' | 'armor' }
   | { type: 'TRAIN_LEVEL_UP'; characterId: string }
+  | { type: 'DISMISS_TOWN_NOTICE' }
   | { type: 'FIELD_TRAIN'; characterId: string }
   | { type: 'TAVERN_MEAL'; mealId: string }
   | { type: 'ENTER_DUNGEON'; now: number }

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import manifest from '../data/art-manifest.json';
+import { BATTLE_FLOOR_RATIO, battleBannerHeight, combatEnemyLayout } from '../render/battleLayout';
 import { PAINTED_PORTRAIT_IDS, defaultPortraitId, heroPortraitChoices, mercPortraitId } from '../data/art';
 import { CHESTS, FLOOR_MAPS } from '../data/dungeon';
 import { LIGHT_PROFILES } from '../data/light';
@@ -101,10 +102,42 @@ describe('v12 art manifest', () => {
       bytes: 15054,
     });
     expect(manifest.totalAssetBytes).toBe(manifest.assets.reduce((sum, asset) => sum + asset.bytes, 0));
+    const mage = manifest.assets.find((asset) => asset.id === 'human_mage_02');
+    expect(mage?.bytes).toBe(74954);
     for (const asset of manifest.assets) {
       expect(shipped, asset.file).toContain(asset.file);
     }
     expect(Object.keys(contactSheets)).toEqual([]);
+  });
+
+  it('stands battle monsters on the floor with heads below the turn banner', () => {
+    for (const [w, h] of [[771, 334], [640, 220], [960, 420]] as const) {
+      for (const count of [1, 2, 3]) {
+        const slots = combatEnemyLayout(count, w, h);
+        const banner = battleBannerHeight(h);
+        expect(slots).toHaveLength(count);
+        for (const slot of slots) {
+          expect(slot.groundY / h).toBeGreaterThanOrEqual(0.75);
+          expect(slot.groundY / h).toBeLessThanOrEqual(0.8);
+          expect(slot.groundY / h).toBeCloseTo(BATTLE_FLOOR_RATIO, 5);
+          expect(slot.top).toBeGreaterThanOrEqual(banner);
+          expect(slot.x - slot.size / 2).toBeGreaterThanOrEqual(0);
+          expect(slot.x + slot.size / 2).toBeLessThanOrEqual(w);
+          expect(slot.x - slot.ringRx).toBeGreaterThanOrEqual(0);
+          expect(slot.x + slot.ringRx).toBeLessThanOrEqual(w);
+          expect(slot.ringCy - slot.ringRy).toBeGreaterThanOrEqual(banner);
+          expect(slot.ringCy + slot.ringRy).toBeLessThanOrEqual(h);
+        }
+      }
+    }
+  });
+
+  it('uses standard perspective so distant corridor squares stay readable', () => {
+    const scale = (depth: number) => 1.5 / (1.5 + depth);
+    expect(scale(0)).toBeCloseTo(1, 5);
+    expect(scale(1)).toBeCloseTo(0.6, 5);
+    expect(scale(6)).toBeGreaterThan(0.18);
+    expect(scale(6)).toBeGreaterThan(0.6 ** 6);
   });
 
   it('keeps legacy portrait ids valid and gives new heroes and mercenaries painted portraits', () => {

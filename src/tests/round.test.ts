@@ -62,7 +62,7 @@ describe('hit points, hallways, surprise, and playback', () => {
     expect(grown.level).toBe(2);
     expect(grown.levelHpGains).toHaveLength(1);
     expect(grown.maxHp).toBe(before + (grown.levelHpGains?.[0] ?? 0));
-    expect(grown.lastHpRoll).toMatch(/Rolled \d+ on d12/);
+    expect(grown.lastHpRoll).toMatch(/Rolled \d+/);
     const again = deserializeState(serializeState(state));
     expect(again.party[0]?.levelHpGains).toEqual(grown.levelHpGains);
     expect(again.party[0]?.maxHp).toBe(grown.maxHp);

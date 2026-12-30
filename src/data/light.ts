@@ -39,7 +39,7 @@ export const LIGHT_PROFILES: Record<string, LightProfile> = {
   mag_light: {
     id: 'mag_light',
     label: 'Light',
-    viewDepth: 4,
+    viewDepth: 6,
     warmth: 0.88,
     clarity: 0.9,
     durationSteps: 48,

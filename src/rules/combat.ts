@@ -1,7 +1,5 @@
 import { spaceAt } from '../data/dungeon';
 import { SURPRISE } from '../data/surprise';
-import { classDef } from '../data/progression';
-import { levelHpGain } from './resources';
 import { monsterTemplate, scaledFightAward, wardenHitPoints } from '../data/monsters';
 import { equippedBonuses } from './character';
 import { spellDef } from '../data/spells';
@@ -33,9 +31,9 @@ import {
   applyExpeditionLoss,
 } from './fallen';
 import { resolveItem } from './gear';
-import { menderExploreSlots, menderSpells } from './character';
 import { isEncumbered } from './carry';
 import { noteReadyToTrain } from './partyChat';
+import { autoFieldTrainMercenaries } from './training';
 import {
   abilityById,
   abilityNeedsStrike,
@@ -54,8 +52,6 @@ import { findMember, mapParty, partyMembers, swapSlots } from './party';
 import { deployHero, persistActiveHero } from './heroes';
 import { prepareCombatSpoils } from './loot';
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
-import { refreshDerived } from './character';
-import { LEVEL_CAP, xpToReach } from '../data/progression';
 import type {
   ActionResult,
   Character,
@@ -438,43 +434,7 @@ function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
   const xp = share * recipients;
   state.party = mapParty(state.party, (c) => ({ ...c, xp: c.xp + share }));
   noteReadyToTrain(state);
-  state.party = mapParty(state.party, (c) => {
-    if (!c.mercRole || c.dead || c.hp <= 0) return c;
-    let grown = c;
-    while (grown.level < LEVEL_CAP && grown.xp >= xpToReach(grown.level + 1)) {
-      const nextLevel = grown.level + 1;
-      const hpInfo = classDef(grown.baseClass ?? 'fighter');
-      let rng = rngOf(state);
-      const die = rollDie(rng, hpInfo.hpDie);
-      rng = die.rng;
-      writeRng(state, rng);
-      const rolled = levelHpGain(die.value, hpInfo.hpDie, grown.attributes.con);
-      grown = refreshDerived({
-        ...grown,
-        level: nextLevel,
-        levelHpGains: [...(grown.levelHpGains ?? []), rolled.gain],
-        lastHpRoll: `Rolled ${rolled.roll} on d${hpInfo.hpDie}, ${rolled.conMod >= 0 ? '+' : ''}${rolled.conMod} CON = +${rolled.gain} HP`,
-      });
-      grown.hp = grown.maxHp;
-      grown.controller = 'ai';
-      grown.mercRole = c.mercRole;
-      grown.stance = c.stance ?? 'balanced';
-      if (c.mercRole === 'mender') {
-        grown.knownSpellIds = menderSpells(grown.level);
-        grown.combatQuickSlots = ['clr_minor_heal', 'clr_cure_poison', null];
-        grown.exploreQuickSlots = menderExploreSlots(grown.level);
-        grown.mp = grown.maxMp;
-      } else {
-        grown.knownSpellIds = [];
-        grown.combatQuickSlots = [null, null, null];
-        grown.exploreQuickSlots = [null, null, null];
-        grown.maxMp = 0;
-        grown.mp = 0;
-      }
-      combatLog(state, `${grown.name} reaches level ${grown.level}. ${grown.lastHpRoll}.`);
-    }
-    return grown;
-  });
+  autoFieldTrainMercenaries(state);
   const result = {
     kind: 'victory' as const,
     xpEach: share,

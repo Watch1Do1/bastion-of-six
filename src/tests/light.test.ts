@@ -72,7 +72,7 @@ describe('dungeon light and sight', () => {
   it('spends light only on exploration steps and warns before it goes out', () => {
     let state = mageState();
     state = applyAction(state, { type: 'CAST_EXPLORE', casterId: 'chr_m', spellId: 'mag_light' }).state;
-    expect(viewDepth(state.dungeon!)).toBe(4);
+    expect(viewDepth(state.dungeon!)).toBe(6);
     const startLeft = lightStepsLeft(state.dungeon!);
     state = applyAction(state, { type: 'TURN', dir: 'left' }).state;
     expect(lightStepsLeft(state.dungeon!)).toBe(startLeft);

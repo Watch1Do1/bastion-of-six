@@ -1,4 +1,5 @@
-import { abilitiesFor } from '../data/abilities';
+import { abilitiesFor, abilityById } from '../data/abilities';
+import { SPELLS } from '../data/spells';
 import { atLevelCap, classDef, disciplineDef, xpToReach } from '../data/progression';
 import { defaultQuickSlots, knownSpellsFor, menderExploreSlots, menderSpells, refreshDerived } from './character';
 import { findMember, replaceMember } from './party';
@@ -38,9 +39,9 @@ function applyLevel(state: GameState, character: Character, hpFraction: number, 
   const gained = Math.max(1, Math.round(rolled.gain * hpFraction));
   const owed = Math.max(0, rolled.gain - gained);
   const conText = `${rolled.conMod >= 0 ? '+' : ''}${rolled.conMod} CON`;
-  const floorText = rolled.floored !== rolled.roll ? `, counted as ${rolled.floored}` : '';
+  const floorText = rolled.floored !== rolled.roll ? ` (minimum ${rolled.floored})` : '';
   bumped.levelHpGains = [...(character.levelHpGains ?? []), gained];
-  bumped.lastHpRoll = `Rolled ${rolled.roll} on d${hpInfo.hpDie}${floorText}, ${conText} = +${rolled.gain} HP${
+  bumped.lastHpRoll = `Rolled ${rolled.roll}${floorText} ${conText} = +${rolled.gain} HP${
     hpFraction < 1 ? `, field training keeps +${gained}` : ''
   }`;
   writeRng(state, rng);
@@ -55,6 +56,18 @@ function applyLevel(state: GameState, character: Character, hpFraction: number, 
   grown.hp = grown.maxHp;
   grown.mp = grown.maxMp;
   grown.lastHpRoll = bumped.lastHpRoll;
+  grown.lastLevelSummary = {
+    level: grown.level,
+    hpGain: rolled.gain,
+    roll: rolled.roll,
+    floored: rolled.floored,
+    die: hpInfo.hpDie,
+    conMod: rolled.conMod,
+    spells: unlocked.spells,
+    arts: unlocked.arts,
+    maxHp: grown.maxHp,
+    maxMp: grown.maxMp,
+  };
   grown.fieldTrained = bumped.fieldTrained;
   grown.fieldHpOwed = bumped.fieldHpOwed;
   grown.lockedSpellIds = bumped.lockedSpellIds;
@@ -84,6 +97,10 @@ export function fieldTrain(state: GameState, characterId: string): ActionResult 
   }
   const character = findMember(next.party, characterId);
   if (!character) return { state: next, events: [] };
+  if (character.mercRole) {
+    pushLog(next, `${character.name} trains without a lesson at camp.`);
+    return { state: next, events: [] };
+  }
   if (character.fieldTrained) {
     pushLog(next, `${character.name} already field-trained. Finish the lesson at the Sixfold Hall.`);
     return { state: next, events: [] };
@@ -100,10 +117,10 @@ export function fieldTrain(state: GameState, characterId: string): ActionResult 
   return { state: next, events: [event('field_train', grown.name)] };
 }
 
-export function finishFieldTraining(state: GameState, character: Character): Character | null {
+export function finishFieldTraining(state: GameState, character: Character, charge = true): Character | null {
   if (!character.fieldTrained) return null;
-  const fee = hallFinishFee(character);
-  if (state.gold < fee) {
+  const fee = charge ? hallFinishFee(character) : 0;
+  if (charge && state.gold < fee) {
     pushLog(state, `Finishing ${character.name}'s field training costs ${fee} gold.`);
     return null;
   }
@@ -125,10 +142,84 @@ export function finishFieldTraining(state: GameState, character: Character): Cha
   cleared.fieldHpOwed = 0;
   cleared.lockedSpellIds = [];
   cleared.lockedArtIds = [];
-  pushLog(state, `${cleared.name} finishes field training at the Sixfold Hall for ${fee} gold. The temporary penalty is gone.`);
+  if (fee > 0) {
+    pushLog(state, `${cleared.name} finishes field training at the Sixfold Hall for ${fee} gold. The temporary penalty is gone.`);
+  } else {
+    pushLog(state, `${cleared.name} finishes field training. The temporary penalty is gone.`);
+  }
   return cleared;
+}
+
+export function settleMercenaryTraining(state: GameState, arrivedInTown = false): void {
+  if (state.dungeon && (state.screen === 'dungeon' || state.screen === 'combat' || state.screen === 'camp')) {
+    autoFieldTrainMercenaries(state);
+    return;
+  }
+  if (arrivedInTown && state.screen === 'town') completeMercenaryTraining(state);
 }
 
 export function grantFullLevel(state: GameState, character: Character): Character {
   return applyLevel(state, character, 1, false);
+}
+
+export function hpRollLine(character: Character): string {
+  const summary = character.lastLevelSummary;
+  if (!summary) return character.lastHpRoll ?? '';
+  const floor = summary.floored !== summary.roll ? ` (minimum ${summary.floored})` : '';
+  const con = `${summary.conMod >= 0 ? '+' : ''}${summary.conMod} CON`;
+  return `Rolled ${summary.roll}${floor} ${con} = +${summary.hpGain} HP`;
+}
+
+export function learnedLine(character: Character): string {
+  const summary = character.lastLevelSummary;
+  if (!summary) return '';
+  const spells = summary.spells.map((id) => SPELLS[id]?.name ?? id);
+  const arts = summary.arts.map((id) => abilityById(id)?.name ?? id);
+  const learned = [...spells, ...arts];
+  return learned.length ? `Learned ${learned.join(', ')}.` : 'No new spell or art this level.';
+}
+
+/** Mercenaries in the field take the same partial level heroes take at camp. */
+export function autoFieldTrainMercenaries(state: GameState): void {
+  if (!state.dungeon) return;
+  for (const member of [...state.party]) {
+    if (!member?.mercRole || member.dead || member.hp <= 0) continue;
+    let current = member;
+    while (readyToTrain(current)) {
+      const grown = applyLevel(state, current, 0.75, true);
+      state.party = state.party.map((slot) => (slot?.id === grown.id ? grown : slot)) as typeof state.party;
+      pushLog(state, `${grown.name} field-trains to level ${grown.level}.`);
+      current = grown;
+    }
+  }
+}
+
+/** In town, mercenaries finish field training and any earned levels for free. */
+export function completeMercenaryTraining(state: GameState): string[] {
+  const notes: string[] = [];
+  for (const member of [...state.party]) {
+    if (!member?.mercRole || member.dead) continue;
+    const startLevel = member.level;
+    const startMax = member.maxHp - (member.fieldTrained ? member.fieldHpOwed ?? 0 : 0);
+    let current = member;
+    if (current.fieldTrained) {
+      const finished = finishFieldTraining(state, current, false);
+      if (finished) current = finished;
+    }
+    while (current.level < 9 && current.xp >= xpToReach(current.level + 1)) {
+      current = grantFullLevel(state, current);
+    }
+    if (current !== member) {
+      state.party = state.party.map((slot) => (slot?.id === current.id ? current : slot)) as typeof state.party;
+    }
+    if (current.level > startLevel || member.fieldTrained) {
+      const gained = Math.max(0, current.maxHp - startMax);
+      notes.push(`${current.name} reached level ${current.level} (+${gained} HP).`);
+    }
+  }
+  if (notes.length) {
+    state.townNotice = notes.join(' ');
+    pushLog(state, state.townNotice);
+  }
+  return notes;
 }

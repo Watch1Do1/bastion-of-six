@@ -283,7 +283,7 @@ export function trainLevelUp(state: GameState, characterId: string): ActionResul
   const character = findMember(next.party, characterId);
   if (!character) return { state: next, events: [] };
   if (character.fieldTrained) {
-    const finished = finishFieldTraining(next, character);
+    const finished = finishFieldTraining(next, character, !character.mercRole);
     if (!finished) return { state: next, events: [] };
     next.party = replaceMember(next.party, finished);
     return { state: next, events: [event('level_up', finished.name)] };
