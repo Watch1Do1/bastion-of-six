@@ -286,7 +286,7 @@ export const MONSTERS: Record<string, MonsterTemplate> = {
     undead: true,
     category: 'boss',
     special: 'drain',
-    specialNote: 'Boss undead. Sweeps every hero in the front rank, and a lighter blow carries into the back rank. Drains once from the deepest wound and calls the dead. A company of five or six faces more hit points, and the Warden calls a second skeleton near a quarter health. Weak to holy harm.',
+    specialNote: 'Boss undead. Sweeps every hero in the front rank, and a lighter blow carries into the back rank. Drains once from the deepest wound and calls the dead. A company of five faces a hardier Warden. A company of six faces a still hardier Warden, and that Warden calls a second skeleton near a quarter health. Weak to holy harm.',
     lootNote: 'The Warden’s coffer always holds a good piece, and can hold a relic.',
     tier: 4,
   },
@@ -341,13 +341,16 @@ export const AMBUSH_TABLES: Record<number, string[][]> = {
   ],
 };
 
-/** Parties of five or six face a modestly hardier Warden. Smaller parties keep the authored hit points. */
-export const WARDEN_LARGE_PARTY_HP = 92;
-export const WARDEN_LARGE_PARTY_SIZE = 5;
+/** Party of five faces a middle Warden. A full party of six faces the large Warden. Smaller parties keep the authored hit points. */
+export const WARDEN_MID_PARTY_HP = 180;
+export const WARDEN_LARGE_PARTY_HP = 228;
+export const WARDEN_MID_PARTY_SIZE = 5;
+export const WARDEN_LARGE_PARTY_SIZE = 6;
 
 export function wardenHitPoints(partySize: number): number {
-  const base = MONSTERS.boss_warden.hp;
-  return partySize >= WARDEN_LARGE_PARTY_SIZE ? base + WARDEN_LARGE_PARTY_HP : base;
+  if (partySize >= WARDEN_LARGE_PARTY_SIZE) return WARDEN_LARGE_PARTY_HP;
+  if (partySize >= WARDEN_MID_PARTY_SIZE) return WARDEN_MID_PARTY_HP;
+  return MONSTERS.boss_warden.hp;
 }
 
 export function monsterTemplate(id: string): MonsterTemplate {

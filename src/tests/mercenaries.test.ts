@@ -197,7 +197,7 @@ function runBossOutcomes(arrivalLevel: number) {
         const mpBefore = heroBefore?.mp ?? 0;
         state = beginCombat(state, ['boss_warden', 'skeleton'], 'boss', `boss_${key}_${arrivalLevel}_${i}`).state;
         expect(state.combat?.enemies.map((enemy) => enemy.templateId)).toEqual(['boss_warden', 'skeleton']);
-        expect(state.combat?.enemies.find((enemy) => enemy.templateId === 'boss_warden')?.maxHp).toBe(size >= 5 ? 228 : 136);
+        expect(state.combat?.enemies.find((enemy) => enemy.templateId === 'boss_warden')?.maxHp).toBe(size >= 6 ? 228 : size >= 5 ? 180 : 136);
         state = playFight(state, size === 1);
         const heroAfter = state.party.find((member) => member?.controller === 'player') ?? state.heroes[0]?.character;
         outcomes[key].manaSpent += Math.max(0, mpBefore - (heroAfter?.mp ?? 0));

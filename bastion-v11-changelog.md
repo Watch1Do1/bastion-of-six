@@ -12,7 +12,7 @@ Base numbers changed for every party size, because a harder sweep alone collapse
 - Back-rank sweep carry 0.2 → 0.22
 - Accuracy stays 9
 
-Parties of one to four face those base stats. Parties of five or six face 228 hit points, and the Warden calls a second skeleton near a quarter health, in addition to the half-health summon.
+Parties of one to four face those base stats. A party of five faces 180 hit points and only the half-health skeleton. A party of six faces 228 hit points, and the Warden calls a second skeleton near a quarter health, in addition to the half-health summon.
 
 At level 6, a full party wins about 90 of 100. A party of three averages about 12 rounds. Some losing fights still run near 30 rounds when healing keeps the company standing.
 

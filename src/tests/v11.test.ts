@@ -49,10 +49,10 @@ function delve(state: GameState): GameState {
 }
 
 describe('v11 balance and fixes', () => {
-  it('keeps the Warden at 136 hit points for parties of one to four and hardens parties of five or six', () => {
+  it('keeps the Warden at 136 hit points for parties of one to four and hardens a full party', () => {
     expect(wardenHitPoints(1)).toBe(136);
     expect(wardenHitPoints(4)).toBe(136);
-    expect(wardenHitPoints(5)).toBe(228);
+    expect(wardenHitPoints(5)).toBe(180);
     expect(wardenHitPoints(6)).toBe(228);
     let small = delve(unfield(town(4, hero('chr_f', 'Aldric', 'fighter'))));
     small = beginCombat(small, ['boss_warden', 'skeleton'], 'boss', 'small').state;
@@ -62,13 +62,13 @@ describe('v11 balance and fixes', () => {
     large.gold = 800;
     large.heroes[0]!.gold = 800;
     large = applyAction(large, { type: 'ENTER_BUILDING', building: 'tavern' }).state;
-    for (let i = 0; i < 2; i += 1) {
+    for (let i = 0; i < 3; i += 1) {
       const offer = large.heroes[0]!.hirePool[0];
       large = applyAction(large, { type: 'HIRE_MERCENARY', offerId: offer!.id }).state;
       large = applyAction(large, { type: 'ENTER_BUILDING', building: 'tavern' }).state;
     }
     large = delve(large);
-    expect(large.party.filter(Boolean).length).toBe(5);
+    expect(large.party.filter(Boolean).length).toBe(6);
     large = beginCombat(large, ['boss_warden', 'skeleton'], 'boss', 'large').state;
     const warden = large.combat!.enemies.find((enemy) => enemy.templateId === 'boss_warden')!;
     expect(warden.maxHp).toBe(228);
@@ -84,6 +84,35 @@ describe('v11 balance and fixes', () => {
     expect(large.combat?.wardenCalled).toBe(true);
     expect(large.combat?.wardenCalledAgain).toBe(true);
     expect(large.combat?.enemies.filter((enemy) => enemy.name === 'Risen Skeleton')).toHaveLength(2);
+  });
+
+  it('gives a party of five a middle Warden and only the half-health skeleton', () => {
+    let state = town(21, hero('chr_c', 'Mira', 'cleric'));
+    state.gold = 800;
+    state.heroes[0]!.gold = 800;
+    state = applyAction(state, { type: 'ENTER_BUILDING', building: 'tavern' }).state;
+    for (let i = 0; i < 2; i += 1) {
+      const offer = state.heroes[0]!.hirePool[0];
+      state = applyAction(state, { type: 'HIRE_MERCENARY', offerId: offer!.id }).state;
+      state = applyAction(state, { type: 'ENTER_BUILDING', building: 'tavern' }).state;
+    }
+    state = delve(state);
+    expect(state.party.filter(Boolean).length).toBe(5);
+    state = beginCombat(state, ['boss_warden', 'skeleton'], 'boss', 'middle').state;
+    const warden = state.combat!.enemies.find((enemy) => enemy.templateId === 'boss_warden')!;
+    expect(warden.maxHp).toBe(180);
+    state.party = state.party.map((member) => (member ? { ...member, hp: 120, maxHp: 120 } : member)) as typeof state.party;
+    let guard = 0;
+    while (state.combat && !state.combat.result && guard < 24) {
+      guard += 1;
+      const live = state.combat.enemies.find((enemy) => enemy.templateId === 'boss_warden');
+      if (live) live.hp = Math.min(live.hp, Math.floor(live.maxHp / 4));
+      if (state.combat.waitingActorId) state = applyAction(state, { type: 'COMBAT_ATTACK', targetId: live?.id ?? state.combat.enemies[0]!.id }).state;
+      else state = applyAction(state, { type: 'COMBAT_ADVANCE' }).state;
+    }
+    expect(state.combat?.wardenCalled).toBe(true);
+    expect(state.combat?.wardenCalledAgain).toBeFalsy();
+    expect((state.combat?.enemies ?? []).filter((enemy) => enemy.name === 'Risen Skeleton').length).toBeLessThanOrEqual(1);
   });
 
   it('does not call a second skeleton for a party of four', () => {

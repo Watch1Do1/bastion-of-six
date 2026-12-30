@@ -104,7 +104,7 @@ Dual-discipline elves later pay 1 extra mana, or cast the second list at reduced
 | Ossuary Reliquary | constructed | 16 | 30 | 3–7 | A slow construct with thick Defense. | 36 | Worked stone and fittings. |
 | Barrow Wight | undead | 15 | 28 | 4–9 | Undead. A hit drinks a little life back. Weak to holy harm. | 40 | Barrow coin and rare grave-gear. |
 | Fallen Knight | undead | 16 | 32 | 4–10 | A heavy undead blade. Ignores poison and sleep. Weak to holy harm. | 44 | The best ordinary chance at arms. |
-| Warden of the Ossuary | boss | 12 | 136 | 16–23 | Boss undead. Sweeps every hero in the front rank, and a lighter blow carries into the back rank. Drains once from the deepest wound. Near half health, calls one skeleton. Parties of one to four face 136 hit points. Parties of five or six face 228 hit points, and the Warden calls a second skeleton near a quarter health. Weak to holy harm. | 240 | The Warden’s coffer always holds a good piece, and can hold a relic. |
+| Warden of the Ossuary | boss | 12 | 136 | 16–23 | Boss undead. Sweeps every hero in the front rank, and a lighter blow carries into the back rank. Drains once from the deepest wound. Near half health, calls one skeleton. Parties of one to four face 136 hit points. A party of five faces 180 hit points and still calls only that one skeleton. A party of six faces 228 hit points, and the Warden calls a second skeleton near a quarter health. Weak to holy harm. | 240 | The Warden’s coffer always holds a good piece, and can hold a relic. |
 
 ### Floor encounter tables
 
@@ -136,7 +136,7 @@ Floor 3:
 - knight
 - wight, ghoul
 
-Party size, locked when the expedition starts, changes how many monsters appear and how often in ordinary fights. Monster stats stay fixed. The Warden keeps the same Defense, Accuracy, and damage for every party. Parties of five or six face more hit points and a second summoned skeleton.
+Party size, locked when the expedition starts, changes how many monsters appear and how often in ordinary fights. Monster stats stay fixed. The Warden keeps the same Defense, Accuracy, and damage for every party. A party of five faces more hit points. A party of six faces still more hit points and a second summoned skeleton.
 
 Hearthwatch buildings: The Lantern Lodge (Lodge), The Stillwater Sanctum (Sanctum), The Brass Needle (Outfitter), The Sixfold Hall (Mentors' Hall), The Gilded Flagon (Tavern). Unknown gear is named at The Brass Needle or with Identify. Breaking a curse costs 70 gold, and the owner keeps the cleansed piece. Mercenary recovery stays at the Sanctum. The Sanctum no longer raises the fallen for a flat fee.
 

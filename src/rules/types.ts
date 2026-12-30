@@ -337,7 +337,7 @@ export interface CombatState {
   fleeAttemptedRound?: number | null;
   abilityUses?: Record<string, number>;
   wardenCalled?: boolean;
-  /** Second skeleton, called only for a company of five or six near a quarter health. */
+  /** Second skeleton, called only for a company of six near a quarter health. */
   wardenCalledAgain?: boolean;
   ambushReady?: Record<string, boolean>;
   markedEnemyId?: string | null;

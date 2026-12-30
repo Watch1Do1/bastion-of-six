@@ -1426,7 +1426,7 @@ function maybeCallTheDead(state: GameState): void {
     raiseWardenSkeleton(state, warden, 'The Warden of the Ossuary calls the dead. A skeleton rises to fight.');
   }
   const partySize = state.dungeon?.expeditionPartySize || partyMembers(state.party).length || 1;
-  if (partySize >= 5 && !combat.wardenCalledAgain && warden.hp <= warden.maxHp / 4) {
+  if (partySize >= 6 && !combat.wardenCalledAgain && warden.hp <= warden.maxHp / 4) {
     combat.wardenCalledAgain = true;
     raiseWardenSkeleton(state, warden, 'The Warden of the Ossuary calls again. A second skeleton rises to fight.');
   }
