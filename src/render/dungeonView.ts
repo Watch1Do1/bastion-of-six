@@ -32,24 +32,25 @@ function shade(
 ): string {
   const reach = Math.max(1, profile.viewDepth);
   const dist = Math.min(1, depth / (reach + 0.35));
-  const floor = profile.id === 'ambient' ? 0.62 : 0.5;
-  const falloff = Math.max(floor, profile.clarity * (1 - dist * (0.28 + (1 - profile.clarity) * 0.18)));
+  const floor = profile.id === 'ambient' ? 0.8 : 0.62;
+  const falloff = Math.max(floor, profile.clarity * (1 - dist * (0.22 + (1 - profile.clarity) * 0.12)));
   let r = base[0] * falloff;
   let g = base[1] * falloff;
   let b = base[2] * falloff;
   if (profile.warmth < 0.55) {
-    r *= 0.82;
-    g *= 0.9;
-    b = Math.min(255, b * 1.12);
+    r *= 0.9;
+    g *= 0.94;
+    b = Math.min(255, b * 1.08);
   } else {
     r = Math.min(255, r * (0.92 + profile.warmth * 0.06));
     g = Math.min(255, g * (0.94 + profile.warmth * 0.03));
     b = Math.min(255, b * 1.04);
   }
   if (face === 'side') {
-    r *= 0.86;
-    g *= 0.86;
-    b *= 0.88;
+    const side = profile.id === 'ambient' ? 0.96 : 0.9;
+    r *= side;
+    g *= side;
+    b *= side;
   } else if (face === 'ceiling') {
     r *= 0.78;
     g *= 0.78;
@@ -77,6 +78,8 @@ function drawTexturedQuad(
   const minY = Math.min(tl[1], tr[1], br[1], bl[1]);
   const maxX = Math.max(tl[0], tr[0], br[0], bl[0]);
   const maxY = Math.max(tl[1], tr[1], br[1], bl[1]);
+  const boxW = Math.max(1, maxX - minX);
+  const boxH = Math.max(1, maxY - minY);
   ctx.save();
   ctx.beginPath();
   ctx.moveTo(tl[0], tl[1]);
@@ -85,18 +88,42 @@ function drawTexturedQuad(
   ctx.lineTo(bl[0], bl[1]);
   ctx.closePath();
   ctx.clip();
-  const pattern = ctx.createPattern(image, 'repeat');
-  if (pattern) {
-    const scale = Math.max(0.28, Math.min(1.35, Math.max(maxX - minX, maxY - minY) / 260));
-    pattern.setTransform(new DOMMatrix().translate(minX, minY).scale(scale));
-    ctx.fillStyle = pattern;
-    ctx.fillRect(minX, minY, Math.max(1, maxX - minX), Math.max(1, maxY - minY));
-  } else {
-    ctx.drawImage(image, minX, minY, Math.max(1, maxX - minX), Math.max(1, maxY - minY));
-  }
-  ctx.globalAlpha = shadeAlpha;
+  // Paint the lit stone first so a failed pattern never leaves a black panel.
   ctx.fillStyle = shadeFill;
-  ctx.fillRect(minX, minY, Math.max(1, maxX - minX), Math.max(1, maxY - minY));
+  ctx.fillRect(minX, minY, boxW, boxH);
+  let painted = false;
+  try {
+    const pattern = ctx.createPattern(image, 'repeat');
+    if (pattern) {
+      const scale = Math.max(0.42, Math.min(1.15, Math.max(boxW, boxH) / 280));
+      if (typeof pattern.setTransform === 'function' && typeof DOMMatrix === 'function') {
+        pattern.setTransform(new DOMMatrix().translate(minX, minY).scale(scale));
+      }
+      ctx.fillStyle = pattern;
+      ctx.fillRect(minX, minY, boxW, boxH);
+      painted = true;
+    }
+  } catch {
+    painted = false;
+  }
+  if (!painted) {
+    try {
+      ctx.drawImage(image, minX, minY, boxW, boxH);
+      painted = true;
+    } catch {
+      painted = false;
+    }
+  }
+  if (painted) {
+    ctx.globalAlpha = shadeAlpha;
+    ctx.fillStyle = shadeFill;
+    ctx.fillRect(minX, minY, boxW, boxH);
+    // Lift the darkest stone so side panels keep visible grain instead of crushing to black.
+    ctx.globalAlpha = 0.22;
+    ctx.globalCompositeOperation = 'screen';
+    ctx.fillStyle = shadeFill;
+    ctx.fillRect(minX, minY, boxW, boxH);
+  }
   ctx.restore();
 }
 
@@ -308,8 +335,9 @@ function drawOpening(
   if (farBlocked) {
     drawWall(ctx, nearX, ceilLineNear, farX, ceilLineFar, farX, floorLineFar, nearX, floorLineNear, wallColor, mortar, edge, material, depth + 1);
   } else {
-    drawQuad(ctx, backQuad, shade(depth + 2, profile, material.fog, 'ceiling'));
-    if (floorArt) drawTexturedQuad(ctx, floorArt, floorQuad, shade(depth + 1, profile, material.floor, 'floor'), 0.1);
+    const gap = shade(depth + 1, profile, material.wallSide, 'side');
+    drawQuad(ctx, backQuad, gap);
+    if (floorArt) drawTexturedQuad(ctx, floorArt, floorQuad, shade(depth + 1, profile, material.floor, 'floor'), 0.16);
   }
   if (!farBlocked) {
     const deeperNear = outerNear + outward * spanNear * 0.55;
@@ -563,12 +591,12 @@ export function drawDungeonView(
       [far.r, far.b],
       [far.l, far.b],
     ];
-    if (ceilingArt) drawTexturedQuad(ctx, ceilingArt, ceilingQuad, ceilColor, lit ? 0.16 : 0.22);
+    if (ceilingArt) drawTexturedQuad(ctx, ceilingArt, ceilingQuad, ceilColor, lit ? 0.16 : 0.18);
     else {
       drawQuad(ctx, ceilingQuad, ceilColor);
       drawSurfacePattern(ctx, near.l, near.r, far.l, far.r, near.t, far.t, mortar, 'ceiling');
     }
-    if (floorArt) drawTexturedQuad(ctx, floorArt, floorQuad, floorColor, lit ? 0.12 : 0.2);
+    if (floorArt) drawTexturedQuad(ctx, floorArt, floorQuad, floorColor, lit ? 0.12 : 0.16);
     else {
       drawQuad(ctx, floorQuad, floorColor);
       drawSurfacePattern(ctx, near.l, near.r, far.l, far.r, near.b, far.b, mortar, 'floor');
@@ -633,12 +661,11 @@ export function drawDungeonView(
         ctx.lineWidth = 3;
         ctx.strokeRect(far.l + 10, far.t + 10, far.r - far.l - 20, far.b - far.t - 20);
       }
-      break;
     }
   }
 
   const fog = ctx.createLinearGradient(0, 0, 0, h);
-  const fogAlpha = lit ? 0.18 + (1 - profile.clarity) * 0.12 : 0.16;
+  const fogAlpha = lit ? 0.12 + (1 - profile.clarity) * 0.08 : 0.08;
   fog.addColorStop(0, `rgba(${material.fog[0]},${material.fog[1]},${material.fog[2]},${fogAlpha})`);
   fog.addColorStop(0.45, 'rgba(0,0,0,0)');
   fog.addColorStop(1, `rgba(${material.fog[0]},${material.fog[1]},${material.fog[2]},${fogAlpha * 0.7})`);
@@ -650,18 +677,18 @@ export function drawDungeonView(
     const warm = profile.warmth;
     glow.addColorStop(0, `rgba(${Math.round(210 + warm * 30)}, ${Math.round(150 + warm * 40)}, ${Math.round(80 + warm * 20)}, ${0.16 * flicker})`);
     glow.addColorStop(0.45, `rgba(120, 130, 150, ${0.05 * flicker})`);
-    glow.addColorStop(1, 'rgba(8, 12, 22, 0.28)');
+    glow.addColorStop(1, 'rgba(8, 12, 22, 0.16)');
   } else {
-    glow.addColorStop(0, 'rgba(90, 100, 112, 0.06)');
-    glow.addColorStop(0.55, 'rgba(8, 12, 20, 0.12)');
-    glow.addColorStop(1, 'rgba(4, 8, 16, 0.34)');
+    glow.addColorStop(0, 'rgba(90, 100, 112, 0.05)');
+    glow.addColorStop(0.55, 'rgba(8, 12, 20, 0.06)');
+    glow.addColorStop(1, 'rgba(4, 8, 16, 0.12)');
   }
   ctx.fillStyle = glow;
   ctx.fillRect(0, 0, w, h);
 
-  const vig = ctx.createRadialGradient(cx, cy, h * 0.34, cx, cy, h * 0.95);
+  const vig = ctx.createRadialGradient(cx, cy, h * 0.42, cx, cy, h * 1.05);
   vig.addColorStop(0, 'rgba(0,0,0,0)');
-  vig.addColorStop(1, lit ? 'rgba(0,0,0,0.16)' : 'rgba(4,8,16,0.22)');
+  vig.addColorStop(1, lit ? 'rgba(0,0,0,0.08)' : 'rgba(4,8,16,0.1)');
   ctx.fillStyle = vig;
   ctx.fillRect(0, 0, w, h);
 
@@ -670,7 +697,6 @@ export function drawDungeonView(
     drawStandingFeature(ctx, standing, w, h, run.floorIndex);
   }
 
-  drawCompass(ctx, run.facing, w, feedback, age);
   if (!state.combat && feedback && age < 420) {
     ctx.fillStyle = feedback.kind === 'bump' ? 'rgba(180, 60, 48, 0.82)' : 'rgba(20, 16, 12, 0.72)';
     const label = feedback.kind === 'bump' ? 'WALL' : feedback.kind === 'turn' ? 'TURNED' : 'STEP';
@@ -719,46 +745,6 @@ function drawCombatBanner(ctx: CanvasRenderingContext2D, line: string, w: number
     ctx.fillText(row, boxX + boxW / 2, 24 + index * lineH);
   });
   ctx.restore();
-}
-
-function drawCompass(
-  ctx: CanvasRenderingContext2D,
-  facing: Facing,
-  w: number,
-  feedback: ViewFeedback,
-  age: number,
-) {
-  const labels = ['N', 'E', 'S', 'W'];
-  const cx = w - 70;
-  const cy = 62;
-  ctx.fillStyle = 'rgba(12, 10, 8, 0.82)';
-  ctx.beginPath();
-  ctx.arc(cx, cy, 46, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.strokeStyle = feedback?.kind === 'turn' && age < 360 ? '#f0d080' : '#c9a227';
-  ctx.lineWidth = 2.5;
-  ctx.stroke();
-  labels.forEach((label, i) => {
-    const angle = -Math.PI / 2 + i * (Math.PI / 2);
-    ctx.fillStyle = i === facing ? '#ffe08a' : '#b3a48a';
-    ctx.font = i === facing ? 'bold 16px Cinzel, serif' : '13px Cinzel, serif';
-    ctx.textAlign = 'center';
-    ctx.fillText(label, cx + Math.cos(angle) * 30, cy + Math.sin(angle) * 30 + 5);
-  });
-  const dir = FACING_DELTA[facing];
-  ctx.strokeStyle = '#ffe08a';
-  ctx.fillStyle = '#ffe08a';
-  ctx.lineWidth = 4;
-  ctx.beginPath();
-  ctx.moveTo(cx - dir.dx * 8, cy - dir.dy * 8);
-  ctx.lineTo(cx + dir.dx * 20, cy + dir.dy * 20);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(cx + dir.dx * 26, cy + dir.dy * 26);
-  ctx.lineTo(cx + dir.dx * 12 - dir.dy * 8, cy + dir.dy * 12 + dir.dx * 8);
-  ctx.lineTo(cx + dir.dx * 12 + dir.dy * 8, cy + dir.dy * 12 - dir.dx * 8);
-  ctx.closePath();
-  ctx.fill();
 }
 
 function drawStandingFeature(

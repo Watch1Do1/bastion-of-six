@@ -133,44 +133,11 @@
   border: 1px solid #8a7040;
   background: #0c0a08;
 }
-.play-lock .ally-name {
-  display: flex;
-  justify-content: space-between;
-  gap: 0.3rem;
-  align-items: baseline;
-}
-.play-lock .ally-name b { color: #fff4dc; font-size: 0.92rem; }
-.play-lock .kind {
-  font-size: 0.68rem;
-  letter-spacing: 0.03em;
-  color: #f0d48a;
-}
-.play-lock .kind.merc { color: #d7c4ff; }
-.play-lock .ally-role { color: #e8d7b4; font-size: 0.76rem; margin: 0.05rem 0 0.15rem; }
-.play-lock .ally-card .bar {
-  position: relative;
-  height: 14px;
-  margin-top: 3px;
-  background: #2a1814;
-  border: 1px solid #3d2a22;
-}
-.play-lock .ally-card .bar.mp { background: #14202c; border-color: #243444; }
-.play-lock .ally-card .bar .fill { display: block; height: 100%; background: #c4453c; }
-.play-lock .ally-card .bar.mp .fill { background: #3d7eb0; }
-.play-lock .ally-card .bar.low .fill { background: #e07040; }
-.play-lock .ally-card .bar .bl,
-.play-lock .ally-card .bar .bv {
-  position: absolute;
-  top: 0;
-  line-height: 13px;
-  font-size: 0.68rem;
-  font-weight: 700;
-  color: #fff8ea;
-  text-shadow: 0 1px 1px #1a100c;
-}
-.play-lock .ally-card .bar .bl { left: 4px; }
-.play-lock .ally-card .bar .bv { right: 4px; }
+.play-lock .ally-name b { color: #fff4dc; font-size: 0.98rem; }
+.play-lock .ally-card .bar-row .bar { height: 8px; background: #2a1814; border: 1px solid #3d2a22; }
 .play-lock .no-mp { color: #d9cbb0; font-size: 0.72rem; margin-top: 2px; }
+.play-lock .empty-slot,
+.play-lock .open-slots { min-height: 72px; flex: 0 0 auto; }
 .play-lock .heal-hint {
   margin-top: 2px;
   color: #ffd2b0;
@@ -743,8 +710,26 @@
 .play-lock .company-order { color: #f6ead2; }
 .play-lock button { color: #f6ead2; }
 
-.play-lock .mode-leader .view-wrap { flex: 1 1 auto; min-height: 340px; }
-.play-lock .mode-leader .dungeon-main { overflow: hidden; }
+.play-lock .mode-leader .view-wrap { flex: 1 1 auto; min-height: 220px; }
+.play-lock .mode-leader .dungeon-main { overflow: auto; }
+.confirm-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: grid;
+  place-items: center;
+  padding: 1rem;
+  background: rgba(6, 5, 4, 0.58);
+  pointer-events: none;
+}
+.confirm-modal .panel {
+  width: min(460px, calc(100vw - 2rem));
+  max-height: calc(100vh - 2rem);
+  overflow: auto;
+  pointer-events: auto;
+}
+.confirm-modal h3 { margin: 0.2rem 0 0.55rem; color: #ffe7b0; }
+.confirm-modal .row { margin-top: 0.45rem; }
 .play-lock .mode-party .dungeon-main {
   display: grid;
   grid-template-columns: minmax(0, 1.15fr) minmax(250px, 0.85fr);
@@ -813,7 +798,7 @@
   .play-lock .dungeon-layout.mode-battle {
     grid-template-columns: 230px minmax(0, 1fr) 250px;
   }
-  .play-lock .ally-card { grid-template-columns: 52px minmax(0, 1fr); min-height: 68px; }
+  .play-lock .ally-card { grid-template-columns: 52px minmax(0, 1fr); min-height: 96px; }
   .play-lock .ally-card img { width: 52px; height: 52px; }
   .hero-portrait { width: 88px; height: 108px; }
   .hero-main { grid-template-columns: 88px minmax(0, 1fr); }

@@ -43,7 +43,7 @@ const GROUPS: Record<ArtGroup, string[]> = {
     'merc_scout',
     'item_torch_bundle',
   ],
-  town: ['city_hearthwatch', 'lodge_lantern', 'outfitter_brass_needle', 'sanctum_stillwater', 'mentors_sixfold'],
+  town: ['city_hearthwatch', 'lodge_lantern', 'outfitter_brass_needle', 'sanctum_stillwater', 'mentors_sixfold', 'npc_innkeeper'],
   dungeon: [
     'ossuary_clay_wall',
     'ossuary_clay_floor',

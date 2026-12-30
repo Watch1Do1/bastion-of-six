@@ -33,7 +33,7 @@ const CHEST_KINDS = new Set(CHESTS.map((chest) => chest.kind));
 describe('v12 art manifest', () => {
   it('lists every painted asset and resolves each game id', () => {
     expect(manifest.assets).toHaveLength(manifest.totalAssets);
-    expect(manifest.assets).toHaveLength(61);
+    expect(manifest.assets).toHaveLength(62);
 
     for (const asset of manifest.assets) {
       const game = asset.game as Record<string, unknown>;
@@ -81,7 +81,8 @@ describe('v12 art manifest', () => {
 
   it('ships every manifest image and leaves contact sheets out of the repo', () => {
     const shipped = Object.keys(artFiles).map((path) => path.replace('../assets/art/', ''));
-    expect(shipped).toHaveLength(61);
+    expect(shipped).toHaveLength(62);
+    expect(shipped).toContain('portraits/npc_innkeeper.webp');
     expect(shipped).toContain('dungeon-objects/obj_coffer.webp');
     expect(shipped).toContain('item-icons/item_torch_bundle.webp');
     const coffer = manifest.assets.find((asset) => asset.id === 'obj_coffer');
@@ -120,5 +121,7 @@ describe('v12 art manifest', () => {
     expect(defaultPortraitId(fighter)).toBe('human_fighter_01');
     const merc = makeMercenary({ seed: 7, cursor: 0 }, 'guardian', 1, 0);
     expect(merc.character.portraitId).toBe(mercPortraitId('guardian'));
+    expect(PAINTED_PORTRAIT_IDS).not.toContain('npc_innkeeper');
+    expect(heroPortraitChoices('human', 'fighter', undefined, true)).not.toContain('npc_innkeeper');
   });
 });

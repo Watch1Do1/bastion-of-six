@@ -9,12 +9,12 @@
     "dungeon-objects": 7,
     "item-icons": 1,
     "monsters": 15,
-    "portraits": 18,
+    "portraits": 19,
     "town": 5,
     "interface": 6
   },
-  "totalAssets": 61,
-  "totalAssetBytes": 5004938,
+  "totalAssets": 62,
+  "totalAssetBytes": 5069784,
   "legacyPortraitIds": [
     "lantern",
     "tower",
@@ -1092,7 +1092,7 @@
       "format": "webp",
       "transparent": false,
       "preload": "common",
-      "bytes": 87994,
+      "bytes": 82096,
       "reusedApprovedSample": false,
       "edits": []
     },
@@ -1115,7 +1115,7 @@
       "format": "webp",
       "transparent": false,
       "preload": "common",
-      "bytes": 83576,
+      "bytes": 77770,
       "reusedApprovedSample": false,
       "edits": []
     },
@@ -1276,7 +1276,7 @@
       "format": "webp",
       "transparent": false,
       "preload": "common",
-      "bytes": 79036,
+      "bytes": 86016,
       "reusedApprovedSample": false,
       "edits": []
     },
@@ -1322,7 +1322,7 @@
       "format": "webp",
       "transparent": false,
       "preload": "common",
-      "bytes": 81212,
+      "bytes": 75158,
       "reusedApprovedSample": false,
       "edits": []
     },
@@ -1345,7 +1345,7 @@
       "format": "webp",
       "transparent": false,
       "preload": "common",
-      "bytes": 53108,
+      "bytes": 59850,
       "reusedApprovedSample": false,
       "edits": []
     },
@@ -1391,7 +1391,7 @@
       "format": "webp",
       "transparent": false,
       "preload": "common",
-      "bytes": 75668,
+      "bytes": 70188,
       "reusedApprovedSample": false,
       "edits": []
     },
@@ -1460,7 +1460,29 @@
       "format": "webp",
       "transparent": false,
       "preload": "common",
-      "bytes": 72324,
+      "bytes": 71018,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "npc_innkeeper",
+      "name": "Gilded Flagon innkeeper",
+      "category": "portraits",
+      "file": "portraits/npc_innkeeper.webp",
+      "game": {
+        "npcId": "innkeeper",
+        "buildingKind": "tavern"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "town",
+      "bytes": 75668,
       "reusedApprovedSample": false,
       "edits": []
     },

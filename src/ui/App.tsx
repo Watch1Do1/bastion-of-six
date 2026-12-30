@@ -41,7 +41,7 @@ import { gearCompare } from '../rules/loot';
 import type { Character, CombatImpact, DisciplineId, GameAction, GameState, HumanClassId, ItemInstance, RaceId } from '../rules/types';
 import { tileAt } from '../data/dungeon';
 import { activeLight, lightStepsLeft } from '../rules/explore';
-import { SHEET_HANDS, paintedPortrait, portraitForCharacter, portraitOf, sheetHand } from '../data/sheet';
+import { INNKEEPER_PORTRAIT, SHEET_HANDS, paintedPortrait, portraitForCharacter, portraitOf, sheetHand } from '../data/sheet';
 import { heroPortraitChoices, portraitChoicesFor } from '../data/art';
 import { chestArtUrl, itemIconUrl, preloadArt, townArtUrl } from '../render/artAssets';
 import { MONSTERS } from '../data/monsters';
@@ -1055,6 +1055,7 @@ function PartyStrip({
   openOnClick = false,
   allyPick = null,
   onPickAlly,
+  collapseEmpty = false,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
@@ -1067,16 +1068,21 @@ function PartyStrip({
   openOnClick?: boolean;
   allyPick?: AllyPick | null;
   onPickAlly?: (id: string) => void;
+  collapseEmpty?: boolean;
 }) {
   const revivePick = allyPick?.source === 'explore-cast' ? !!allyPick.revive || spellIsRevive(allyPick.spellId) : allyPick?.source === 'explore-item' && !!allyPick.revive;
   const suggested = allyPick?.heal && !revivePick ? mostWoundedAllyId(state) : undefined;
+  const emptyCount = state.party.filter((member) => !member).length;
   return (
     <div className={`party-strip${allyPick ? ' targeting' : ''}`}>
       {Array.from({ length: 6 }).map((_, i) => {
         const c = state.party[i];
         if (!c) {
+          if (collapseEmpty) return null;
           return (
-            <div key={i} className="slot-card muted empty-slot" aria-hidden="true" />
+            <div key={i} className="slot-card empty-slot">
+              <span>Empty slot · Hire at the Gilded Flagon</span>
+            </div>
           );
         }
         const shownHp = displayHp?.[c.id] ?? c.hp;
@@ -1104,26 +1110,32 @@ function PartyStrip({
             <div className="ally-info">
               <div className="ally-name">
                 <b>{c.name}</b>
-                <span className={`kind ${c.mercRole ? 'merc' : 'co-op'}`}>{c.mercRole ? 'Mercenary' : 'Co-op'}</span>
               </div>
-              <div className="ally-role">
-                {roleTitle(c)}
-                {partyLeader(state.party)?.id === c.id ? ' · Party leader' : ''}
+              <div className="ally-tags">
+                <span className={`kind ${c.mercRole ? 'merc' : 'co-op'}`}>{c.mercRole ? 'Mercenary' : 'Co-op'}</span>
+                <span className="ally-role">
+                  {roleTitle(c)}
+                  {partyLeader(state.party)?.id === c.id ? ' · Party leader' : ''}
+                </span>
               </div>
               {(impact || fieldHit) && (
                 <span className={`float-num ${impact ? (impact.delta < 0 ? 'hurt' : impact.delta > 0 ? 'heal' : 'status') : 'hurt'}`}>
                   {impact?.text ?? fieldHit}
                 </span>
               )}
-              <div className={`bar hp${low ? ' low' : ''}`}>
-                <span className="fill" style={{ width: `${(shownHp / Math.max(1, c.maxHp)) * 100}%` }} />
+              <div className="bar-row">
                 <span className="bl">HP</span>
+                <span className={`bar hp${low ? ' low' : ''}`}>
+                  <span className="fill" style={{ width: `${(shownHp / Math.max(1, c.maxHp)) * 100}%` }} />
+                </span>
                 <span className="bv">{shownHp} / {c.maxHp}</span>
               </div>
               {c.maxMp > 0 ? (
-                <div className="bar mp">
-                  <span className="fill" style={{ width: `${(c.mp / Math.max(1, c.maxMp)) * 100}%` }} />
+                <div className="bar-row">
                   <span className="bl">MP</span>
+                  <span className="bar mp">
+                    <span className="fill" style={{ width: `${(c.mp / Math.max(1, c.maxMp)) * 100}%` }} />
+                  </span>
                   <span className="bv">{c.mp} / {c.maxMp}</span>
                 </div>
               ) : (
@@ -1137,6 +1149,11 @@ function PartyStrip({
           </button>
         );
       })}
+      {collapseEmpty && emptyCount > 0 && (
+        <div className="slot-card empty-slot open-slots">
+          <span>+{emptyCount} open slot{emptyCount === 1 ? '' : 's'} · Hire at the Gilded Flagon</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -1153,7 +1170,7 @@ function Town({
   const selected = findMember(state.party, state.selectedCharacterId) ?? partyMembers(state.party)[0];
   return (
     <div className="town-layout">
-      <section>
+      <section className="town-scene">
         <div
           className="hero-banner"
           style={{
@@ -1343,10 +1360,12 @@ function Town({
           </div>
         )}
       </section>
-      <aside className="panel">
-        <h3>Hero and Companions</h3>
-        <button className="primary" onClick={onOpenSheet}>Open Character Sheet</button>
-        <PartyStrip state={state} act={act} onOpenSheet={onOpenSheet} openOnClick />
+      <aside className="panel town-party">
+        <div className="town-party-head">
+          <h3>Party</h3>
+          <button className="primary" onClick={onOpenSheet}>Open Character Sheet</button>
+        </div>
+        <PartyStrip state={state} act={act} onOpenSheet={onOpenSheet} openOnClick collapseEmpty />
         {selected && (
           <div style={{ marginTop: '0.8rem' }}>
             <h3>{selected.name}</h3>
@@ -1752,6 +1771,7 @@ function DungeonHud({
             setEnemySpellId(null);
             setSpellTargetId(null);
           }}
+          collapseEmpty
         />
         <div className="party-foot">Click a companion to view</div>
       </aside>
@@ -2011,53 +2031,7 @@ function DungeonHud({
             </div>
           );
         })()}
-        {state.screen === 'dungeon' && (
-          <>
-            <CompanyOrder state={state} act={act} />
-            {campSetup && (
-              <div className="panel camp-setup">
-                <h3>Camp</h3>
-                <p className="muted">
-                  Camp only in a room. A hallway is too narrow. You may post one living companion on watch. The watcher recovers less, and the ambush chance drops. A lone hero can rest with no watch.
-                </p>
-                {canCampHere(state) && <p className="light-warn">{canCampHere(state)}</p>}
-                <div className="row">
-                  <button className={!watchId ? 'primary' : ''} onClick={() => setWatchId(null)}>No watch</button>
-                  {partyMembers(state.party).filter((member) => !member.dead && member.hp > 0).map((member) => (
-                    <button key={member.id} className={watchId === member.id ? 'primary' : ''} onClick={() => setWatchId(member.id)}>
-                      {member.name} watches
-                    </button>
-                  ))}
-                </div>
-                <div className="row">
-                  <button
-                    className="primary"
-                    disabled={!!canCampHere(state)}
-                    onClick={() => {
-                      act({ type: 'START_CAMP', watchId });
-                      setCampSetup(false);
-                    }}
-                  >
-                    Make Camp
-                  </button>
-                  <button onClick={() => setCampSetup(false)}>Cancel</button>
-                </div>
-              </div>
-            )}
-          </>
-        )}
-        {state.pendingTransition && (
-          <div className="transition-prompt panel">
-            <p>{state.pendingTransition.description}</p>
-            <h3>{state.pendingTransition.prompt}</h3>
-            <div className="row">
-              <button className="primary" onClick={() => act({ type: 'CONFIRM_TRANSITION', now: now() })}>
-                {state.pendingTransition.kind === 'exit' ? 'Climb to Hearthwatch' : 'Yes'}
-              </button>
-              <button onClick={() => act({ type: 'CANCEL_TRANSITION' })}>No</button>
-            </div>
-          </div>
-        )}
+        {state.screen === 'dungeon' && <CompanyOrder state={state} act={act} />}
         {state.screen === 'camp' && state.camp && run && (
           <div className="panel">
             <h3>Camp</h3>
@@ -2165,43 +2139,6 @@ function DungeonHud({
             )}
           </div>
         )}
-        {allyPick && (
-          <div className="target-prompt panel">
-            <strong>{allyPick.prompt}</strong>
-            <span className="muted">Click a party card or press its slot number. Esc or Cancel goes back.</span>
-            <button onClick={() => { setAllyPick(null); setEnemySpellId(null); setSpellTargetId(null); }}>Cancel</button>
-          </div>
-        )}
-        {swapPick && (
-          <div className="target-prompt panel">
-            <strong>
-              {SPELLS[swapPick.spellId]?.name ?? 'Swap'}: {swapPick.slotA == null ? 'choose the first slot' : `slot ${swapPick.slotA + 1} chosen. Choose the second slot`}. Needs two slots.
-            </strong>
-            <span className="muted">Press a slot number from 1 to 6, or use the buttons. Esc cancels.</span>
-            <div className="row">
-              {Array.from({ length: 6 }).map((_, index) => (
-                <button
-                  key={index}
-                  disabled={swapPick.slotA === index}
-                  onClick={() => {
-                    if (swapPick.slotA == null) setSwapPick({ ...swapPick, slotA: index });
-                    else if (swapPick.slotA !== index) {
-                      if (swapPick.source === 'combat') {
-                        act({ type: 'COMBAT_CAST', spellId: swapPick.spellId, targetId: swapPick.casterId, slotA: swapPick.slotA, slotB: index });
-                      } else {
-                        act({ type: 'CAST_EXPLORE', casterId: swapPick.casterId, spellId: swapPick.spellId, targetId: swapPick.casterId, slotA: swapPick.slotA, slotB: index });
-                      }
-                      setSwapPick(null);
-                    }
-                  }}
-                >
-                  {index + 1}. {state.party[index]?.name ?? 'Empty'}
-                </button>
-              ))}
-            </div>
-            <button onClick={() => setSwapPick(null)}>Cancel</button>
-          </div>
-        )}
       </section>
       <aside className={`panel dungeon-side${state.screen === 'combat' ? ' journal' : ''}`}>
         {playMode === 'leader' && (
@@ -2250,6 +2187,89 @@ function DungeonHud({
           quickReplies={playMode === 'party'}
         />
       </aside>
+      {(state.pendingTransition || campSetup || allyPick || swapPick) && (
+        <div className="confirm-modal" role="dialog" aria-modal="true">
+          {state.pendingTransition && (
+            <div className="transition-prompt panel">
+              <p>{state.pendingTransition.description}</p>
+              <h3>{state.pendingTransition.prompt}</h3>
+              <div className="row">
+                <button className="primary" onClick={() => act({ type: 'CONFIRM_TRANSITION', now: now() })}>
+                  {state.pendingTransition.kind === 'exit' ? 'Climb to Hearthwatch' : 'Yes'}
+                </button>
+                <button onClick={() => act({ type: 'CANCEL_TRANSITION' })}>No</button>
+              </div>
+            </div>
+          )}
+          {campSetup && (
+            <div className="panel camp-setup">
+              <h3>Camp</h3>
+              <p className="muted">
+                Camp only in a room. A hallway is too narrow. You may post one living companion on watch. The watcher recovers less, and the ambush chance drops. A lone hero can rest with no watch.
+              </p>
+              {canCampHere(state) && <p className="light-warn">{canCampHere(state)}</p>}
+              <div className="row">
+                <button className={!watchId ? 'primary' : ''} onClick={() => setWatchId(null)}>No watch</button>
+                {partyMembers(state.party).filter((member) => !member.dead && member.hp > 0).map((member) => (
+                  <button key={member.id} className={watchId === member.id ? 'primary' : ''} onClick={() => setWatchId(member.id)}>
+                    {member.name} watches
+                  </button>
+                ))}
+              </div>
+              <div className="row">
+                <button
+                  className="primary"
+                  disabled={!!canCampHere(state)}
+                  onClick={() => {
+                    act({ type: 'START_CAMP', watchId });
+                    setCampSetup(false);
+                  }}
+                >
+                  Make Camp
+                </button>
+                <button onClick={() => setCampSetup(false)}>Cancel</button>
+              </div>
+            </div>
+          )}
+          {allyPick && (
+            <div className="target-prompt panel">
+              <strong>{allyPick.prompt}</strong>
+              <span className="muted">Click a party card or press its slot number. Esc or Cancel goes back.</span>
+              <button onClick={() => { setAllyPick(null); setEnemySpellId(null); setSpellTargetId(null); }}>Cancel</button>
+            </div>
+          )}
+          {swapPick && (
+            <div className="target-prompt panel">
+              <strong>
+                {SPELLS[swapPick.spellId]?.name ?? 'Swap'}: {swapPick.slotA == null ? 'choose the first slot' : `slot ${swapPick.slotA + 1} chosen. Choose the second slot`}. Needs two slots.
+              </strong>
+              <span className="muted">Press a slot number from 1 to 6, or use the buttons. Esc cancels.</span>
+              <div className="row">
+                {Array.from({ length: 6 }).map((_, index) => (
+                  <button
+                    key={index}
+                    disabled={swapPick.slotA === index}
+                    onClick={() => {
+                      if (swapPick.slotA == null) setSwapPick({ ...swapPick, slotA: index });
+                      else if (swapPick.slotA !== index) {
+                        if (swapPick.source === 'combat') {
+                          act({ type: 'COMBAT_CAST', spellId: swapPick.spellId, targetId: swapPick.casterId, slotA: swapPick.slotA, slotB: index });
+                        } else {
+                          act({ type: 'CAST_EXPLORE', casterId: swapPick.casterId, spellId: swapPick.spellId, targetId: swapPick.casterId, slotA: swapPick.slotA, slotB: index });
+                        }
+                        setSwapPick(null);
+                      }
+                    }}
+                  >
+                    {index + 1}. {state.party[index]?.name ?? 'Empty'}
+                  </button>
+                ))}
+              </div>
+              <button onClick={() => setSwapPick(null)}>Cancel</button>
+            </div>
+          )}
+        </div>
+      )}
     </div>
   );
 }
@@ -3353,9 +3373,14 @@ function TavernPanel({ state, act }: { state: GameState; act: (a: GameAction) =>
 
   return (
     <>
-      <h2>{GILDED_FLAGON.name}</h2>
-      <p className="building-kind">Tavern</p>
-      <p>The hero takes a stool. Mercenaries wait by the hiring board. Each hero keeps a separate purse.</p>
+      <div className="innkeeper">
+        <img src={INNKEEPER_PORTRAIT.src} alt="Innkeeper of The Gilded Flagon" />
+        <div>
+          <h2>{GILDED_FLAGON.name}</h2>
+          <p className="building-kind">Tavern</p>
+          <p>The innkeeper nods from behind the bar. The hero takes a stool. Mercenaries wait by the hiring board. Each hero keeps a separate purse.</p>
+        </div>
+      </div>
       {hero && (
         <div className="hire-board">
           <h3>Hiring Board</h3>
@@ -3684,7 +3709,7 @@ function ChestScreen({ state, act }: { state: GameState; act: (a: GameAction) =>
       </section>
       <aside className="panel">
         <h3>Hero and Companions</h3>
-        <PartyStrip state={state} act={act} />
+        <PartyStrip state={state} act={act} collapseEmpty />
       </aside>
     </div>
   );
@@ -3853,7 +3878,7 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
             )}
           </div>
         )}
-        <PartyStrip state={state} act={act} />
+        <PartyStrip state={state} act={act} collapseEmpty />
       </aside>
     </div>
   );

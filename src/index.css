@@ -124,7 +124,27 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
   display: grid; gap: 0.8rem; padding: 0.8rem; flex: 1;
 }
 .create-layout { grid-template-columns: 1.1fr 0.9fr; }
-.town-layout { grid-template-columns: 1.3fr 0.7fr; }
+.town-layout {
+  grid-template-columns: minmax(0, 1fr) 292px;
+  height: calc(100% - 46px);
+  min-height: 0;
+  overflow: hidden;
+  align-items: stretch;
+}
+.town-scene {
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+}
+.town-scene .hero-banner { flex: 1 1 280px; min-height: 240px; }
+.town-party { min-width: 0; overflow: auto; }
+.town-party-head { display: flex; align-items: center; justify-content: space-between; gap: 0.4rem; margin-bottom: 0.45rem; }
+.town-party-head h3 { margin: 0; }
+.town-party .party-strip { display: flex; flex-direction: column; gap: 0.4rem; }
+.town-party .ally-card,
+.town-party .empty-slot { min-height: 108px; }
 .dungeon-layout { grid-template-columns: minmax(0, 1fr) 250px; }
 .play-lock .dungeon-layout {
   flex: 1 1 auto;
@@ -141,7 +161,7 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
   overflow: hidden;
   gap: 0.28rem;
 }
-.play-lock .dungeon-main { overflow: hidden; }
+.play-lock .dungeon-main { overflow: auto; }
 .play-lock .party-strip {
   position: relative;
   z-index: 3;
@@ -404,8 +424,86 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
 }
 .building-card strong { display: block; color: var(--gold-2); font-family: Cinzel, serif; }
 .building-kind { display: block; color: #cbb892; font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase; margin: 0.1rem 0 0.25rem; }
+.innkeeper {
+  display: grid;
+  grid-template-columns: 96px minmax(0, 1fr);
+  gap: 0.75rem;
+  align-items: center;
+  margin: 0.35rem 0 0.7rem;
+}
+.innkeeper img {
+  width: 96px;
+  height: 96px;
+  object-fit: cover;
+  border: 1px solid #c5a15b;
+  background: #0c0a08;
+}
+.innkeeper h2 { margin: 0; }
+.innkeeper p { margin: 0.2rem 0 0; }
 
-.party-strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.4rem; }
+.party-strip { display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); gap: 0.4rem; }
+.ally-card {
+  display: grid;
+  grid-template-columns: 56px minmax(0, 1fr);
+  gap: 0.4rem;
+  align-items: center;
+  width: 100%;
+  text-align: left;
+}
+.ally-card img {
+  width: 56px;
+  height: 56px;
+  object-fit: cover;
+  border: 1px solid #8a7040;
+  background: #0c0a08;
+}
+.ally-name b { display: block; color: #fff4dc; font-size: 1.02rem; font-weight: 700; line-height: 1.15; }
+.ally-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 0.28rem; margin: 0.12rem 0 0.18rem; }
+.ally-tags .kind {
+  display: inline-block;
+  padding: 0.02rem 0.32rem;
+  border: 1px solid #8a7040;
+  border-radius: 999px;
+  font-size: 0.66rem;
+  letter-spacing: 0.03em;
+  color: #f0d48a;
+}
+.ally-tags .kind.merc { color: #d7c4ff; border-color: #6d5a88; }
+.ally-role { color: #e8d7b4; font-size: 0.74rem; }
+.ally-card .bar-row {
+  display: grid;
+  grid-template-columns: 1.5rem minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 0.28rem;
+  margin-top: 0.16rem;
+}
+.ally-card .bar-row .bl,
+.ally-card .bar-row .bv {
+  position: static;
+  font-size: 0.68rem;
+  font-weight: 700;
+  color: #fff8ea;
+  line-height: 1;
+}
+.ally-card .bar-row .bv { text-align: right; min-width: 2.6rem; }
+.ally-card .bar-row .bar { margin: 0; height: 8px; }
+.ally-card .bar-row .bar .fill { display: block; height: 100%; }
+.ally-card .bar-row .bar.hp .fill { background: #c4453c; }
+.ally-card .bar-row .bar.mp { background: #14202c; }
+.ally-card .bar-row .bar.mp .fill { background: #3d7eb0; }
+.ally-card .bar-row .bar.low .fill { background: #e07040; }
+.no-mp { color: #d9cbb0; font-size: 0.72rem; margin-top: 0.16rem; }
+.empty-slot {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 92px;
+  padding: 0.45rem;
+  text-align: center;
+  color: #d9cbb0;
+  font-size: 0.78rem;
+  line-height: 1.3;
+}
 .slot-card {
   background-color: #1b1612;
   background-image:
@@ -501,7 +599,8 @@ input, select {
 
 @media (max-width: 980px) {
   .create-layout, .town-layout { grid-template-columns: 1fr; }
-  .party-strip { grid-template-columns: repeat(3, 1fr); }
+  .town-layout { height: auto; overflow: visible; }
+  .party-strip { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .building-grid { grid-template-columns: 1fr 1fr; }
   .discipline-grid, .human-grid { grid-template-columns: 1fr; }
 }
@@ -723,6 +822,12 @@ input, select {
 .company-order button, .company-order .march-slot button {
   font-weight: 650;
 }
+@media (max-height: 700px) {
+  .town-scene .hero-banner { flex-basis: 200px; min-height: 180px; }
+  .town-layout .building-card { min-height: 84px; padding: 0.55rem; }
+  .town-party .ally-card,
+  .town-party .empty-slot { min-height: 100px; }
+}
 @media (max-height: 760px) {
   .hero-banner { min-height: 160px; }
   .portrait-choice { width: 88px; }
@@ -747,7 +852,12 @@ input, select {
   flex-direction: column;
   gap: 0.35rem;
 }
-.play-lock .party-column .slot-card { min-height: 0; }
+.play-lock .party-column .slot-card { min-height: 72px; }
+.play-lock .party-column .empty-slot,
+.play-lock .party-column .open-slots {
+  min-height: 72px;
+  flex: 0 0 auto;
+}
 .play-lock .slot-portrait { width: 64px; height: 64px; }
 .play-lock .slot-card .bar.mp,
 .play-lock .slot-card .mp-line { display: block; }

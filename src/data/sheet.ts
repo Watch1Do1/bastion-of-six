@@ -63,6 +63,12 @@ export function paintedPortrait(id: string): PortraitDef | undefined {
   return PAINTED_PORTRAITS.find((portrait) => portrait.id === id);
 }
 
+export const INNKEEPER_PORTRAIT: PortraitDef = {
+  id: 'npc_innkeeper',
+  label: 'Innkeeper',
+  src: new URL('../assets/art/portraits/npc_innkeeper.webp', import.meta.url).href,
+};
+
 export function isSheetHand(id: string): id is SheetHandId {
   return SHEET_HANDS.some((hand) => hand.id === id);
 }
