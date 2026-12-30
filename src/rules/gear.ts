@@ -55,10 +55,11 @@ export function resolveItem(item: ItemInstance): ResolvedItem {
     ...tmpl,
     cursed: item.curseBroken ? false : tmpl.cursed,
     curseNote: item.curseBroken ? undefined : tmpl.curseNote,
-    hpBonus: 0,
-    mpBonus: 0,
+    hpBonus: tmpl.hpBonus ?? relicDef(item.templateId)?.hpBonus ?? 0,
+    mpBonus: tmpl.mpBonus ?? relicDef(item.templateId)?.mpBonus ?? 0,
     poisonResist: 0,
     affixLines: [],
+    lore: relicDef(item.templateId)?.lore,
   };
 }
 

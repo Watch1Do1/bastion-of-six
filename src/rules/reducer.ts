@@ -194,7 +194,7 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
       if (leader && !leader.inventory.some((item) => item.templateId === 'camp_kit')) {
         leader.inventory.push(
           { instanceId: `${leader.id}_kit`, templateId: 'camp_kit', isIdentified: true, quantity: 2 },
-          { instanceId: `${leader.id}_pot`, templateId: 'con_potion', isIdentified: true, quantity: 2 },
+          { instanceId: `${leader.id}_pot`, templateId: 'con_potion', isIdentified: true, quantity: leader.baseClass === 'mage' ? 3 : 2 },
           { instanceId: `${leader.id}_torch`, templateId: 'con_torch', isIdentified: true, quantity: 2 },
         );
         next.party = next.party.map((slot) => (slot?.id === leader.id ? leader : slot)) as typeof next.party;

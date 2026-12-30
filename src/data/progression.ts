@@ -93,7 +93,7 @@ export const HUMAN_CLASSES: ClassDef[] = [
     name: 'Mage',
     role: 'Arcane Control',
     blurb: 'Lantern, detection, and fire. Reads the dark so the company can walk it.',
-    starterNote: 'Starts with a staff and robes.',
+    starterNote: 'Starts with a staff, robes, and three healing potions.',
     hpPerLevel: 4,
     hpDie: 6,
     baseHp: 8,
@@ -364,10 +364,17 @@ export const TYPICAL_PLAYTHROUGH_STEPS = [72, 80, 76] as const;
 /** Experience needed to reach each level. Existing saves keep the level they already earned. */
 const XP_FOR_LEVEL = [0, 0, 70, 200, 380, 600, 740, 1000, 1280, 1600];
 
+/** Highest level until promotion rites open. Experience past this does not raise the level. */
+export const LEVEL_CAP = 9;
+
 export function xpToReach(level: number): number {
   if (level <= 1) return 0;
   if (level < XP_FOR_LEVEL.length) return XP_FOR_LEVEL[level] ?? 0;
   return Math.round(1600 * Math.pow((level - 1) / 8, 1.45));
+}
+
+export function atLevelCap(level: number): boolean {
+  return level >= LEVEL_CAP;
 }
 
 export function classDef(id: HumanClassId): ClassDef {

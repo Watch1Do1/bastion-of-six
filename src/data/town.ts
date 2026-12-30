@@ -44,8 +44,8 @@ export const GILDED_FLAGON: TavernDef = {
       kind: 'drink',
       price: 7,
       flavor: 'Gold mead cut with orchard honey, served in a thick cup that keeps the heat.',
-      aftertaste: 'The sweetness leaves the well of magic a little quicker to refill on the march.',
-      buff: { mpRegenBonus: 0.12 },
+      aftertaste: 'The sweetness leaves the well of magic a little quicker to refill on the march, and a camp starts with a fuller cup.',
+      buff: { mpRegenBonus: 0.12, campManaRestore: 4 },
     },
     {
       id: 'drink_hearth_cider',
@@ -62,8 +62,8 @@ export const GILDED_FLAGON: TavernDef = {
       kind: 'drink',
       price: 4,
       flavor: 'Bitter leaf and citrus peel, steeped until the cup smells like lamp oil and rain.',
-      aftertaste: 'The warmth lingers, and small workings come back a touch sooner while walking.',
-      buff: { mpRegenBonus: 0.08 },
+      aftertaste: 'The warmth lingers, and small workings come back a touch sooner while walking. A camp opens with a little mana already returned.',
+      buff: { mpRegenBonus: 0.08, campManaRestore: 2 },
     },
     {
       id: 'drink_mulled_wine',
@@ -71,8 +71,8 @@ export const GILDED_FLAGON: TavernDef = {
       kind: 'drink',
       price: 8,
       flavor: 'Red wine, clove, and orange rind, kept hot on the hob by the door.',
-      aftertaste: 'It sits warm in the chest, and the next quiet working comes back a touch sooner.',
-      buff: { defenseBonus: 1, mpRegenBonus: 0.04 },
+      aftertaste: 'It sits warm in the chest, and the next quiet working comes back a touch sooner. Camp begins with a small return of mana.',
+      buff: { defenseBonus: 1, mpRegenBonus: 0.04, campManaRestore: 2 },
     },
     {
       id: 'food_mushroom_barley',
@@ -107,8 +107,8 @@ export const GILDED_FLAGON: TavernDef = {
       kind: 'food',
       price: 11,
       flavor: 'River trout smoked over apple wood, with butter and a wedge of lemon.',
-      aftertaste: 'Light and clean; the mind stays clearer for quiet casting on the road down.',
-      buff: { mpRegenBonus: 0.18 },
+      aftertaste: 'Light and clean; the mind stays clearer for quiet casting on the road down, and a camp starts with a generous return of mana.',
+      buff: { mpRegenBonus: 0.18, campManaRestore: 6 },
     },
     {
       id: 'food_bread_cheese',

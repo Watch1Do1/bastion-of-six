@@ -275,18 +275,18 @@ export const MONSTERS: Record<string, MonsterTemplate> = {
   boss_warden: {
     templateId: 'boss_warden',
     name: 'Warden of the Ossuary',
-    hp: 176,
-    defense: 15,
+    hp: 136,
+    defense: 12,
     accuracy: 9,
-    damageMin: 15,
-    damageMax: 22,
+    damageMin: 16,
+    damageMax: 23,
     agility: 12,
     xp: 240,
     gold: 120,
     undead: true,
     category: 'boss',
     special: 'drain',
-    specialNote: 'Boss undead. Sweeps every hero in the front rank, and a lighter blow carries into the back rank. Drains once from the deepest wound and calls the dead. Weak to holy harm.',
+    specialNote: 'Boss undead. Sweeps every hero in the front rank, and a lighter blow carries into the back rank. Drains once from the deepest wound and calls the dead. A company of five or six faces more hit points, and the Warden calls a second skeleton near a quarter health. Weak to holy harm.',
     lootNote: 'The Warden’s coffer always holds a good piece, and can hold a relic.',
     tier: 4,
   },
@@ -341,6 +341,15 @@ export const AMBUSH_TABLES: Record<number, string[][]> = {
   ],
 };
 
+/** Parties of five or six face a modestly hardier Warden. Smaller parties keep the authored hit points. */
+export const WARDEN_LARGE_PARTY_HP = 92;
+export const WARDEN_LARGE_PARTY_SIZE = 5;
+
+export function wardenHitPoints(partySize: number): number {
+  const base = MONSTERS.boss_warden.hp;
+  return partySize >= WARDEN_LARGE_PARTY_SIZE ? base + WARDEN_LARGE_PARTY_HP : base;
+}
+
 export function monsterTemplate(id: string): MonsterTemplate {
   const found = MONSTERS[id];
   if (!found) throw new Error(`Unknown monster ${id}`);
@@ -351,7 +360,7 @@ export function playableMonsters(): MonsterTemplate[] {
   return Object.values(MONSTERS);
 }
 
-/** Party size changes how many monsters appear. Monster stats stay fixed. Bosses stay as authored. */
+/** Party size changes how many monsters appear. Monster stats stay fixed. The Warden’s base stats stay fixed for parties of one to four. */
 export function scaleEncounter(templateIds: string[], partySize: number, boss = false): string[] {
   if (boss) return [...templateIds];
   const size = Math.max(1, partySize);

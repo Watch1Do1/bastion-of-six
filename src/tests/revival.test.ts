@@ -202,7 +202,7 @@ describe('realism rules', () => {
     lit.dungeon!.lightUntilStep = 40;
     lit.party[0] = great;
     lit.combat = { space: 'hallway' } as typeof lit.combat;
-    expect(accuracyInFight(lit, great)).toBe(characterAccuracy(great) - 3);
+    expect(accuracyInFight(lit, great)).toBeCloseTo(characterAccuracy(great) - 2);
     expect(roomDamageBonus(great, 'room')).toBe(2);
     expect(roomDamageBonus(great, 'hallway')).toBe(0);
     const sword = makeHero('chr_sw', 'Aldric');
@@ -214,13 +214,13 @@ describe('realism rules', () => {
     const hero = state.party[0]!;
     const lit = accuracyInFight(state, hero);
     expect(partyLit(state)).toBe(false);
-    expect(lit).toBe(characterAccuracy(hero) - 4);
+    expect(lit).toBe(characterAccuracy(hero) - 3);
     const torch = hero.inventory.find((item) => item.templateId === 'con_torch')!;
     state = applyAction(state, { type: 'USE_ITEM', characterId: hero.id, instanceId: torch.instanceId, targetId: hero.id }).state;
     expect(partyLit(state)).toBe(true);
     expect(state.dungeon?.torchBearerId).toBe(hero.id);
     expect(state.party[0]?.equipment.offHand).toBeUndefined();
-    expect(accuracyInFight(state, state.party[0]!)).toBe(characterAccuracy(state.party[0]!));
+    expect(accuracyInFight(state, state.party[0]!)).toBe(characterAccuracy(state.party[0]!) + 1);
   });
 
   it('camps only in rooms, and a watch cuts ambush risk without blocking a lone rest', () => {

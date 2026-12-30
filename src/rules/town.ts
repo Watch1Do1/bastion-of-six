@@ -7,7 +7,7 @@ import {
   TEMPLE_DRAUGHT_COST,
   menuItemById,
 } from '../data/town';
-import { classDef, disciplineDef, xpToReach } from '../data/progression';
+import { atLevelCap, classDef, disciplineDef, xpToReach } from '../data/progression';
 import { levelHpGain } from './resources';
 import { rollDie } from './rng';
 import { defaultQuickSlots, menderExploreSlots, menderSpells, refreshDerived } from './character';
@@ -273,13 +273,14 @@ export function trainLevelUp(state: GameState, characterId: string): ActionResul
   const next = cloneState(state);
   const character = findMember(next.party, characterId);
   if (!character) return { state: next, events: [] };
+  if (atLevelCap(character.level)) {
+    pushLog(next, `${character.name} is at max level. Promotion rites come later.`);
+    return { state: next, events: [] };
+  }
   const need = xpToReach(character.level + 1);
   if (character.xp < need) {
     pushLog(next, `${character.name} needs ${need - character.xp} more XP.`);
     return { state: next, events: [] };
-  }
-  if (character.level >= 9) {
-    pushLog(next, 'Promotion rites at levels 10–12 are not yet open in this layer.');
   }
   let rng = rngOf(next);
   const bumped = { ...character, level: character.level + 1, attributes: { ...character.attributes } };

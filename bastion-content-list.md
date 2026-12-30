@@ -44,7 +44,7 @@ Playable spells: 48. Monster types: 15.
 | Aether Lantern | 1 | 4 | utility | Light | light, detect | dungeon | Light the way and sense hidden seams in the stone. |
 | Arcane Ward | 1 | 5 | combat | Ward | ward | singleAlly | A kinetic shell that raises Defense. |
 | Force Bolt | 1 | 4 | combat | Damage | damage | singleEnemy | A kinetic bolt that ignores armor’s comfort. |
-| Blink Swap | 2 | 3 | both | Spatial | swap | party | Trade two party slots in a blink of space. |
+| Blink Swap | 2 | 3 | both | Spatial | swap | party | Trade two chosen party slots in a blink of space. |
 | Rift Pulse | 3 | 7 | combat | Damage | damage | enemyGroup | A pressure wave that strikes every foe in the rank. |
 | True Sight | 3 | 5 | utility | Detection | detect | dungeon | See hidden doors, armed traps, and nearby caches at once. |
 | Phase Step | 4 | 4 | combat | Ward | ward | self | Slip half a pace out of the blow and raise your own Defense. |
@@ -73,7 +73,7 @@ Playable spells: 48. Monster types: 15.
 | Night Eye | 1 | 3 | utility | Light | light | dungeon | Let the dark itself show the corridor ahead. |
 | Shade Bolt | 1 | 4 | combat | Damage | damage | singleEnemy | A lance of gathered dark against one foe. |
 | Dread Whisper | 2 | 4 | combat | Control | debuff, control | singleEnemy | A whispered fear that spoils a foe’s aim. |
-| Shadow Step | 2 | 3 | both | Spatial | swap | party | Trade two companions through a fold of shadow. |
+| Shadow Step | 2 | 3 | both | Spatial | swap | party | Trade two chosen companions through a fold of shadow. |
 | Hex of Quiet | 3 | 5 | combat | Control | control | singleEnemy | A sleeping hex. Undead do not dream, and do not fall. |
 | Veil of Quiet | 3 | 5 | combat | Debuff | debuff | enemyGroup | Thin the enemy’s notice so their blows land softer. |
 | Gloom Sight | 4 | 4 | utility | Detection | light, detect | dungeon | See farther in the dark and notice armed traps. |
@@ -104,7 +104,7 @@ Dual-discipline elves later pay 1 extra mana, or cast the second list at reduced
 | Ossuary Reliquary | constructed | 16 | 30 | 3–7 | A slow construct with thick Defense. | 36 | Worked stone and fittings. |
 | Barrow Wight | undead | 15 | 28 | 4–9 | Undead. A hit drinks a little life back. Weak to holy harm. | 40 | Barrow coin and rare grave-gear. |
 | Fallen Knight | undead | 16 | 32 | 4–10 | A heavy undead blade. Ignores poison and sleep. Weak to holy harm. | 44 | The best ordinary chance at arms. |
-| Warden of the Ossuary | boss | 15 | 176 | 15–22 | Boss undead. Sweeps every hero in the front rank, and a lighter blow carries into the back rank. Drains once from the deepest wound. Once, near half health, calls one skeleton. The fight stays the same size for every party. Weak to holy harm. | 240 | The Warden’s coffer always holds a good piece, and can hold a relic. |
+| Warden of the Ossuary | boss | 12 | 136 | 16–23 | Boss undead. Sweeps every hero in the front rank, and a lighter blow carries into the back rank. Drains once from the deepest wound. Near half health, calls one skeleton. Parties of one to four face 136 hit points. Parties of five or six face 228 hit points, and the Warden calls a second skeleton near a quarter health. Weak to holy harm. | 240 | The Warden’s coffer always holds a good piece, and can hold a relic. |
 
 ### Floor encounter tables
 
@@ -136,7 +136,7 @@ Floor 3:
 - knight
 - wight, ghoul
 
-Party size, locked when the expedition starts, changes how many monsters appear and how often in ordinary fights. Monster stats stay fixed. The Warden stays as authored.
+Party size, locked when the expedition starts, changes how many monsters appear and how often in ordinary fights. Monster stats stay fixed. The Warden keeps the same Defense, Accuracy, and damage for every party. Parties of five or six face more hit points and a second summoned skeleton.
 
 Hearthwatch buildings: The Lantern Lodge (Lodge), The Stillwater Sanctum (Sanctum), The Brass Needle (Outfitter), The Sixfold Hall (Mentors' Hall), The Gilded Flagon (Tavern). Unknown gear is named at The Brass Needle or with Identify. Breaking a curse costs 70 gold, and the owner keeps the cleansed piece. Mercenary recovery stays at the Sanctum. The Sanctum no longer raises the fallen for a flat fee.
 
@@ -170,7 +170,7 @@ Hallway tiles let only the front three strike in ordinary melee. A spear or staf
 
 A torch takes one hand. The torchbearer cannot use a two-handed weapon, a bow, or a shield while holding it. Light spells need no hand. Without light, the party fights at −4 Accuracy.
 
-Camp only in a room. One living companion may stand watch: the watcher recovers less, and the ambush chance is halved. A lone hero can rest with no watch.
+Camp only in a room. One living companion may stand watch: the watcher recovers less, and the ambush chance is halved. A lone hero can rest with no watch. A mana dish returns its camp mana when camp begins, while the meal still lasts. Trap poison fades after 12 exploration steps, or when camp ends, or at the Lodge.
 
 At 0 HP a companion is Fallen. They stay in the party and take no turns. A fallen member in the front moves to an empty back slot only while someone still stands. Living members keep their places. Healing and camping do not raise them. Kindle the Fallen, or a Stillwater Draught from The Stillwater Sanctum, brings them back at low HP and weakened until they rest. Clerics and Menders both learn Kindle the Fallen at level 4. If the hero is still fallen when the expedition ends, the hero is carried home and loses gold and loot found on that expedition. Experience and gear brought in are kept.
 
@@ -183,26 +183,26 @@ Combat playback shows one action at a time. Normal is 550 ms to announce the act
 Common pieces have no affixes. Fine pieces carry one or two. Rare pieces carry several and a generated name. Relics are hand-made.
 Accuracy affixes stay at +1, and generated weapons cap Accuracy at +2.
 
-Bases: Dagger, Short Sword, Mace, Spear, Greatsword, Battleaxe, Shortbow, Ash Wand, Leather Armor, Chain Shirt, Buckler, Kite Shield.
+Bases: Dagger, Short Sword, Mace, Spear, Greatsword, Battleaxe, Shortbow, Aether Wand, Leather Armor, Chain Shirt, Buckler, Kite Shield.
 
 Affixes: Honed (damage), Heavy (damage), True-Edged (accuracy), Warded (defense), Close-Banded (defense), Vital (hp), of the Ossuary (damage), of Warding (defense), of Vigor (hp), of Focus (mp), of Venomward (poisonResist), of the Steady Hand (accuracy).
 
 Relics:
-- Warden Blade: The last blade the Warden trusted. It still remembers the stair.
-- Warden Mail: Rings taken from the Warden’s watch. They sit cold and sure.
+- Warden Blade: Damage 5–12, Accuracy +1, HP +2. The last blade the Warden trusted. It still remembers the stair.
+- Warden Mail: Defense +6, HP +4. Rings taken from the Warden’s watch. They sit cold and sure.
 - Hearthwatch Aegis: A town shield carried down and never carried back up.
 
-Most ordinary fights leave gold or a draught. Equipment turns up about once every 5 to 7 fights. If the first fights find nothing, fight 3 grants a piece, and a tenth fight without gear always yields one. A gear find arrives in a coffer. Room chests remain a strong source. The Warden always leaves at least one good piece. Shop pieces and generated bases share the same damage, Accuracy, Defense, and price. A Dagger is Accuracy +2. A Chain Shirt is Accuracy −1.
+Most ordinary fights leave gold or a draught. Equipment turns up about once every 5 to 7 fights. If the first fights find nothing, fight 3 grants a piece, and a tenth fight without gear always yields one. A gear find arrives in a coffer. Room chests remain a strong source. The Warden always leaves at least one good piece. Shop pieces and generated bases share the same damage, Accuracy, Defense, and price. A Dagger is Accuracy +2. A Chain Shirt has no Accuracy penalty. Shop relics and generated relics share the same combat stats.
 
 ## Formation, attributes, and arts
 
-The hero leads the company and may stand in any of the six slots. With companions, casters default toward the back. The back rank has no Defense penalty.
+The hero leads the company and may stand in any of the six slots. While the hero stands in the front row, every party member gains +1 Accuracy. Combat notes and the fight log show that leadership. With companions, casters default toward the back. The back rank has no Defense penalty. A new Mage starts with three healing potions. Other new heroes start with two.
 
 Each attribute starts at 8. Creation spends 24 points. Scores above 13 cost more, and creation stops at 16 before race. Humans add +2 total: +2 to one attribute, or +1 to two. Elves gain +2 DEX and +2 INT, and lose 2 STR and 2 CON. The hard cap is 18. Ordinary levels grant no attribute points. Luck helps trap work, shrugging off poison, chill, and drain, and a small lift to found gear. Luck adds half its modifier, rounded down, to a chest disarm. Luck does not improve critical hits. Old saves keep their scores, clamped to 18, and may take one free respec at The Sixfold Hall.
 
 Walking restores no hit points. Mana returns at 0.4% of maximum mana per step. Fractions accumulate, and there is no 1-point minimum. A meal’s mana bonus applies to that recovery. Healing cast outside combat uses the same level bonus as healing in combat.
 
-The company may try to flee once each round. A failed retreat costs the acting companion’s turn. Defend lasts until that companion’s next turn. Every member receives the same experience from a fight. Scaled fights pay from the unscaled group. Wandering fights also offset the encounter rate, so each character earns about the same experience per step at every party size. A typical playthrough walks 72 steps on floor 1, 80 on floor 2, and 76 on floor 3, fights the fixed encounter on each floor, and then faces the Warden. That route reaches the Warden around level 5 or 6 and finishes the dungeon around level 6 or 7. Level 2 needs 70 XP, level 3 needs 200, level 4 needs 380, level 5 needs 600, level 6 needs 740, level 7 needs 1000, level 8 needs 1280, and level 9 needs 1600. Existing saves keep the level they already earned. The Warden and other unscaled fights pay in full. A skeleton called up by the Warden gives no experience.
+The company may try to flee once each round. A failed retreat costs the acting companion’s turn. Defend lasts until that companion’s next turn. Every member receives the same experience from a fight. Scaled fights pay from the unscaled group. Wandering fights also offset the encounter rate, so each character earns about the same experience per step at every party size. A typical playthrough walks 72 steps on floor 1, 80 on floor 2, and 76 on floor 3, fights the fixed encounter on each floor, and then faces the Warden. That route reaches the Warden around level 5 or 6 and finishes the dungeon around level 6 or 7. Level 2 needs 70 XP, level 3 needs 200, level 4 needs 380, level 5 needs 600, level 6 needs 740, level 7 needs 1000, level 8 needs 1280, and level 9 needs 1600. Level 9 is the highest rank until promotion rites open. Experience past that does not raise the level, and the sheet and Mentors’ Hall show max level. Existing saves keep the level they already earned, including a save already past 9. The Warden and other unscaled fights pay in full. A skeleton called up by the Warden gives no experience.
 
 Fighters and Rogues learn arts that spend no mana. Each art’s current numbers are shown in combat, and an art that cannot be used from that slot stays disabled with the reason. Opening bolts were eased so a new Mage is closer to the other callings: Firebolt, Force Bolt, Briar Lash, and Shade Bolt now start from 5. Verdant Bloom starts from 8. Weapon damage grows a little faster with level.
 
@@ -223,15 +223,15 @@ No dish is strictly worse than a cheaper one. The quiet effects are:
 
 | Fare | Price | Quiet effect |
 | --- | --- | --- |
-| Lantern Tea | 4 | Mana returns a little sooner while walking |
+| Lantern Tea | 4 | Mana returns a little sooner while walking, and camp starts with 2 mana |
 | Hearthwatch Cider | 5 | Defense +1 |
 | Brown Bread and Soft Cheese | 6 | Trap work +1 |
 | Ossuary Dark Stout | 6 | Accuracy +1 |
-| Honeyed Mead | 7 | Mana returns sooner while walking |
-| Spiced Mulled Wine | 8 | Defense +1, and mana returns a touch sooner |
+| Honeyed Mead | 7 | Mana returns sooner while walking, and camp starts with 4 mana |
+| Spiced Mulled Wine | 8 | Defense +1, mana returns a touch sooner, and camp starts with 2 mana |
 | Pickled River Roots | 8 | Trap work +2 |
 | Mushroom-and-Barley Stew | 10 | Defense +1 and trap work +1 |
-| Smoked Ossuary Trout | 11 | Mana returns sooner while walking than Honeyed Mead |
+| Smoked Ossuary Trout | 11 | Mana returns sooner while walking than Honeyed Mead, and camp starts with 6 mana |
 | Roast Boar Plate | 14 | Accuracy +1 and Defense +1 |
 
 Combat equipment chances:

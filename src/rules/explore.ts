@@ -179,12 +179,19 @@ function applyWalkRegen(state: GameState, rapid: boolean): void {
   });
 }
 
+/** Trap poison lasts this many exploration steps unless camp, rest, or a cure ends it sooner. */
+export const TRAP_POISON_STEPS = 12;
+
 function poisonTick(state: GameState): void {
   state.party = mapParty(state.party, (c) => {
     if (c.dead || !c.statuses.some((s) => s.id === 'poison')) return c;
     const hp = Math.max(0, c.hp - 1);
     pushLog(state, `Poison bites ${c.name} for 1.`);
-    return { ...c, hp, dead: hp <= 0 };
+    const statuses = c.statuses
+      .map((status) => (status.id === 'poison' ? { ...status, remaining: status.remaining - 1 } : status))
+      .filter((status) => status.remaining > 0);
+    if (!statuses.some((status) => status.id === 'poison')) pushLog(state, `The poison fades from ${c.name}.`);
+    return { ...c, hp, dead: hp <= 0, statuses };
   });
   settleFallen(state);
 }
@@ -264,7 +271,7 @@ function triggerTrap(state: GameState, events: GameEvent[]): void {
         ...c,
         hp,
         dead: hp <= 0,
-        statuses: [...c.statuses.filter((s) => s.id !== 'poison'), { id: 'poison', remaining: 12, potency: 1 }],
+        statuses: [...c.statuses.filter((s) => s.id !== 'poison'), { id: 'poison', remaining: TRAP_POISON_STEPS, potency: 1 }],
       };
     });
     pushLog(state, trap.kind === 'poisonNeedle' ? `A poison needle hits ${hit.value.name} for ${dmgRoll.value}.` : `A poison dart hits ${hit.value.name} for ${dmgRoll.value}.`);
@@ -554,6 +561,10 @@ export function castExplore(
     pushLog(next, `${spell.name} is for battle.`);
     return { state: next, events: [] };
   }
+  if (spell.effects.some((effect) => effect.type === 'swapSlots') && (slotA === undefined || slotB === undefined || slotA === slotB || slotA < 0 || slotB < 0 || slotA > 5 || slotB > 5)) {
+    pushLog(next, `${spell.name} needs two different slots.`);
+    return { state: next, events: [] };
+  }
   if (!caster.knownSpellIds.includes(spellId)) {
     pushLog(next, `${caster.name} does not know ${spell.name}.`);
     return { state: next, events: [] };
@@ -779,6 +790,13 @@ export function startCamp(state: GameState, watchId?: string | null): ActionResu
   }
   next.screen = 'camp';
   next.camp = { ticksTotal: 8, ticksDone: 0, ambushRolled: false, interrupted: false, watchId: watch };
+  next.party = mapParty(next.party, (c) => {
+    const restore = c.activeMealBuff?.campManaRestore ?? 0;
+    if (c.dead || restore <= 0 || c.maxMp <= 0) return c;
+    const mp = Math.min(c.maxMp, c.mp + restore);
+    if (mp > c.mp) pushLog(next, `${c.activeMealBuff?.name ?? 'The meal'} returns ${mp - c.mp} mana to ${c.name} as camp begins.`);
+    return { ...c, mp };
+  });
   const watcher = watch ? living.find((member) => member.id === watch) : null;
   pushLog(
     next,
@@ -829,9 +847,10 @@ export function campTick(state: GameState): ActionResult {
   next.camp.ticksDone += 1;
   if (next.camp.ticksDone >= next.camp.ticksTotal) {
     next.party = clearWeakened(next.party);
+    next.party = mapParty(next.party, (c) => ({ ...c, statuses: c.statuses.filter((status) => status.id !== 'poison') }));
     next.screen = 'dungeon';
     next.camp = null;
-    pushLog(next, 'Camp breaks. The party is rested, if not entirely safe. Weakened companions recover their full strength.');
+    pushLog(next, 'Camp breaks. The party is rested, if not entirely safe. Weakened companions recover their full strength, and poison fades.');
     events.push(event('camp_end'));
   }
   return { state: next, events };

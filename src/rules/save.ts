@@ -161,6 +161,7 @@ export function deserializeState(raw: string): GameState {
     parsed.combat.fleeAttemptedRound = parsed.combat.fleeAttemptedRound ?? null;
     parsed.combat.abilityUses = parsed.combat.abilityUses ?? {};
     parsed.combat.wardenCalled = !!parsed.combat.wardenCalled;
+    parsed.combat.wardenCalledAgain = !!parsed.combat.wardenCalledAgain;
     parsed.combat.ambushReady = parsed.combat.ambushReady ?? {};
     parsed.combat.markedEnemyId = parsed.combat.markedEnemyId ?? null;
     parsed.combat.interceptBy = parsed.combat.interceptBy ?? null;

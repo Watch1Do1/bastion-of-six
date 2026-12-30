@@ -99,7 +99,7 @@ describe('martial arts and saved levels', () => {
       if (state.combat?.log.some((line) => line.includes('sweeps the front rank'))) break;
     }
     expect(state.combat?.log.some((line) => line.includes('sweeps the front rank'))).toBe(true);
-    expect(state.combat?.enemies.find((enemy) => enemy.templateId === 'boss_warden')?.maxHp).toBe(176);
+    expect(state.combat?.enemies.find((enemy) => enemy.templateId === 'boss_warden')?.maxHp).toBe(136);
   });
 
   it('keeps a saved level even when the new curve asks for more experience', () => {

@@ -100,6 +100,8 @@ export interface MealBuff {
   trapBonus?: number;
   mpRegenBonus?: number;
   defenseBonus?: number;
+  /** Flat mana restored once when camp begins, while the meal still lasts. */
+  campManaRestore?: number;
 }
 
 export interface AuraSlot {
@@ -335,6 +337,8 @@ export interface CombatState {
   fleeAttemptedRound?: number | null;
   abilityUses?: Record<string, number>;
   wardenCalled?: boolean;
+  /** Second skeleton, called only for a company of five or six near a quarter health. */
+  wardenCalledAgain?: boolean;
   ambushReady?: Record<string, boolean>;
   markedEnemyId?: string | null;
   interceptBy?: string | null;

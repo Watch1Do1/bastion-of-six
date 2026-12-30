@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type RefObject } from 'react';
-import { DISCIPLINES, HUMAN_CLASSES, xpToReach } from '../data/progression';
+import { DISCIPLINES, HUMAN_CLASSES, atLevelCap, xpToReach } from '../data/progression';
 import { IDENTIFY_COST, ITEMS, RARITY_LABEL, STORE_STOCK } from '../data/items';
 import { itemIsGear, itemLabel, resolveItem } from '../rules/gear';
 import { SPELLS, spellsForLearner } from '../data/spells';
@@ -81,6 +81,17 @@ function spellNeedsAlly(spellId: string): boolean {
 function spellNeedsEnemy(spellId: string): boolean {
   return SPELLS[spellId]?.targetType === 'singleEnemy';
 }
+
+function spellNeedsSwap(spellId: string): boolean {
+  return !!SPELLS[spellId]?.effectKinds.includes('swap');
+}
+
+type SwapPick = {
+  source: 'combat' | 'explore';
+  casterId: string;
+  spellId: string;
+  slotA: number | null;
+};
 
 function spellIsHeal(spellId: string): boolean {
   return !!SPELLS[spellId]?.effectKinds.includes('heal') && !spellIsRevive(spellId);
@@ -180,6 +191,7 @@ export function App() {
   const [campSetup, setCampSetup] = useState(false);
   const [watchId, setWatchId] = useState<string | null>(null);
   const [enemySpellId, setEnemySpellId] = useState<string | null>(null);
+  const [swapPick, setSwapPick] = useState<SwapPick | null>(null);
   const [selectedEnemyId, setSelectedEnemyId] = useState<string | null>(null);
   const [remainMs, setRemainMs] = useState(0);
   const feedbackRef = useRef<ViewFeedback>(null);
@@ -221,7 +233,21 @@ export function App() {
         setOptionsOpen(false);
         setAllyPick(null);
         setEnemySpellId(null);
+        setSwapPick(null);
         if (state.pendingTransition) act({ type: 'CANCEL_TRANSITION' });
+        return;
+      }
+      if (swapPick && e.key >= '1' && e.key <= '6') {
+        const slot = Number(e.key) - 1;
+        if (swapPick.slotA == null) setSwapPick({ ...swapPick, slotA: slot });
+        else if (swapPick.slotA !== slot) {
+          if (swapPick.source === 'combat') {
+            act({ type: 'COMBAT_CAST', spellId: swapPick.spellId, targetId: swapPick.casterId, slotA: swapPick.slotA, slotB: slot });
+          } else {
+            act({ type: 'CAST_EXPLORE', casterId: swapPick.casterId, spellId: swapPick.spellId, targetId: swapPick.casterId, slotA: swapPick.slotA, slotB: slot });
+          }
+          setSwapPick(null);
+        }
         return;
       }
       if (allyPick && e.key >= '1' && e.key <= '6') {
@@ -272,6 +298,10 @@ export function App() {
             }
             return;
           }
+          if (spellNeedsSwap(spellId)) {
+            setSwapPick({ source: 'explore', casterId: caster.id, spellId, slotA: null });
+            return;
+          }
           if (spellNeedsAlly(spellId)) {
             setAllyPick({
               source: 'explore-cast',
@@ -288,8 +318,6 @@ export function App() {
             casterId: caster.id,
             spellId,
             targetId: caster.id,
-            slotA: 0,
-            slotB: 3,
           });
         }
       }
@@ -313,13 +341,17 @@ export function App() {
             setEnemySpellId(spellId);
             return;
           }
-          act({ type: 'COMBAT_CAST', spellId, targetId: actor.id, slotA: 0, slotB: 5 });
+          if (spellNeedsSwap(spellId)) {
+            setSwapPick({ source: 'combat', casterId: actor.id, spellId, slotA: null });
+            return;
+          }
+          act({ type: 'COMBAT_CAST', spellId, targetId: actor.id });
         }
       }
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [state, sheetOpen, bookOpen, optionsOpen, allyPick]);
+  }, [state, sheetOpen, bookOpen, optionsOpen, allyPick, swapPick]);
 
   useEffect(() => {
     const seq = state.combat?.turnSeq;
@@ -435,6 +467,8 @@ export function App() {
           setCampSetup={setCampSetup}
           watchId={watchId}
           setWatchId={setWatchId}
+          swapPick={swapPick}
+          setSwapPick={setSwapPick}
         />
       )}
       {sheetOpen && (
@@ -474,7 +508,11 @@ export function App() {
                 setEnemySpellId(spellId);
                 return;
               }
-              act({ type: 'COMBAT_CAST', spellId, targetId: caster.id, slotA: 0, slotB: 5 });
+              if (spellNeedsSwap(spellId)) {
+                setSwapPick({ source: 'combat', casterId, spellId, slotA: null });
+                return;
+              }
+              act({ type: 'COMBAT_CAST', spellId, targetId: caster.id });
               return;
             }
             if (spellId === 'mag_identify') {
@@ -502,13 +540,15 @@ export function App() {
               });
               return;
             }
+            if (spellNeedsSwap(spellId)) {
+              setSwapPick({ source: 'explore', casterId, spellId, slotA: null });
+              return;
+            }
             act({
               type: 'CAST_EXPLORE',
               casterId,
               spellId,
               targetId: caster.id,
-              slotA: 0,
-              slotB: 3,
             });
           }}
         />
@@ -1049,18 +1089,19 @@ function Town({
                 <h2>{HEARTHWATCH_BUILDINGS.training.name}</h2>
                 <p className="building-kind">{HEARTHWATCH_BUILDINGS.training.genericType}</p>
                 {partyMembers(state.party).map((c) => {
+                  const capped = atLevelCap(c.level);
                   const need = xpToReach(c.level + 1);
                   return (
                     <div className="menu-item" key={c.id}>
                       <span>
-                        {c.name} · Lv {c.level} · XP {c.xp}/{need}
+                        {c.name} · Lv {c.level} · {capped ? 'Max level' : `XP ${c.xp}/${need}`}
                       </span>
                       <button
                         className="primary"
-                        disabled={c.xp < need}
+                        disabled={capped || c.xp < need}
                         onClick={() => act({ type: 'TRAIN_LEVEL_UP', characterId: c.id })}
                       >
-                        Level Up
+                        {capped ? 'Max level' : 'Level Up'}
                       </button>
                       {c.lastHpRoll && <p className="gold hp-roll">{c.lastHpRoll}</p>}
                       <PathPreview character={c} />
@@ -1130,6 +1171,8 @@ function DungeonHud({
   setCampSetup,
   watchId,
   setWatchId,
+  swapPick,
+  setSwapPick,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
@@ -1151,6 +1194,8 @@ function DungeonHud({
   setCampSetup: (open: boolean) => void;
   watchId: string | null;
   setWatchId: (id: string | null) => void;
+  swapPick: SwapPick | null;
+  setSwapPick: (pick: SwapPick | null) => void;
 }) {
   const run = state.dungeon;
   const [beat, setBeat] = useState<'idle' | 'open' | 'announce' | 'target' | 'result'>('idle');
@@ -1524,7 +1569,7 @@ function DungeonHud({
               </div>
             )}
             <CompanyOrder state={state} act={act} />
-            <ExploreQuickSlots state={state} act={act} setAllyPick={setAllyPick} />
+            <ExploreQuickSlots state={state} act={act} setAllyPick={setAllyPick} setSwapPick={setSwapPick} />
             <ExploreItems state={state} act={act} setAllyPick={setAllyPick} />
           </>
         )}
@@ -1615,6 +1660,7 @@ function DungeonHud({
                 setAllyPick={setAllyPick}
                 enemySpellId={enemySpellId}
                 setEnemySpellId={setEnemySpellId}
+                setSwapPick={setSwapPick}
                 remainMs={remainMs}
                 timerSeconds={timerSeconds}
                 timerPaused={timerPaused}
@@ -1628,6 +1674,36 @@ function DungeonHud({
             <strong>{allyPick.prompt}</strong>
             <span className="muted">Click a party card or press its slot number. Esc cancels.</span>
             <button onClick={() => setAllyPick(null)}>Cancel</button>
+          </div>
+        )}
+        {swapPick && (
+          <div className="target-prompt panel">
+            <strong>
+              {swapPick.slotA == null ? 'Choose the first slot' : `Slot ${swapPick.slotA + 1} chosen. Choose the second slot`} for {SPELLS[swapPick.spellId]?.name ?? 'the swap'}.
+            </strong>
+            <span className="muted">Press a slot number from 1 to 6, or use the buttons. Esc cancels.</span>
+            <div className="row">
+              {Array.from({ length: 6 }).map((_, index) => (
+                <button
+                  key={index}
+                  disabled={swapPick.slotA === index}
+                  onClick={() => {
+                    if (swapPick.slotA == null) setSwapPick({ ...swapPick, slotA: index });
+                    else if (swapPick.slotA !== index) {
+                      if (swapPick.source === 'combat') {
+                        act({ type: 'COMBAT_CAST', spellId: swapPick.spellId, targetId: swapPick.casterId, slotA: swapPick.slotA, slotB: index });
+                      } else {
+                        act({ type: 'CAST_EXPLORE', casterId: swapPick.casterId, spellId: swapPick.spellId, targetId: swapPick.casterId, slotA: swapPick.slotA, slotB: index });
+                      }
+                      setSwapPick(null);
+                    }
+                  }}
+                >
+                  {index + 1}. {state.party[index]?.name ?? 'Empty'}
+                </button>
+              ))}
+            </div>
+            <button onClick={() => setSwapPick(null)}>Cancel</button>
           </div>
         )}
         <PartyStrip
@@ -1728,10 +1804,12 @@ function ExploreQuickSlots({
   state,
   act,
   setAllyPick,
+  setSwapPick,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
   setAllyPick: (pick: AllyPick | null) => void;
+  setSwapPick: (pick: SwapPick | null) => void;
 }) {
   const casters = partyMembers(state.party).filter((c) => !c.dead && c.exploreQuickSlots.some(Boolean));
   if (casters.length === 0) return null;
@@ -1761,6 +1839,10 @@ function ExploreQuickSlots({
                   }
                   return;
                 }
+                if (spellNeedsSwap(spellId)) {
+                  setSwapPick({ source: 'explore', casterId: caster.id, spellId, slotA: null });
+                  return;
+                }
                 if (spellNeedsAlly(spellId)) {
                   setAllyPick({
                     source: 'explore-cast',
@@ -1777,8 +1859,6 @@ function ExploreQuickSlots({
                   casterId: caster.id,
                   spellId,
                   targetId: caster.id,
-                  slotA: 0,
-                  slotB: 3,
                 });
               }}
             >
@@ -1809,6 +1889,7 @@ function CombatOrders({
   setAllyPick,
   enemySpellId,
   setEnemySpellId,
+  setSwapPick,
   remainMs,
   timerSeconds,
   timerPaused,
@@ -1830,6 +1911,7 @@ function CombatOrders({
   setAllyPick: (pick: AllyPick | null) => void;
   enemySpellId: string | null;
   setEnemySpellId: (id: string | null) => void;
+  setSwapPick: (pick: SwapPick | null) => void;
   remainMs: number;
   timerSeconds: number;
   timerPaused: boolean;
@@ -1854,7 +1936,11 @@ function CombatOrders({
       setEnemySpellId(spellId);
       return;
     }
-    act({ type: 'COMBAT_CAST', spellId, targetId: actor.id, slotA: 0, slotB: 5 });
+    if (spellNeedsSwap(spellId)) {
+      setSwapPick({ source: 'combat', casterId: actor.id, spellId, slotA: null });
+      return;
+    }
+    act({ type: 'COMBAT_CAST', spellId, targetId: actor.id });
   };
   const attackerId = actorId;
   const markedTargetId = targetId;
@@ -1865,7 +1951,7 @@ function CombatOrders({
     <>
       <p className="fight-space">{combat.space === 'hallway' ? 'Hallway' : 'Room'}</p>
       {actor && fightAccuracyNotes(state, actor).map((note) => (
-        <p className="light-warn" key={note}>{note}</p>
+        <p className="light-warn" key={note} title={note}>{note}</p>
       ))}
       {combat.space === 'hallway' && (
         <p className="muted">Hallway: spears can strike from the back. Two-handed weapons are clumsier here. A one-handed backup can be drawn, and that costs the turn.</p>
@@ -2309,7 +2395,7 @@ function CharacterSheet({
                   <div className="sheet-field">
                     <span>Experience</span>
                     <span className="sheet-ink">
-                      {selected.xp}/{nextXp}
+                      {atLevelCap(selected.level) ? 'Max level' : `${selected.xp}/${nextXp}`}
                     </span>
                   </div>
                   <div className="sheet-field">

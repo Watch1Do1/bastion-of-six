@@ -14,6 +14,7 @@ Open the URL Vite prints (default `http://localhost:3000`).
 ```bash
 npm test
 npm run build
+npm run sim:warden -- 6 100
 ```
 
 ## Run locally on macOS
@@ -55,7 +56,7 @@ Saves live in `localStorage` under `bastion-of-six-save-v1`.
 - `src/render` — first-person canvas view and automap
 - `src/ui` — React screens
 
-The rules module is host-shaped on purpose: later co-op can treat `applyAction` as the authority, with other players filling the same party slots mercenaries use now. The played hero leads the company from whichever slot they occupy. Area and floor fix monster types and stats. Party size, locked when the expedition starts, changes only how many monsters appear and how often in ordinary fights. The Warden stays fixed.
+The rules module is host-shaped on purpose: later co-op can treat `applyAction` as the authority, with other players filling the same party slots mercenaries use now. The played hero leads the company from whichever slot they occupy. Area and floor fix monster types and stats. Party size, locked when the expedition starts, changes only how many monsters appear and how often in ordinary fights. The Warden keeps the same Defense, Accuracy, and damage for every party. A company of five or six faces more hit points and a second summoned skeleton.
 
 ## This layer stubs
 

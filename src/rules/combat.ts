@@ -2,7 +2,7 @@ import { spaceAt } from '../data/dungeon';
 import { SURPRISE } from '../data/surprise';
 import { classDef } from '../data/progression';
 import { levelHpGain } from './resources';
-import { monsterTemplate, scaledFightAward } from '../data/monsters';
+import { monsterTemplate, scaledFightAward, wardenHitPoints } from '../data/monsters';
 import { equippedBonuses } from './character';
 import { spellDef } from '../data/spells';
 import { itemTemplate } from '../data/items';
@@ -19,6 +19,7 @@ import {
 } from './derived';
 import {
   accuracyInFight,
+  leadershipAccuracy,
   defenseInFight,
   ensureTorchBearer,
   isFallen,
@@ -52,7 +53,7 @@ import { deployHero, persistActiveHero } from './heroes';
 import { prepareCombatSpoils } from './loot';
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
 import { refreshDerived } from './character';
-import { xpToReach } from '../data/progression';
+import { LEVEL_CAP, xpToReach } from '../data/progression';
 import type {
   ActionResult,
   Character,
@@ -111,6 +112,13 @@ export function beginCombat(
   let rng = rngOf(next);
   const spawned = spawnEnemies(rng, templateIds);
   rng = spawned.rng;
+  const partySize = next.dungeon?.expeditionPartySize || partyMembers(next.party).length || 1;
+  if (source === 'boss') {
+    const hp = wardenHitPoints(partySize);
+    spawned.enemies = spawned.enemies.map((enemy) =>
+      enemy.templateId === 'boss_warden' ? { ...enemy, hp, maxHp: hp } : enemy,
+    );
+  }
   const queue: CombatState['queue'] = [];
   partyMembers(next.party).forEach((c) => {
     if (c.dead || c.hp <= 0) return;
@@ -177,6 +185,7 @@ export function beginCombat(
     fleeAttemptedRound: null,
     abilityUses: {},
     wardenCalled: false,
+    wardenCalledAgain: false,
     ambushReady: {},
     markedEnemyId: null,
     interceptBy: null,
@@ -188,6 +197,11 @@ export function beginCombat(
   next.pendingTransition = null;
   next.lastCombatResult = null;
   pushLog(next, next.combat.log[0]);
+  if (leadershipAccuracy(next) > 0) {
+    const line = 'The hero holds the front row. The company fights with +1 accuracy.';
+    next.combat.log.push(line);
+    pushLog(next, line);
+  }
   events.push(event('combat_start', next.combat.log[0], { encounterId, source }));
   return settleCombat(next, events);
 }
@@ -422,7 +436,7 @@ function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
   state.party = mapParty(state.party, (c) => {
     if (!c.mercRole || c.dead || c.hp <= 0) return c;
     let grown = c;
-    while (grown.level < 9 && grown.xp >= xpToReach(grown.level + 1)) {
+    while (grown.level < LEVEL_CAP && grown.xp >= xpToReach(grown.level + 1)) {
       const nextLevel = grown.level + 1;
       const hpInfo = classDef(grown.baseClass ?? 'fighter');
       let rng = rngOf(state);
@@ -750,7 +764,7 @@ function resolveEnemyTurn(state: GameState, enemy: EnemyInstance): void {
       for (const member of back) {
         const stillUp = state.party.find((entry) => entry?.id === member.id);
         if (!stillUp || stillUp.hp <= 0 || stillUp.dead) continue;
-        const dealt = resolveEnemyStrike(state, enemy, member.id, false, 0.2);
+        const dealt = resolveEnemyStrike(state, enemy, member.id, false, 0.22);
         if (dealt > drained) {
           drained = dealt;
           drainedFrom = stillUp;
@@ -1124,6 +1138,11 @@ function applyCast(
     applyDefend(state, actor);
     return;
   }
+  if (spell.effects.some((effect) => effect.type === 'swapSlots') && (slotA === undefined || slotB === undefined || slotA === slotB || slotA < 0 || slotB < 0 || slotA > 5 || slotB > 5)) {
+    combatLog(state, `${spell.name} needs two different slots.`);
+    applyDefend(state, actor);
+    return;
+  }
   if (spell.targetType === 'singleEnemy') {
     const living = livingEnemies(state.combat);
     const enemy = living.find((e) => e.id === targetId) ?? living[0];
@@ -1376,12 +1395,9 @@ function spendAbility(state: GameState, actor: Character, abilityId: string): vo
   state.combat.abilityUses = { ...(state.combat.abilityUses ?? {}), [key]: (state.combat.abilityUses?.[key] ?? 0) + 1 };
 }
 
-function maybeCallTheDead(state: GameState): void {
+function raiseWardenSkeleton(state: GameState, warden: EnemyInstance, line: string): void {
   const combat = state.combat;
-  if (!combat || combat.wardenCalled) return;
-  const warden = combat.enemies.find((enemy) => enemy.templateId === 'boss_warden' && enemy.hp > 0);
-  if (!warden || warden.hp > warden.maxHp / 2) return;
-  combat.wardenCalled = true;
+  if (!combat) return;
   let rng = rngOf(state);
   const spawned = spawnEnemies(rng, ['skeleton']);
   rng = spawned.rng;
@@ -1395,10 +1411,25 @@ function maybeCallTheDead(state: GameState): void {
   const init = rollDie(rngOf(state), 6);
   writeRng(state, init.rng);
   combat.queue = [...combat.queue, { side: 'enemy', id: risen.id, initiative: risen.agility + init.value }];
-  const line = 'The Warden of the Ossuary calls the dead. A skeleton rises to fight.';
   combatLog(state, line);
   noteActor(state, warden.id, risen.id, risen.name);
   setBanner(state, line, warden.name);
+}
+
+function maybeCallTheDead(state: GameState): void {
+  const combat = state.combat;
+  if (!combat) return;
+  const warden = combat.enemies.find((enemy) => enemy.templateId === 'boss_warden' && enemy.hp > 0);
+  if (!warden) return;
+  if (!combat.wardenCalled && warden.hp <= warden.maxHp / 2) {
+    combat.wardenCalled = true;
+    raiseWardenSkeleton(state, warden, 'The Warden of the Ossuary calls the dead. A skeleton rises to fight.');
+  }
+  const partySize = state.dungeon?.expeditionPartySize || partyMembers(state.party).length || 1;
+  if (partySize >= 5 && !combat.wardenCalledAgain && warden.hp <= warden.maxHp / 4) {
+    combat.wardenCalledAgain = true;
+    raiseWardenSkeleton(state, warden, 'The Warden of the Ossuary calls again. A second skeleton rises to fight.');
+  }
 }
 
 export function martialAbilityBlockReason(state: GameState, actor: Character, abilityId: string): string | null {

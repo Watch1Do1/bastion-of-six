@@ -282,7 +282,7 @@ describe('menders, curses, and gear', () => {
       expect(base.valueGold).toBe(item.baseValueGold);
     }
     expect(ITEMS.wpn_dagger.accuracyMod).toBe(2);
-    expect(ITEMS.arm_chain.accuracyMod).toBe(-1);
+    expect(ITEMS.arm_chain.accuracyMod).toBe(0);
   });
 });
 
@@ -433,7 +433,7 @@ describe('attributes, tavern, paths, and abilities', () => {
     let state = delve(town(81, hero('chr_f', 'Aldric', 'fighter')));
     state = beginCombat(state, ['boss_warden', 'skeleton'], 'boss', 'warden').state;
     const warden = state.combat!.enemies.find((enemy) => enemy.templateId === 'boss_warden')!;
-    expect(warden.maxHp).toBe(176);
+    expect(warden.maxHp).toBe(136);
     expect(state.combat!.enemies).toHaveLength(2);
     state.party = state.party.map((member) => (member ? { ...member, hp: 80, maxHp: 80 } : member)) as typeof state.party;
     warden.hp = Math.floor(warden.maxHp / 2);

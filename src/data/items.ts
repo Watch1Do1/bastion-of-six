@@ -24,6 +24,9 @@ export interface ItemTemplate {
   hallwayAccuracy?: number;
   /** Extra damage when this two-handed weapon is swung in a room. */
   roomDamageBonus?: number;
+  /** Relic hit points. Ordinary pieces leave this unset. */
+  hpBonus?: number;
+  mpBonus?: number;
   /** Revival draught. Usable only outside combat. */
   revive?: boolean;
   baseValueGold: number;
@@ -271,9 +274,10 @@ export const ITEMS: Record<string, ItemTemplate> = {
     rarity: 'relic',
     reach: 'frontOnly',
     damageMin: 5,
-    damageMax: 13,
-    accuracyMod: 4,
-    defenseMod: 1,
+    damageMax: 12,
+    accuracyMod: 1,
+    defenseMod: 0,
+    hpBonus: 2,
     usableInExploration: false,
     usableInCombat: false,
     baseValueGold: 360,
@@ -338,7 +342,7 @@ export const ITEMS: Record<string, ItemTemplate> = {
     reach: 'frontOnly',
     damageMin: 0,
     damageMax: 0,
-    accuracyMod: -1,
+    accuracyMod: 0,
     defenseMod: 4,
     usableInExploration: false,
     usableInCombat: false,
@@ -387,7 +391,8 @@ export const ITEMS: Record<string, ItemTemplate> = {
     damageMin: 0,
     damageMax: 0,
     accuracyMod: 0,
-    defenseMod: 7,
+    defenseMod: 6,
+    hpBonus: 4,
     usableInExploration: false,
     usableInCombat: false,
     baseValueGold: 340,

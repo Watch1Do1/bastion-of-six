@@ -340,8 +340,18 @@ export function tryReviveFallenHero(state: GameState): boolean {
   return false;
 }
 
+export const LEADERSHIP_ACCURACY = 1;
+
+/** The hero steadies the company while standing in the front row. */
+export function leadershipAccuracy(state: GameState): number {
+  const hero = partyLeader(state.party);
+  if (!hero || hero.dead || hero.hp <= 0) return 0;
+  const slot = state.party.findIndex((member) => member?.id === hero.id);
+  return slot >= 0 && slot <= 2 ? LEADERSHIP_ACCURACY : 0;
+}
+
 export function accuracyInFight(state: GameState, character: Character): number {
-  let accuracy = characterAccuracy(character);
+  let accuracy = characterAccuracy(character) + leadershipAccuracy(state);
   if (character.statuses.some((status) => status.id === 'weakened')) accuracy -= WEAKENED_ACCURACY;
   if (state.dungeon && !partyLit(state)) accuracy -= DARKNESS_ACCURACY;
   const space = state.combat?.space ?? (state.dungeon ? spaceAt(state.dungeon.floorIndex, state.dungeon.x, state.dungeon.y) : 'room');
@@ -364,6 +374,7 @@ export function roomDamageBonus(character: Character, space: 'hallway' | 'room')
 
 export function fightAccuracyNotes(state: GameState, character: Character): string[] {
   const notes: string[] = [];
+  if (leadershipAccuracy(state) > 0) notes.push(`Leadership: +${LEADERSHIP_ACCURACY} accuracy while the hero holds the front row`);
   if (state.dungeon && !partyLit(state)) notes.push(`Dark: −${DARKNESS_ACCURACY} accuracy`);
   const space = state.combat?.space;
   const weapon = weaponOf(character);
