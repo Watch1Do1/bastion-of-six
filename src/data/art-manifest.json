@@ -1,0 +1,1692 @@
+{
+  "name": "Bastion of Six",
+  "artSet": "v12",
+  "style": "hand-painted with ink lines",
+  "complete": true,
+  "source": "Game IDs from v10-src/src/data",
+  "counts": {
+    "dungeon-surfaces": 9,
+    "dungeon-objects": 6,
+    "monsters": 15,
+    "portraits": 18,
+    "town": 5,
+    "interface": 6
+  },
+  "totalAssets": 59,
+  "totalAssetBytes": 4954402,
+  "legacyPortraitIds": [
+    "lantern",
+    "tower",
+    "oak",
+    "river",
+    "needle",
+    "sixfold"
+  ],
+  "assets": [
+    {
+      "id": "ossuary_clay_wall",
+      "name": "Ossuary Clay wall",
+      "category": "dungeon-surfaces",
+      "file": "dungeon-surfaces/ossuary_clay_wall.webp",
+      "game": {
+        "materialId": "ossuary_clay",
+        "surface": "wall",
+        "floorIndex": 0
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "dungeon",
+      "bytes": 90046,
+      "reusedApprovedSample": true,
+      "edits": [
+        "Removed large-scale lighting variation",
+        "Cropped to a matching pattern period and joined opposite edges for seamless tiling"
+      ],
+      "tileable": true,
+      "seamCheck": {
+        "before": {
+          "horizontalBoundary": 8.9,
+          "horizontalInterior": 7.68,
+          "verticalBoundary": 19.12,
+          "verticalInterior": 7.83
+        },
+        "after": {
+          "horizontalBoundary": 7.16,
+          "horizontalInterior": 8.12,
+          "verticalBoundary": 10.2,
+          "verticalInterior": 7.96
+        }
+      }
+    },
+    {
+      "id": "ossuary_clay_floor",
+      "name": "Ossuary Clay floor",
+      "category": "dungeon-surfaces",
+      "file": "dungeon-surfaces/ossuary_clay_floor.webp",
+      "game": {
+        "materialId": "ossuary_clay",
+        "surface": "floor",
+        "floorIndex": 0
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "dungeon",
+      "bytes": 90040,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed large-scale lighting variation",
+        "Cropped to a matching pattern period and joined opposite edges for seamless tiling"
+      ],
+      "tileable": true,
+      "seamCheck": {
+        "before": {
+          "horizontalBoundary": 8.89,
+          "horizontalInterior": 7.44,
+          "verticalBoundary": 11.97,
+          "verticalInterior": 7.39
+        },
+        "after": {
+          "horizontalBoundary": 8.27,
+          "horizontalInterior": 7.4,
+          "verticalBoundary": 9.22,
+          "verticalInterior": 8.33
+        }
+      }
+    },
+    {
+      "id": "ossuary_clay_ceiling",
+      "name": "Ossuary Clay ceiling",
+      "category": "dungeon-surfaces",
+      "file": "dungeon-surfaces/ossuary_clay_ceiling.webp",
+      "game": {
+        "materialId": "ossuary_clay",
+        "surface": "ceiling",
+        "floorIndex": 0
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "dungeon",
+      "bytes": 55354,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed large-scale lighting variation",
+        "Cropped to a matching pattern period and joined opposite edges for seamless tiling",
+        "Slightly darkened ceiling"
+      ],
+      "tileable": true,
+      "seamCheck": {
+        "before": {
+          "horizontalBoundary": 5.26,
+          "horizontalInterior": 5.19,
+          "verticalBoundary": 10.91,
+          "verticalInterior": 5.14
+        },
+        "after": {
+          "horizontalBoundary": 4.71,
+          "horizontalInterior": 4.46,
+          "verticalBoundary": 4.27,
+          "verticalInterior": 4.28
+        }
+      }
+    },
+    {
+      "id": "barrow_brick_wall",
+      "name": "Barrow Brick wall",
+      "category": "dungeon-surfaces",
+      "file": "dungeon-surfaces/barrow_brick_wall.webp",
+      "game": {
+        "materialId": "barrow_brick",
+        "surface": "wall",
+        "floorIndex": 1
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "dungeon",
+      "bytes": 69598,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed large-scale lighting variation",
+        "Cropped to a matching pattern period and joined opposite edges for seamless tiling"
+      ],
+      "tileable": true,
+      "seamCheck": {
+        "before": {
+          "horizontalBoundary": 6.68,
+          "horizontalInterior": 4.97,
+          "verticalBoundary": 8.0,
+          "verticalInterior": 5.77
+        },
+        "after": {
+          "horizontalBoundary": 4.65,
+          "horizontalInterior": 5.03,
+          "verticalBoundary": 4.0,
+          "verticalInterior": 5.96
+        }
+      }
+    },
+    {
+      "id": "barrow_brick_floor",
+      "name": "Barrow Brick floor",
+      "category": "dungeon-surfaces",
+      "file": "dungeon-surfaces/barrow_brick_floor.webp",
+      "game": {
+        "materialId": "barrow_brick",
+        "surface": "floor",
+        "floorIndex": 1
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "dungeon",
+      "bytes": 76890,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed large-scale lighting variation",
+        "Cropped to a matching pattern period and joined opposite edges for seamless tiling"
+      ],
+      "tileable": true,
+      "seamCheck": {
+        "before": {
+          "horizontalBoundary": 7.21,
+          "horizontalInterior": 5.97,
+          "verticalBoundary": 14.48,
+          "verticalInterior": 5.81
+        },
+        "after": {
+          "horizontalBoundary": 7.89,
+          "horizontalInterior": 6.55,
+          "verticalBoundary": 7.81,
+          "verticalInterior": 6.21
+        }
+      }
+    },
+    {
+      "id": "barrow_brick_ceiling",
+      "name": "Barrow Brick ceiling",
+      "category": "dungeon-surfaces",
+      "file": "dungeon-surfaces/barrow_brick_ceiling.webp",
+      "game": {
+        "materialId": "barrow_brick",
+        "surface": "ceiling",
+        "floorIndex": 1
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "dungeon",
+      "bytes": 57102,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed large-scale lighting variation",
+        "Cropped to a matching pattern period and joined opposite edges for seamless tiling",
+        "Slightly darkened ceiling"
+      ],
+      "tileable": true,
+      "seamCheck": {
+        "before": {
+          "horizontalBoundary": 4.15,
+          "horizontalInterior": 4.75,
+          "verticalBoundary": 13.92,
+          "verticalInterior": 5.64
+        },
+        "after": {
+          "horizontalBoundary": 4.2,
+          "horizontalInterior": 3.85,
+          "verticalBoundary": 3.64,
+          "verticalInterior": 4.79
+        }
+      }
+    },
+    {
+      "id": "warden_stone_wall",
+      "name": "Warden Stone wall",
+      "category": "dungeon-surfaces",
+      "file": "dungeon-surfaces/warden_stone_wall.webp",
+      "game": {
+        "materialId": "warden_stone",
+        "surface": "wall",
+        "floorIndex": 2
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "dungeon",
+      "bytes": 83770,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed large-scale lighting variation",
+        "Cropped to a matching pattern period and joined opposite edges for seamless tiling"
+      ],
+      "tileable": true,
+      "seamCheck": {
+        "before": {
+          "horizontalBoundary": 12.07,
+          "horizontalInterior": 7.52,
+          "verticalBoundary": 24.25,
+          "verticalInterior": 7.6
+        },
+        "after": {
+          "horizontalBoundary": 8.99,
+          "horizontalInterior": 8.12,
+          "verticalBoundary": 11.19,
+          "verticalInterior": 8.03
+        }
+      }
+    },
+    {
+      "id": "warden_stone_floor",
+      "name": "Warden Stone floor",
+      "category": "dungeon-surfaces",
+      "file": "dungeon-surfaces/warden_stone_floor.webp",
+      "game": {
+        "materialId": "warden_stone",
+        "surface": "floor",
+        "floorIndex": 2
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "dungeon",
+      "bytes": 87808,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed large-scale lighting variation",
+        "Cropped to a matching pattern period and joined opposite edges for seamless tiling"
+      ],
+      "tileable": true,
+      "seamCheck": {
+        "before": {
+          "horizontalBoundary": 10.71,
+          "horizontalInterior": 7.29,
+          "verticalBoundary": 14.74,
+          "verticalInterior": 7.44
+        },
+        "after": {
+          "horizontalBoundary": 7.56,
+          "horizontalInterior": 8.13,
+          "verticalBoundary": 7.1,
+          "verticalInterior": 8.1
+        }
+      }
+    },
+    {
+      "id": "warden_stone_ceiling",
+      "name": "Warden Stone ceiling",
+      "category": "dungeon-surfaces",
+      "file": "dungeon-surfaces/warden_stone_ceiling.webp",
+      "game": {
+        "materialId": "warden_stone",
+        "surface": "ceiling",
+        "floorIndex": 2
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "dungeon",
+      "bytes": 67064,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed large-scale lighting variation",
+        "Cropped to a matching pattern period and joined opposite edges for seamless tiling",
+        "Slightly darkened ceiling"
+      ],
+      "tileable": true,
+      "seamCheck": {
+        "before": {
+          "horizontalBoundary": 6.24,
+          "horizontalInterior": 5.98,
+          "verticalBoundary": 11.52,
+          "verticalInterior": 6.17
+        },
+        "after": {
+          "horizontalBoundary": 5.13,
+          "horizontalInterior": 5.61,
+          "verticalBoundary": 4.89,
+          "verticalInterior": 5.68
+        }
+      }
+    },
+    {
+      "id": "stairs_up",
+      "name": "Stairs up",
+      "category": "dungeon-objects",
+      "file": "dungeon-objects/stairs_up.webp",
+      "game": {
+        "tileCodes": [
+          "<"
+        ]
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 51762,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        256,
+        489
+      ]
+    },
+    {
+      "id": "stairs_down",
+      "name": "Stairs down",
+      "category": "dungeon-objects",
+      "file": "dungeon-objects/stairs_down.webp",
+      "game": {
+        "tileCodes": [
+          ">"
+        ]
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 43380,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        256,
+        489
+      ]
+    },
+    {
+      "id": "door_wood",
+      "name": "Wooden door",
+      "category": "dungeon-objects",
+      "file": "dungeon-objects/door_wood.webp",
+      "game": {
+        "tileCodes": [
+          "D"
+        ]
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 38578,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        256,
+        489
+      ]
+    },
+    {
+      "id": "exit_hearthwatch",
+      "name": "Exit to Hearthwatch",
+      "category": "dungeon-objects",
+      "file": "dungeon-objects/exit_hearthwatch.webp",
+      "game": {
+        "tileCodes": [
+          "S",
+          "X"
+        ]
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 51834,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        256,
+        489
+      ]
+    },
+    {
+      "id": "chest",
+      "name": "Chest",
+      "category": "dungeon-objects",
+      "file": "dungeon-objects/chest.webp",
+      "game": {
+        "objectIds": [
+          "chest",
+          "cache"
+        ]
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 61638,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        256,
+        489
+      ]
+    },
+    {
+      "id": "light_torch",
+      "name": "Torch light overlay",
+      "category": "dungeon-objects",
+      "file": "dungeon-objects/light_torch.webp",
+      "game": {
+        "lightIds": [
+          "torch"
+        ]
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 27500,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Converted black background to transparency"
+      ]
+    },
+    {
+      "id": "rat",
+      "name": "Crypt Rat",
+      "category": "monsters",
+      "file": "monsters/rat.webp",
+      "game": {
+        "monsterId": "rat"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 63296,
+      "reusedApprovedSample": true,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        256,
+        489
+      ]
+    },
+    {
+      "id": "wolf",
+      "name": "Ossuary Wolf",
+      "category": "monsters",
+      "file": "monsters/wolf.webp",
+      "game": {
+        "monsterId": "wolf"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 60772,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        256,
+        489
+      ]
+    },
+    {
+      "id": "goblin",
+      "name": "Goblin Scout",
+      "category": "monsters",
+      "file": "monsters/goblin.webp",
+      "game": {
+        "monsterId": "goblin"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 53696,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        255,
+        489
+      ]
+    },
+    {
+      "id": "bandit",
+      "name": "Road Bandit",
+      "category": "monsters",
+      "file": "monsters/bandit.webp",
+      "game": {
+        "monsterId": "bandit"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 36670,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        255,
+        489
+      ]
+    },
+    {
+      "id": "skeleton",
+      "name": "Rattling Skeleton",
+      "category": "monsters",
+      "file": "monsters/skeleton.webp",
+      "game": {
+        "monsterId": "skeleton"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 50058,
+      "reusedApprovedSample": true,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        255,
+        489
+      ]
+    },
+    {
+      "id": "orc",
+      "name": "Ossuary Orc",
+      "category": "monsters",
+      "file": "monsters/orc.webp",
+      "game": {
+        "monsterId": "orc"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 54256,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        255,
+        489
+      ]
+    },
+    {
+      "id": "cultist",
+      "name": "Bone Cultist",
+      "category": "monsters",
+      "file": "monsters/cultist.webp",
+      "game": {
+        "monsterId": "cultist"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 54554,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        256,
+        489
+      ]
+    },
+    {
+      "id": "ghoul",
+      "name": "Grave Ghoul",
+      "category": "monsters",
+      "file": "monsters/ghoul.webp",
+      "game": {
+        "monsterId": "ghoul"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 58200,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        256,
+        489
+      ]
+    },
+    {
+      "id": "spider",
+      "name": "Vault Spider",
+      "category": "monsters",
+      "file": "monsters/spider.webp",
+      "game": {
+        "monsterId": "spider"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 55500,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        256,
+        489
+      ]
+    },
+    {
+      "id": "plated",
+      "name": "Plated Skeleton",
+      "category": "monsters",
+      "file": "monsters/plated.webp",
+      "game": {
+        "monsterId": "plated"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 50238,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        256,
+        489
+      ]
+    },
+    {
+      "id": "wisp",
+      "name": "Cinder Wisp",
+      "category": "monsters",
+      "file": "monsters/wisp.webp",
+      "game": {
+        "monsterId": "wisp"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 45370,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        255,
+        489
+      ]
+    },
+    {
+      "id": "reliquary",
+      "name": "Ossuary Reliquary",
+      "category": "monsters",
+      "file": "monsters/reliquary.webp",
+      "game": {
+        "monsterId": "reliquary"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 55028,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        255,
+        489
+      ]
+    },
+    {
+      "id": "wight",
+      "name": "Barrow Wight",
+      "category": "monsters",
+      "file": "monsters/wight.webp",
+      "game": {
+        "monsterId": "wight"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 48672,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        255,
+        489
+      ]
+    },
+    {
+      "id": "knight",
+      "name": "Fallen Knight",
+      "category": "monsters",
+      "file": "monsters/knight.webp",
+      "game": {
+        "monsterId": "knight"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 55924,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        255,
+        489
+      ]
+    },
+    {
+      "id": "boss_warden",
+      "name": "Warden of the Ossuary",
+      "category": "monsters",
+      "file": "monsters/boss_warden.webp",
+      "game": {
+        "monsterId": "boss_warden"
+      },
+      "width": 1024,
+      "height": 1024,
+      "size": [
+        1024,
+        1024
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "dungeon",
+      "bytes": 213236,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and placed with a common bottom anchor"
+      ],
+      "groundAnchor": [
+        512,
+        978
+      ]
+    },
+    {
+      "id": "human_fighter_01",
+      "name": "Human Fighter 1",
+      "category": "portraits",
+      "file": "portraits/human_fighter_01.webp",
+      "game": {
+        "portraitId": "human_fighter_01",
+        "race": "human",
+        "baseClass": "fighter"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 77252,
+      "reusedApprovedSample": true,
+      "edits": []
+    },
+    {
+      "id": "human_fighter_02",
+      "name": "Human Fighter 2",
+      "category": "portraits",
+      "file": "portraits/human_fighter_02.webp",
+      "game": {
+        "portraitId": "human_fighter_02",
+        "race": "human",
+        "baseClass": "fighter"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 87994,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "human_cleric_01",
+      "name": "Human Cleric 1",
+      "category": "portraits",
+      "file": "portraits/human_cleric_01.webp",
+      "game": {
+        "portraitId": "human_cleric_01",
+        "race": "human",
+        "baseClass": "cleric"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 83576,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "human_cleric_02",
+      "name": "Human Cleric 2",
+      "category": "portraits",
+      "file": "portraits/human_cleric_02.webp",
+      "game": {
+        "portraitId": "human_cleric_02",
+        "race": "human",
+        "baseClass": "cleric"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 76604,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "human_mage_01",
+      "name": "Human Mage 1",
+      "category": "portraits",
+      "file": "portraits/human_mage_01.webp",
+      "game": {
+        "portraitId": "human_mage_01",
+        "race": "human",
+        "baseClass": "mage"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 74060,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "human_mage_02",
+      "name": "Human Mage 2",
+      "category": "portraits",
+      "file": "portraits/human_mage_02.webp",
+      "game": {
+        "portraitId": "human_mage_02",
+        "race": "human",
+        "baseClass": "mage"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 79744,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "human_rogue_01",
+      "name": "Human Rogue 1",
+      "category": "portraits",
+      "file": "portraits/human_rogue_01.webp",
+      "game": {
+        "portraitId": "human_rogue_01",
+        "race": "human",
+        "baseClass": "rogue"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 69818,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "human_rogue_02",
+      "name": "Human Rogue 2",
+      "category": "portraits",
+      "file": "portraits/human_rogue_02.webp",
+      "game": {
+        "portraitId": "human_rogue_02",
+        "race": "human",
+        "baseClass": "rogue"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 65690,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "elf_aether_01",
+      "name": "Elf Aether 1",
+      "category": "portraits",
+      "file": "portraits/elf_aether_01.webp",
+      "game": {
+        "portraitId": "elf_aether_01",
+        "race": "elf",
+        "disciplineId": "aether"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 78666,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "elf_aether_02",
+      "name": "Elf Aether 2",
+      "category": "portraits",
+      "file": "portraits/elf_aether_02.webp",
+      "game": {
+        "portraitId": "elf_aether_02",
+        "race": "elf",
+        "disciplineId": "aether"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 79036,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "elf_verdant_01",
+      "name": "Elf Verdant 1",
+      "category": "portraits",
+      "file": "portraits/elf_verdant_01.webp",
+      "game": {
+        "portraitId": "elf_verdant_01",
+        "race": "elf",
+        "disciplineId": "verdant"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 76336,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "elf_verdant_02",
+      "name": "Elf Verdant 2",
+      "category": "portraits",
+      "file": "portraits/elf_verdant_02.webp",
+      "game": {
+        "portraitId": "elf_verdant_02",
+        "race": "elf",
+        "disciplineId": "verdant"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 81212,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "elf_umbral_01",
+      "name": "Elf Umbral 1",
+      "category": "portraits",
+      "file": "portraits/elf_umbral_01.webp",
+      "game": {
+        "portraitId": "elf_umbral_01",
+        "race": "elf",
+        "disciplineId": "umbral"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 53108,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "elf_umbral_02",
+      "name": "Elf Umbral 2",
+      "category": "portraits",
+      "file": "portraits/elf_umbral_02.webp",
+      "game": {
+        "portraitId": "elf_umbral_02",
+        "race": "elf",
+        "disciplineId": "umbral"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 63278,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "merc_guardian",
+      "name": "Guardian mercenary",
+      "category": "portraits",
+      "file": "portraits/merc_guardian.webp",
+      "game": {
+        "portraitId": "merc_guardian",
+        "mercRole": "guardian",
+        "race": "human"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 75668,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "merc_striker",
+      "name": "Striker mercenary",
+      "category": "portraits",
+      "file": "portraits/merc_striker.webp",
+      "game": {
+        "portraitId": "merc_striker",
+        "mercRole": "striker",
+        "race": "human"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 69936,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "merc_mender",
+      "name": "Mender mercenary",
+      "category": "portraits",
+      "file": "portraits/merc_mender.webp",
+      "game": {
+        "portraitId": "merc_mender",
+        "mercRole": "mender",
+        "race": "human"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 70230,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "merc_scout",
+      "name": "Scout mercenary",
+      "category": "portraits",
+      "file": "portraits/merc_scout.webp",
+      "game": {
+        "portraitId": "merc_scout",
+        "mercRole": "scout",
+        "race": "human"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 72324,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "city_hearthwatch",
+      "name": "Hearthwatch square",
+      "category": "town",
+      "file": "town/city_hearthwatch.webp",
+      "game": {
+        "cityId": "city_hearthwatch",
+        "buildingKind": "square"
+      },
+      "width": 1280,
+      "height": 960,
+      "size": [
+        1280,
+        960
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "town",
+      "bytes": 308636,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Slightly brightened and warmed the town scene"
+      ]
+    },
+    {
+      "id": "lodge_lantern",
+      "name": "The Lantern Lodge",
+      "category": "town",
+      "file": "town/lodge_lantern.webp",
+      "game": {
+        "buildingId": "lodge_lantern",
+        "buildingKind": "inn"
+      },
+      "width": 1280,
+      "height": 960,
+      "size": [
+        1280,
+        960
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "town",
+      "bytes": 322664,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Slightly brightened and warmed the town scene"
+      ]
+    },
+    {
+      "id": "outfitter_brass_needle",
+      "name": "The Brass Needle",
+      "category": "town",
+      "file": "town/outfitter_brass_needle.webp",
+      "game": {
+        "buildingId": "outfitter_brass_needle",
+        "buildingKind": "store"
+      },
+      "width": 1280,
+      "height": 960,
+      "size": [
+        1280,
+        960
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "town",
+      "bytes": 298278,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "sanctum_stillwater",
+      "name": "The Stillwater Sanctum",
+      "category": "town",
+      "file": "town/sanctum_stillwater.webp",
+      "game": {
+        "buildingId": "sanctum_stillwater",
+        "buildingKind": "temple"
+      },
+      "width": 1280,
+      "height": 960,
+      "size": [
+        1280,
+        960
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "town",
+      "bytes": 307904,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "mentors_sixfold",
+      "name": "The Sixfold Hall",
+      "category": "town",
+      "file": "town/mentors_sixfold.webp",
+      "game": {
+        "buildingId": "mentors_sixfold",
+        "buildingKind": "training"
+      },
+      "width": 1280,
+      "height": 960,
+      "size": [
+        1280,
+        960
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "town",
+      "bytes": 343408,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "panel_wood",
+      "name": "Wood panel",
+      "category": "interface",
+      "file": "interface/panel_wood.webp",
+      "game": {
+        "uiId": "panel"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 47200,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and resized to interface bounds"
+      ]
+    },
+    {
+      "id": "button_brass",
+      "name": "Brass button",
+      "category": "interface",
+      "file": "interface/button_brass.webp",
+      "game": {
+        "uiId": "button",
+        "state": "default"
+      },
+      "width": 384,
+      "height": 128,
+      "size": [
+        384,
+        128
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 11040,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed background",
+        "Cropped to subject and resized to interface bounds"
+      ]
+    },
+    {
+      "id": "parchment",
+      "name": "Parchment",
+      "category": "interface",
+      "file": "interface/parchment.webp",
+      "game": {
+        "uiId": "parchment"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 40876,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Removed large-scale lighting variation",
+        "Cropped to a matching pattern period and joined opposite edges for seamless tiling"
+      ],
+      "tileable": true,
+      "seamCheck": {
+        "before": {
+          "horizontalBoundary": 5.81,
+          "horizontalInterior": 3.18,
+          "verticalBoundary": 6.07,
+          "verticalInterior": 2.96
+        },
+        "after": {
+          "horizontalBoundary": 3.86,
+          "horizontalInterior": 3.2,
+          "verticalBoundary": 3.93,
+          "verticalInterior": 3.36
+        }
+      }
+    },
+    {
+      "id": "fallen_overlay",
+      "name": "Fallen-character overlay",
+      "category": "interface",
+      "file": "interface/fallen_overlay.webp",
+      "game": {
+        "uiId": "fallen"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 11522,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Made overlay partially transparent"
+      ]
+    },
+    {
+      "id": "button_brass_hover",
+      "name": "Brass button \u2014 hover",
+      "category": "interface",
+      "file": "interface/button_brass_hover.webp",
+      "game": {
+        "uiId": "button",
+        "state": "hover"
+      },
+      "width": 384,
+      "height": 128,
+      "size": [
+        384,
+        128
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 11294,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Derived from the default brass button by changing brightness"
+      ]
+    },
+    {
+      "id": "button_brass_pressed",
+      "name": "Brass button \u2014 pressed",
+      "category": "interface",
+      "file": "interface/button_brass_pressed.webp",
+      "game": {
+        "uiId": "button",
+        "state": "pressed"
+      },
+      "width": 384,
+      "height": 128,
+      "size": [
+        384,
+        128
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 9214,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Derived from the default brass button by changing brightness"
+      ]
+    }
+  ],
+  "missing": [],
+  "contactSheets": [
+    "contact-sheets/dungeon-surfaces.png",
+    "contact-sheets/dungeon-objects.png",
+    "contact-sheets/monsters.png",
+    "contact-sheets/portraits.png",
+    "contact-sheets/town.png",
+    "contact-sheets/interface.png"
+  ]
+}

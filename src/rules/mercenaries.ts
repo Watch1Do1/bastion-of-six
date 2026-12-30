@@ -9,6 +9,7 @@ import {
   mercName,
   starterRolesFor,
 } from '../data/mercenaries';
+import { mercPortraitId } from '../data/art';
 import { classDef } from '../data/progression';
 import { levelHpGain } from './resources';
 import { createCharacter, menderExploreSlots, menderSpells, refreshDerived } from './character';
@@ -86,6 +87,7 @@ export function makeMercenary(
     ...character,
     controller: 'ai',
     mercRole: role,
+    portraitId: mercPortraitId(role),
     stance: 'balanced',
     level: targetLevel,
     levelHpGains: gains,
@@ -106,6 +108,7 @@ export function makeMercenary(
   character.mp = character.maxMp;
   character.controller = 'ai';
   character.mercRole = role;
+  character.portraitId = mercPortraitId(role);
   character.stance = 'balanced';
   if (role === 'scout') {
     character.inventory = [

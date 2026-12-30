@@ -52,18 +52,31 @@ body.play-lock-body { overflow: hidden; }
 button, input, select { font: inherit; }
 button {
   cursor: pointer;
-  background: linear-gradient(#3a3024, #241e18);
-  color: var(--ink);
-  border: 1px solid #6a5838;
+  background-color: #8a6a28;
+  background-image: url("./assets/art/interface/button_brass.webp");
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  color: #1b1208;
+  border: 1px solid #6a4e18;
   padding: 0.4rem 0.7rem;
   border-radius: 2px;
+  font-weight: 650;
+  text-shadow: 0 1px 0 rgba(255, 236, 190, 0.45);
 }
-button:hover { border-color: var(--gold); color: var(--gold-2); }
+button:hover {
+  background-image: url("./assets/art/interface/button_brass_hover.webp");
+  border-color: #c9a227;
+  color: #120c06;
+}
+button:active {
+  background-image: url("./assets/art/interface/button_brass_pressed.webp");
+  color: #120c06;
+}
 button:disabled { opacity: 0.45; cursor: default; }
 button.primary {
-  background: linear-gradient(#6a5420, #3d3014);
-  border-color: var(--gold);
-  color: #fff4d0;
+  background-image: url("./assets/art/interface/button_brass_hover.webp");
+  border-color: #c9a227;
+  color: #120c06;
 }
 h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04em; }
 
@@ -72,7 +85,11 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
 .topbar {
   display: flex; justify-content: space-between; align-items: center;
   padding: 0.55rem 1rem; border-bottom: 1px solid var(--line);
-  background: #100e12;
+  background-color: #1b1612;
+  background-image:
+    linear-gradient(rgba(16, 12, 10, 0.72), rgba(16, 12, 10, 0.82)),
+    url("./assets/art/interface/panel_wood.webp");
+  background-size: cover;
 }
 .play-lock .topbar { flex: 0 0 auto; padding: 0.32rem 0.8rem; }
 .topbar .brand { color: var(--gold-2); font-family: Cinzel, serif; }
@@ -87,10 +104,16 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
     url("./assets/images/dungeon_corridor_hero_1798498023986.jpg") center/cover;
 }
 .title-card, .panel {
-  background: rgba(16, 14, 18, 0.92);
+  background-color: #1b1612;
+  background-image:
+    linear-gradient(rgba(16, 12, 10, 0.74), rgba(16, 12, 10, 0.84)),
+    url("./assets/art/interface/panel_wood.webp");
+  background-size: cover;
+  background-position: center;
   border: 1px solid #5a4a30;
   box-shadow: 0 0 0 1px #1a1610, 0 20px 50px rgba(0,0,0,0.45);
   padding: 1.4rem 1.6rem;
+  color: #f3e6cc;
 }
 .title-card { width: min(560px, 92vw); text-align: center; }
 .title-card h1 { font-size: 2.4rem; margin: 0 0 0.3rem; color: var(--gold-2); }
@@ -167,7 +190,36 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
 .choice-card, .discipline-card {
   text-align: left; display: flex; flex-direction: column; gap: 0.22rem;
   min-height: 108px; padding: 0.4rem; overflow: hidden;
+  background-color: #1b1612;
+  background-image:
+    linear-gradient(rgba(16, 12, 10, 0.68), rgba(16, 12, 10, 0.8)),
+    url("./assets/art/interface/panel_wood.webp");
+  background-size: cover;
+  color: #f3e6cc;
+  font-weight: 500;
+  text-shadow: none;
 }
+.choice-card:hover, .discipline-card:hover, .choice-card:active, .discipline-card:active,
+.choice-card.primary, .discipline-card.primary,
+.choice-card.primary:hover, .discipline-card.primary:hover,
+.choice-card.primary:active, .discipline-card.primary:active {
+  background-color: #1b1612;
+  background-image:
+    linear-gradient(rgba(16, 12, 10, 0.55), rgba(16, 12, 10, 0.72)),
+    url("./assets/art/interface/panel_wood.webp");
+  color: #fff4d8;
+  text-shadow: none;
+}
+.choice-card.primary, .discipline-card.primary {
+  outline: 2px solid #e0a24a;
+  box-shadow: inset 0 0 0 1px #c9a227;
+}
+.choice-card.primary span, .discipline-card.primary span,
+.choice-card.primary .choice-stats, .discipline-card.primary .choice-stats,
+.choice-card.primary .choice-later, .discipline-card.primary .choice-later {
+  color: #f3e6cc;
+}
+.choice-card.primary strong, .discipline-card.primary strong { color: #ffe08a; }
 .choice-card img, .discipline-card img {
   width: 100%; height: 44px; object-fit: cover; object-position: center 42%;
   border: 1px solid #5a4a30; display: block;
@@ -295,10 +347,11 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
   .play-lock .explore-tools { max-height: 64px; }
   .play-lock .view-wrap.combat-view { flex-basis: 28%; min-height: 148px; }
   .play-lock .slot-card { min-height: 78px; }
+  .play-lock .view-wrap { min-height: 180px; }
 }
 
 .hero-banner {
-  min-height: 180px; background-size: cover; background-position: center;
+  min-height: 220px; background-size: cover; background-position: center;
   border: 1px solid var(--line); position: relative;
 }
 .hero-banner .caption {
@@ -309,15 +362,53 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
 .building-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.6rem; }
 .building-card {
   min-height: 110px; text-align: left; padding: 0.8rem;
-  background: #1a1614; border: 1px solid #4a3c28;
+  background-color: #1b1612;
+  background-image:
+    linear-gradient(rgba(16, 12, 10, 0.7), rgba(16, 12, 10, 0.82)),
+    url("./assets/art/interface/panel_wood.webp");
+  background-size: cover;
+  border: 1px solid #4a3c28;
+  color: #f3e6cc;
+  font-weight: 500;
+  text-shadow: none;
+}
+.building-card:hover, .building-card:active {
+  background-image:
+    linear-gradient(rgba(16, 12, 10, 0.58), rgba(16, 12, 10, 0.74)),
+    url("./assets/art/interface/panel_wood.webp");
+  color: #fff4d8;
 }
 .building-card strong { display: block; color: var(--gold-2); font-family: Cinzel, serif; }
 .building-kind { display: block; color: #cbb892; font-size: 0.72rem; letter-spacing: 0.04em; text-transform: uppercase; margin: 0.1rem 0 0.25rem; }
 
 .party-strip { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.4rem; }
 .slot-card {
-  background: #141218; border: 1px solid #3d3428; padding: 0.4rem; min-height: 92px;
+  background-color: #1b1612;
+  background-image:
+    linear-gradient(rgba(16, 12, 10, 0.62), rgba(16, 12, 10, 0.78)),
+    url("./assets/art/interface/panel_wood.webp");
+  background-size: cover;
+  border: 1px solid #3d3428; padding: 0.4rem; min-height: 92px;
+  color: #f3e6cc;
+  font-weight: 500;
+  text-shadow: none;
 }
+.slot-card:hover, .slot-card:active {
+  background-image:
+    linear-gradient(rgba(16, 12, 10, 0.5), rgba(16, 12, 10, 0.7)),
+    url("./assets/art/interface/panel_wood.webp");
+  color: #fff4d8;
+}
+.slot-portrait {
+  position: relative;
+  width: 48px;
+  height: 48px;
+  margin: 0.1rem 0 0.15rem;
+  border: 1px solid #8a6230;
+  overflow: hidden;
+}
+.slot-portrait img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.play-lock .slot-portrait { width: 36px; height: 36px; }
 .slot-card.active { border-color: var(--gold); }
 .slot-card.dead { opacity: 1; }
 .party-strip.targeting .slot-card { opacity: 0.45; }
@@ -422,10 +513,11 @@ input, select {
 .character-sheet.parchment {
   width: min(980px, 100%);
   color: #2a2116;
-  background:
-    radial-gradient(ellipse at 18% 8%, rgba(255, 250, 235, 0.55), transparent 42%),
-    radial-gradient(ellipse at 88% 92%, rgba(120, 78, 36, 0.12), transparent 36%),
-    #e7d3a4;
+  background-color: #e7d3a4;
+  background-image:
+    linear-gradient(rgba(255, 248, 230, 0.18), rgba(231, 211, 164, 0.08)),
+    url("./assets/art/interface/parchment.webp");
+  background-size: 280px 280px;
   border: 3px double #5a3c22;
   box-shadow: inset 0 0 48px rgba(90, 50, 20, 0.16), 0 12px 28px rgba(0, 0, 0, 0.35);
   padding: 0.9rem 1rem 1rem;
@@ -451,6 +543,7 @@ input, select {
 }
 .sheet-note { color: #5a4630; font-style: italic; }
 .portrait-frame {
+  position: relative;
   width: 108px;
   height: 108px;
   padding: 6px;
@@ -459,6 +552,14 @@ input, select {
   outline-offset: 3px;
   background: #d8c49a;
   flex: 0 0 auto;
+}
+.portrait-frame.fallen::after,
+.slot-portrait.fallen::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: url("./assets/art/interface/fallen_overlay.webp") center/cover;
+  pointer-events: none;
 }
 .portrait-frame img { width: 100%; height: 100%; object-fit: cover; border: 0; }
 .sheet-identity { flex: 1; min-width: 0; }
@@ -475,8 +576,15 @@ input, select {
 .sheet-meters { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.2rem 0.55rem; }
 .portrait-picks { display: flex; flex-wrap: wrap; gap: 0.3rem; align-items: center; margin: 0.35rem 0; }
 .portrait-picks span { font-size: 0.75rem; color: #5a4630; margin-right: 0.2rem; }
-.portrait-picks button { padding: 0.15rem; background: #d8c49a; border-color: #6a4a28; }
-.portrait-picks img { width: 28px; height: 28px; display: block; }
+.portrait-picks button {
+  padding: 0.15rem;
+  background: #d8c49a;
+  background-image: none;
+  border-color: #6a4a28;
+  color: #2a2116;
+  text-shadow: none;
+}
+.portrait-picks img { width: 42px; height: 42px; display: block; object-fit: cover; }
 .hand-pick { max-width: 220px; margin: 0.25rem 0 0.45rem; color: #3a2a18; }
 .character-sheet.parchment select,
 .character-sheet.parchment input {
@@ -486,11 +594,14 @@ input, select {
 }
 .character-sheet.parchment button {
   background: #efe0b8;
+  background-image: none;
   color: #2a2116;
   border-color: #6a4a28;
+  text-shadow: none;
 }
 .character-sheet.parchment button.primary {
   background: #6a4a28;
+  background-image: none;
   color: #f6ead0;
   border-color: #3a2a18;
 }
@@ -508,9 +619,11 @@ input, select {
 .parchment-book {
   width: min(920px, 100%);
   color: #2a2116;
-  background:
-    radial-gradient(ellipse at 16% 10%, rgba(255, 250, 235, 0.5), transparent 40%),
-    #e7d3a4;
+  background-color: #e7d3a4;
+  background-image:
+    linear-gradient(rgba(255, 248, 230, 0.16), rgba(231, 211, 164, 0.08)),
+    url("./assets/art/interface/parchment.webp");
+  background-size: 280px 280px;
   border: 3px double #5a3c22;
   box-shadow: inset 0 0 40px rgba(90, 50, 20, 0.14), 0 12px 28px rgba(0, 0, 0, 0.35);
   padding: 0.85rem 1rem 1rem;
@@ -519,11 +632,14 @@ input, select {
 .parchment-book .muted { color: #5a4630; }
 .parchment-book select, .parchment-book button {
   background: #efe0b8;
+  background-image: none;
   color: #2a2116;
   border-color: #6a4a28;
+  text-shadow: none;
 }
 .parchment-book button.primary {
   background: #6a4a28;
+  background-image: none;
   color: #f6ead0;
   border-color: #3a2a18;
 }
@@ -555,3 +671,37 @@ input, select {
 .combat-commit { margin: 0.25rem 0; }
 .play-lock .dungeon-main .quick-slots { max-height: none; overflow: visible; }
 .topbar .row { flex-wrap: wrap; justify-content: flex-end; }
+.portrait-choice-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  align-items: flex-end;
+  margin: 0.7rem 0 0.2rem;
+}
+.portrait-choice {
+  width: 108px;
+  padding: 0.2rem;
+  background: #241c16;
+  background-image: none;
+  color: #f3e6cc;
+  border: 1px solid #6a5838;
+  text-shadow: none;
+  font-weight: 500;
+}
+.portrait-choice:hover, .portrait-choice:active {
+  background: #2c2218;
+  background-image: none;
+  color: #fff4d8;
+}
+.portrait-choice.selected { outline: 2px solid #e0a24a; }
+.portrait-choice img { width: 100%; height: 96px; object-fit: cover; display: block; }
+.portrait-choice span { display: block; margin-top: 0.2rem; font-size: 0.75rem; }
+.company-order button, .company-order .march-slot button {
+  font-weight: 650;
+}
+@media (max-height: 760px) {
+  .hero-banner { min-height: 160px; }
+  .portrait-choice { width: 88px; }
+  .portrait-choice img { height: 78px; }
+  .play-lock .slot-portrait { width: 32px; height: 32px; }
+}

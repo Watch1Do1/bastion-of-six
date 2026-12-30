@@ -1,3 +1,4 @@
+import { defaultPortraitId } from '../data/art';
 import { classDef, disciplineDef } from '../data/progression';
 import { itemTemplate } from '../data/items';
 import { resolveItem } from './gear';
@@ -136,7 +137,12 @@ export function createCharacter(opts: {
     dead: false,
     controller: 'player',
     sheetHand: 'patrick',
-    portraitId: 'lantern',
+    portraitId: defaultPortraitId({
+      race: opts.race,
+      baseClass: opts.race === 'human' ? opts.baseClass : undefined,
+      disciplines: opts.race === 'elf' ? [opts.discipline ?? 'aether'] : [],
+      mercRole: undefined,
+    }),
     mpRegenCarry: 0,
     rareAttributeGains: 0,
     promotionAttributeSpend: 0,

@@ -39,15 +39,15 @@ import { gearCompare } from '../rules/loot';
 import type { Character, CombatImpact, DisciplineId, GameAction, GameState, HumanClassId, ItemInstance, RaceId } from '../rules/types';
 import { tileAt } from '../data/dungeon';
 import { activeLight, lightStepsLeft } from '../rules/explore';
-import { PORTRAITS, SHEET_HANDS, portraitOf, sheetHand } from '../data/sheet';
+import { SHEET_HANDS, paintedPortrait, portraitForCharacter, portraitOf, sheetHand } from '../data/sheet';
+import { heroPortraitChoices, portraitChoicesFor } from '../data/art';
+import { preloadArt, townArtUrl } from '../render/artAssets';
 import { drawAutomap, drawDungeonView, enemyHitsForState, type CombatView, type ViewFeedback } from '../render/dungeonView';
 import { PLAYBACK_BEATS } from '../data/playback';
 import { canStrikeFromSlot, strikeBlockReason } from '../rules/derived';
 import { conMod, startingHp } from '../rules/resources';
 import { SPELL_BOOK_TABS } from '../data/spells';
 import tavernArt from '../assets/images/tavern_social_hub_1798498023821.jpg';
-import mapArt from '../assets/images/overworld_region_map_1798498023731.jpg';
-import dungeonArt from '../assets/images/dungeon_corridor_hero_1798498023986.jpg';
 import fighterArt from '../assets/images/class_fighter_emblem.jpg';
 import clericArt from '../assets/images/class_cleric_emblem.jpg';
 import mageArt from '../assets/images/class_mage_emblem.jpg';
@@ -411,6 +411,16 @@ export function App() {
     return () => document.body.classList.remove('play-lock-body');
   }, [playLock]);
 
+  useEffect(() => {
+    preloadArt('common');
+    if (state.screen === 'town' || state.screen === 'create' || state.screen === 'select' || state.screen === 'title') {
+      preloadArt('town');
+    }
+    if (state.screen === 'dungeon' || state.screen === 'combat' || state.screen === 'camp' || state.screen === 'chest' || state.screen === 'loot') {
+      preloadArt('dungeon');
+    }
+  }, [state.screen]);
+
   return (
     <div className={`app-shell${playLock ? ' play-lock' : ''}`}>
       {state.screen !== 'title' && (
@@ -602,6 +612,7 @@ function CreateParty({
   const [race, setRace] = useState<RaceId>('human');
   const [klass, setKlass] = useState<HumanClassId>('fighter');
   const [discipline, setDiscipline] = useState<DisciplineId>('aether');
+  const [portraitId, setPortraitId] = useState(() => heroPortraitChoices('human', 'fighter')[0]);
   const [attrs, setAttrs] = useState(() => blankPointBuy());
   const [humanKind, setHumanKind] = useState<'one' | 'two'>('two');
   const [humanOne, setHumanOne] = useState<AttrKey>('str');
@@ -612,6 +623,8 @@ function CreateParty({
   const finalAttrs = applyRaceModifiers(attrs, race, race === 'human' ? humanBonus : null);
   const spent = pointBuySpent(attrs);
   const buyProblem = validatePointBuy(attrs);
+  const portraitChoices = heroPortraitChoices(race, klass, discipline);
+  const chosenPortrait = portraitChoices.includes(portraitId as (typeof portraitChoices)[number]) ? portraitId : portraitChoices[0];
 
   const bump = (key: AttrKey, delta: number) => {
     setAttrs((current) => {
@@ -635,6 +648,7 @@ function CreateParty({
       instanceIds: [0, 1, 2].map((i) => `${id}_g${i}`),
     });
     character.humanBonus = race === 'human' ? { kind: humanBonus.kind, keys: humanBonus.kind === 'one' ? [humanBonus.key] : [...humanBonus.keys] } : null;
+    character.portraitId = chosenPortrait;
     act({ type: 'ADD_CHARACTER', character });
     setAttrs(blankPointBuy());
   };
@@ -651,7 +665,14 @@ function CreateParty({
           </label>
           <label>
             Race
-            <select value={race} onChange={(e) => setRace(e.target.value as RaceId)}>
+            <select
+              value={race}
+              onChange={(e) => {
+                const next = e.target.value as RaceId;
+                setRace(next);
+                setPortraitId(heroPortraitChoices(next, klass, discipline)[0]);
+              }}
+            >
               <option value="human">Human</option>
               <option value="elf">Elf</option>
             </select>
@@ -678,7 +699,10 @@ function CreateParty({
                       : choice.starterNote
                   }
                   later={`Coming later at the Mentors' Hall: ${choice.promotions[0].name} or ${choice.promotions[1].name}`}
-                  onClick={() => setKlass(choice.id)}
+                  onClick={() => {
+                    setKlass(choice.id);
+                    setPortraitId(heroPortraitChoices('human', choice.id)[0]);
+                  }}
                 />
               ))}
             </div>
@@ -699,12 +723,33 @@ function CreateParty({
                   stats={`HP ${startingHp(choice.baseHp, attrs.con)} (${choice.baseHp} base, ${conMod(attrs.con) >= 0 ? '+' : ''}${conMod(attrs.con)} from CON) · d${choice.hpDie} each level · Attacks with ${choice.attackStat.toUpperCase()} · Casts with INT`}
                   starters={`Starts with ${choice.startingSpells.map((id) => SPELLS[id]?.name ?? id).join(', ')}`}
                   later={`Coming later: a second discipline, ${choice.promotions[0].name} or ${choice.promotions[1].name}`}
-                  onClick={() => setDiscipline(choice.id)}
+                  onClick={() => {
+                    setDiscipline(choice.id);
+                    setPortraitId(heroPortraitChoices('elf', undefined, choice.id)[0]);
+                  }}
                 />
               ))}
             </div>
           </>
         )}
+        <div className="portrait-choice-row">
+          <span className="muted">Portrait</span>
+          {portraitChoices.map((id) => {
+            const portrait = paintedPortrait(id);
+            if (!portrait) return null;
+            return (
+              <button
+                key={id}
+                type="button"
+                className={`portrait-choice${chosenPortrait === id ? ' selected' : ''}`}
+                onClick={() => setPortraitId(id)}
+              >
+                <img src={portrait.src} alt={portrait.label} />
+                <span>{portrait.label}</span>
+              </button>
+            );
+          })}
+        </div>
         <div className="point-buy" style={{ margin: '0.8rem 0' }}>
           <p className="muted">Each attribute starts at 8. Spend all 24 points. Scores above 13 cost more. Creation stops at 16 before race.</p>
           <p className="gold">Points spent {spent} / {POINT_BUY_BUDGET}</p>
@@ -898,6 +943,9 @@ function PartyStrip({
                 </span>
               )}
             </div>
+            <div className={`slot-portrait${fallen ? ' fallen' : ''}`}>
+              <img src={portraitForCharacter(c).src} alt="" />
+            </div>
             <div className="who">
               {i + 1}. {c.name}
             </div>
@@ -949,7 +997,11 @@ function Town({
         <div
           className="hero-banner"
           style={{
-            backgroundImage: `url(${state.townBuilding === 'tavern' ? tavernArt : state.townBuilding === 'square' ? mapArt : dungeonArt})`,
+            backgroundImage: `url(${
+              state.townBuilding === 'tavern'
+                ? tavernArt
+                : townArtUrl(state.townBuilding ?? 'square') ?? townArtUrl('square')
+            })`,
           }}
         >
           <div className="caption">
@@ -2348,7 +2400,8 @@ function CharacterSheet({
     return selected.inventory.find((i) => i.instanceId === id);
   };
   const hand = sheetHand(selected.sheetHand);
-  const portrait = portraitOf(selected.portraitId);
+  const portrait = portraitForCharacter(selected);
+  const portraitChoices = portraitChoicesFor(selected);
   return (
     <div className="overlay">
       <div className="overlay-card character-sheet parchment" style={{ ['--sheet-hand' as string]: hand.cssFamily }}>
@@ -2375,7 +2428,7 @@ function CharacterSheet({
         <div className="sheet-columns">
           <div>
             <div className="sheet-head">
-              <div className="portrait-frame">
+              <div className={`portrait-frame${selected.dead || selected.hp <= 0 ? ' fallen' : ''}`}>
                 <img src={portrait.src} alt={`${selected.name} portrait`} />
               </div>
               <div className="sheet-identity">
@@ -2423,16 +2476,19 @@ function CharacterSheet({
             </div>
             <div className="portrait-picks">
               <span>Portrait</span>
-              {PORTRAITS.map((choice) => (
-                <button
-                  key={choice.id}
-                  className={choice.id === portrait.id ? 'primary' : ''}
-                  title={choice.label}
-                  onClick={() => act({ type: 'SET_PORTRAIT', characterId: selected.id, portraitId: choice.id })}
-                >
-                  <img src={choice.src} alt={choice.label} />
-                </button>
-              ))}
+              {portraitChoices.map((id) => {
+                const choice = paintedPortrait(id) ?? portraitOf(id);
+                return (
+                  <button
+                    key={choice.id}
+                    className={choice.id === portrait.id ? 'primary' : ''}
+                    title={choice.label}
+                    onClick={() => act({ type: 'SET_PORTRAIT', characterId: selected.id, portraitId: choice.id })}
+                  >
+                    <img src={choice.src} alt={choice.label} />
+                  </button>
+                );
+              })}
             </div>
             <label className="hand-pick">
               Hand

@@ -1,5 +1,8 @@
+import { PAINTED_PORTRAIT_IDS, PORTRAIT_LABELS, defaultPortraitId, isPaintedPortraitId } from './art';
+import type { Character } from '../rules/types';
+
 export type SheetHandId = 'caveat' | 'patrick' | 'kalam' | 'indie' | 'architect';
-export type PortraitId = 'lantern' | 'tower' | 'oak' | 'river' | 'needle' | 'sixfold';
+export type PortraitId = string;
 
 export interface SheetHandDef {
   id: SheetHandId;
@@ -37,14 +40,33 @@ export function sheetHand(id: string | undefined): SheetHandDef {
   return SHEET_HANDS.find((hand) => hand.id === id) ?? SHEET_HANDS[0];
 }
 
+const PAINTED_PORTRAITS: PortraitDef[] = PAINTED_PORTRAIT_IDS.map((id) => ({
+  id,
+  label: PORTRAIT_LABELS[id],
+  src: new URL(`../assets/art/portraits/${id}.webp`, import.meta.url).href,
+}));
+
 export function portraitOf(id: string | undefined): PortraitDef {
-  return PORTRAITS.find((portrait) => portrait.id === id) ?? PORTRAITS[0];
+  return (
+    PAINTED_PORTRAITS.find((portrait) => portrait.id === id) ??
+    PORTRAITS.find((portrait) => portrait.id === id) ??
+    PORTRAITS[0]
+  );
+}
+
+export function portraitForCharacter(character: Character): PortraitDef {
+  if (character.portraitId && isPaintedPortraitId(character.portraitId)) return portraitOf(character.portraitId);
+  return portraitOf(defaultPortraitId(character));
+}
+
+export function paintedPortrait(id: string): PortraitDef | undefined {
+  return PAINTED_PORTRAITS.find((portrait) => portrait.id === id);
 }
 
 export function isSheetHand(id: string): id is SheetHandId {
   return SHEET_HANDS.some((hand) => hand.id === id);
 }
 
-export function isPortraitId(id: string): id is PortraitId {
-  return PORTRAITS.some((portrait) => portrait.id === id);
+export function isPortraitId(id: string): boolean {
+  return PORTRAITS.some((portrait) => portrait.id === id) || isPaintedPortraitId(id);
 }

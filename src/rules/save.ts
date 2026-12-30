@@ -1,3 +1,4 @@
+import { defaultPortraitId } from '../data/art';
 import { classDef, disciplineDef } from '../data/progression';
 import { defaultQuickSlots, refreshDerived } from './character';
 import { startingHp } from './resources';
@@ -27,7 +28,7 @@ function normalizeCharacter(member: Character): Character {
     member.controller = member.mercRole ? 'ai' : 'player';
   }
   if (!member.sheetHand) member.sheetHand = 'patrick';
-  if (!member.portraitId) member.portraitId = 'lantern';
+  if (!member.portraitId) member.portraitId = defaultPortraitId(member);
   if (member.attributes) member.attributes = clampAttributes(member.attributes);
   if (member.rareAttributeGains == null) member.rareAttributeGains = 0;
   if (member.promotionAttributeSpend == null) member.promotionAttributeSpend = 0;
