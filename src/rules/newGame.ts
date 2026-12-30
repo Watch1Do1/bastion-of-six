@@ -35,6 +35,9 @@ export function createTitleState(seed: number, now: number): GameState {
     partyChat: [],
     identifyRequest: null,
     lightOffer: null,
+    torchOffer: null,
+    reduceMotion: false,
+    equipNotice: null,
   };
 }
 

@@ -40,7 +40,7 @@ export function fitCanvasToWrap(canvas: HTMLCanvasElement): void {
   }
 }
 
-function drawBattleBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, timeMs: number): void {
+function drawBattleBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number, timeMs: number, reduceMotion = false): void {
   const sky = ctx.createLinearGradient(0, 0, 0, h);
   sky.addColorStop(0, '#1c2834');
   sky.addColorStop(0.58, '#243444');
@@ -80,7 +80,7 @@ function drawBattleBackdrop(ctx: CanvasRenderingContext2D, w: number, h: number,
     ctx.lineTo(x + 18, h);
     ctx.stroke();
   }
-  const torch = 0.12 + Math.sin(timeMs / 220) * 0.03;
+  const torch = reduceMotion ? 0.12 : 0.12 + Math.sin(timeMs / 220) * 0.03;
   ctx.fillStyle = `rgba(232, 176, 84, ${torch})`;
   ctx.beginPath();
   ctx.ellipse(w * 0.12, h * 0.28, 18, 28, 0, 0, Math.PI * 2);
@@ -110,6 +110,7 @@ export function drawDungeonView(
   combatMessage: string | null = null,
   combatView: CombatView | null = null,
   spellAiming = false,
+  reduceMotion = false,
 ): void {
   const ctx = canvas.getContext('2d');
   const run = state.dungeon;
@@ -119,27 +120,24 @@ export function drawDungeonView(
   const w = canvas.width;
   const h = canvas.height;
   const age = feedback ? timeMs - feedback.startedAt : 9999;
-  const shake = feedback?.kind === 'bump' && age < 280 ? Math.sin(age / 18) * (1 - age / 280) * 10 : 0;
   ctx.save();
-  ctx.translate(shake, feedback?.kind === 'move' && age < 220 ? (1 - age / 220) * 6 : 0);
   if (state.combat) {
-    drawBattleBackdrop(ctx, w, h, timeMs);
-    drawEnemies(ctx, state, w, h, timeMs, selectedEnemyId, combatView, spellAiming);
+    drawBattleBackdrop(ctx, w, h, timeMs, reduceMotion);
+    drawEnemies(ctx, state, w, h, timeMs, selectedEnemyId, combatView, spellAiming, reduceMotion);
     const line = combatMessage || state.combat.banner;
     if (line) drawCombatBanner(ctx, line, w, h);
     ctx.restore();
     return;
   }
-  drawCorridorView(ctx, state, timeMs);
+  drawCorridorView(ctx, state, timeMs, reduceMotion);
 
-  if (!state.combat && feedback && age < 420) {
-    ctx.fillStyle = feedback.kind === 'bump' ? 'rgba(180, 60, 48, 0.82)' : 'rgba(20, 16, 12, 0.72)';
-    const label = feedback.kind === 'bump' ? 'WALL' : feedback.kind === 'turn' ? 'TURNED' : 'STEP';
-    ctx.font = 'bold 18px Cinzel, serif';
-    ctx.textAlign = 'center';
-    ctx.fillRect(w / 2 - 54, h - 42, 108, 28);
-    ctx.fillStyle = '#f4ead4';
-    ctx.fillText(label, w / 2, h - 22);
+  // A normal step keeps the camera still. A short fade is the only motion, and Reduce motion skips it.
+  if (!reduceMotion && feedback?.kind === 'move' && age < 180) {
+    ctx.fillStyle = `rgba(12, 10, 8, ${0.22 * (1 - age / 180)})`;
+    ctx.fillRect(0, 0, w, h);
+  } else if (feedback?.kind === 'bump' && age < 220) {
+    ctx.fillStyle = `rgba(120, 36, 28, ${0.28 * (1 - age / 220)})`;
+    ctx.fillRect(0, 0, w, h);
   }
   ctx.restore();
 }
@@ -234,6 +232,7 @@ function drawEnemies(
   selectedEnemyId: string | null,
   combatView: CombatView | null = null,
   spellAiming = false,
+  reduceMotion = false,
 ) {
   const enemies = state.combat?.enemies.filter((e) => (combatView?.enemyHp[e.id] ?? e.hp) > 0) ?? [];
   const slots = combatEnemyLayout(enemies.length, w, h);
@@ -246,7 +245,7 @@ function drawEnemies(
           return hit.seq > combatView.impactFrom && hit.seq <= combatView.impactTo;
         });
     const fresh = !!impact;
-    const shake = fresh ? Math.sin(timeMs / 28) * 5 : 0;
+    const shake = fresh && !reduceMotion ? Math.sin(timeMs / 28) * 5 : 0;
     const slot = slots[i];
     const x = Math.min(w - slot.ringRx - 3, Math.max(slot.ringRx + 3, slot.x + shake));
     const selected = selectedEnemyId === enemy.id;

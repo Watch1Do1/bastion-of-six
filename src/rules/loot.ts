@@ -6,7 +6,8 @@ import { IDENTIFY_COST, isGear } from '../data/items';
 import { generateGear, itemIsGear, itemLabel, resolveItem } from './gear';
 import { EARLY_GEAR_FIGHT, GEAR_DROUGHT_CAP, combatLootTable, encounterCategory, lootTable, type LootTable } from '../data/loot';
 import { characterAccuracy, characterDefense, livingParty, partyWiped, slotOf } from './derived';
-import { isFallen, needsBothHands, noteFoundGold, noteFoundItem, settleFallen, torchHeld } from './fallen';
+import { isFallen, needsBothHands, noteFoundGold, noteFoundItem, settleFallen } from './fallen';
+import { clearEquipNotice, equipBlockReason, noteEquipBlock } from './equip';
 import { equippedTemplate, refreshDerived } from './character';
 import { makeId } from './ids';
 import { findMember, mapParty, partyMembers, replaceMember } from './party';
@@ -492,28 +493,23 @@ export function equipLoot(state: GameState, instanceId: string): ActionResult {
   const item = loot.items.find((i) => i.instanceId === instanceId);
   const character = findMember(next.party, characterId);
   if (!item || !character) {
-    pushLog(next, 'Assign the item before equipping it.');
+    noteEquipBlock(next, characterId ?? '', instanceId, { reason: 'Assign the item before equipping it.', torch: false }, true);
     return { state: next, events: [] };
   }
   const tmpl = resolveItem(item);
-  if (tmpl.category !== 'weapon' && tmpl.category !== 'armor' && tmpl.category !== 'offhand') {
-    pushLog(next, 'That cannot be equipped.');
-    return { state: next, events: [] };
-  }
-  if (needsBothHands(item) && character.equipment.offHand) {
-    pushLog(next, `${character.name} needs both hands for that weapon.`);
-    return { state: next, events: [] };
-  }
-  if (next.dungeon && torchHeld(next) && next.dungeon.torchBearerId === character.id && (needsBothHands(item) || tmpl.category === 'offhand')) {
-    pushLog(next, `${character.name} is holding the torch and needs a free hand.`);
+  const block = equipBlockReason(next, character, item);
+  if (block) {
+    noteEquipBlock(next, character.id, instanceId, block, true);
     return { state: next, events: [] };
   }
   if (!character.inventory.some((i) => i.instanceId === instanceId)) {
     character.inventory.push(item);
   }
+  if (needsBothHands(item) || tmpl.twoHanded) delete character.equipment.offHand;
   if (tmpl.category === 'weapon') character.equipment.mainHand = instanceId;
   if (tmpl.category === 'armor') character.equipment.armor = instanceId;
   if (tmpl.category === 'offhand') character.equipment.offHand = instanceId;
+  clearEquipNotice(next);
   const grown = refreshDerived(character);
   grown.hp = Math.min(grown.maxHp, character.hp + Math.max(0, grown.maxHp - character.maxHp));
   grown.mp = Math.min(grown.maxMp, character.mp + Math.max(0, grown.maxMp - character.maxMp));
@@ -572,7 +568,7 @@ export function identifyItem(
   }
   if (method === 'spell') {
     const caster = findMember(next.party, casterId ?? characterId);
-    if (!caster || !caster.knownSpellIds.includes('mag_identify') || caster.mp < 3) {
+    if (!caster || isFallen(caster) || !caster.knownSpellIds.includes('mag_identify') || caster.mp < 3) {
       pushLog(next, 'No one here can cast Identify.');
       return { state: next, events: [] };
     }
@@ -614,7 +610,7 @@ export function askIdentify(state: GameState, characterId: string, instanceId: s
   const item = holder?.inventory.find((entry) => entry.instanceId === instanceId);
   if (!holder || !item || item.isIdentified) return { state: next, events: [] };
   const casters = partyMembers(next.party).filter(
-    (member) => !member.dead && member.knownSpellIds.includes('mag_identify') && member.mp >= 3,
+    (member) => !isFallen(member) && member.knownSpellIds.includes('mag_identify') && member.mp >= 3,
   );
   next.identifyRequest = { ownerId: holder.id, instanceId, requesterId: holder.id, open: true };
   const names = casters.map((member) => member.name).join(', ') || 'no caster here';
@@ -631,11 +627,17 @@ export function acceptIdentify(state: GameState, casterId: string): ActionResult
     pushLog(next, 'No identify request is open.');
     return { state: next, events: [] };
   }
+  const caster = findMember(state.party, casterId);
+  if (!caster || isFallen(caster)) {
+    const next = cloneState(state);
+    pushLog(next, 'A fallen companion cannot identify that.');
+    return { state: next, events: [] };
+  }
   const result = identifyItem(state, request.ownerId, request.instanceId, 'spell', casterId);
   if (result.state.identifyRequest) result.state.identifyRequest = { ...result.state.identifyRequest, open: false };
   closeOffers(result.state, 'identify');
-  const caster = findMember(result.state.party, casterId);
-  if (caster) postChat(result.state, `${caster.name} answers the identify request.`, { fromId: caster.id, kind: 'note' });
+  const answered = findMember(result.state.party, casterId);
+  if (answered) postChat(result.state, `${answered.name} answers the identify request.`, { fromId: answered.id, kind: 'note' });
   return result;
 }
 

@@ -1,17 +1,26 @@
 import { CHESTS, dungeonFeatureLabel, tileAt } from '../data/dungeon';
-import type { LightProfile } from '../data/light';
 import { materialForFloor } from '../data/materials';
 import { activeLight, isSecretClosed, isWalkable } from '../rules/explore';
 import type { DungeonRun, Facing, GameState } from '../rules/types';
 import { FACING_DELTA } from '../rules/types';
 import { artImage, surfaceArt } from './artAssets';
+import {
+  corridorBrightness,
+  faceShade,
+  lightKindFor,
+  tilesForFace,
+  wallTilesAcross,
+  type FaceKind,
+  type LightKind,
+} from './corridorLight';
 
 type Pt = { x: number; y: number };
-type Face = 'front' | 'side' | 'floor' | 'ceiling';
 
 const FOCAL = 1.5;
 const CELL_W = 0.9;
 const CELL_H = 0.88;
+
+const gradedCache = new Map<string, HTMLCanvasElement>();
 
 export function corridorScale(depth: number): number {
   return FOCAL / (FOCAL + Math.max(0, depth));
@@ -52,90 +61,83 @@ function lerpPt(a: Pt, b: Pt, t: number): Pt {
   return { x: lerp(a.x, b.x, t), y: lerp(a.y, b.y, t) };
 }
 
-function curve(depth: number, points: Array<[number, number]>): number {
-  if (depth <= points[0][0]) return points[0][1];
-  for (let i = 1; i < points.length; i++) {
-    const [d1, v1] = points[i];
-    const [d0, v0] = points[i - 1];
-    if (depth <= d1) {
-      const t = (depth - d0) / Math.max(0.0001, d1 - d0);
-      return lerp(v0, v1, t);
+function bilerp(quad: [Pt, Pt, Pt, Pt], u: number, v: number): Pt {
+  const top = lerpPt(quad[0], quad[1], u);
+  const bot = lerpPt(quad[3], quad[2], u);
+  return lerpPt(top, bot, v);
+}
+
+function clampByte(value: number): number {
+  return Math.max(0, Math.min(255, Math.round(value)));
+}
+
+function gradeSurface(image: HTMLImageElement, kind: LightKind, face: FaceKind): HTMLCanvasElement | null {
+  if (!image.complete || image.naturalWidth <= 0) return null;
+  const key = `${kind}:${face}:${image.src}`;
+  const cached = gradedCache.get(key);
+  if (cached) return cached;
+  const canvas = document.createElement('canvas');
+  canvas.width = image.naturalWidth;
+  canvas.height = image.naturalHeight;
+  const g = canvas.getContext('2d');
+  if (!g) return null;
+  g.drawImage(image, 0, 0);
+  const pixels = g.getImageData(0, 0, canvas.width, canvas.height);
+  const data = pixels.data;
+  const lift = face === 'ceiling' ? 1.28 : face === 'floor' ? 1.08 : 1;
+  for (let i = 0; i < data.length; i += 4) {
+    const r = data[i];
+    const gch = data[i + 1];
+    const b = data[i + 2];
+    const lum = 0.3 * r + 0.5 * gch + 0.2 * b;
+    if (kind === 'dark') {
+      data[i] = clampByte((lum * 0.78 + 22) * lift);
+      data[i + 1] = clampByte((lum * 0.9 + 28) * lift);
+      data[i + 2] = clampByte((lum * 0.94 + 30) * lift);
+    } else if (kind === 'torch') {
+      data[i] = clampByte((r * 1.16 + 18) * lift);
+      data[i + 1] = clampByte((gch * 0.88 + 8) * lift);
+      data[i + 2] = clampByte((b * 0.58 + 3) * lift);
+    } else {
+      data[i] = clampByte((r * 0.92 + lum * 0.28 + 28) * lift);
+      data[i + 1] = clampByte((gch * 0.98 + lum * 0.22 + 22) * lift);
+      data[i + 2] = clampByte((b * 0.78 + lum * 0.34 + 18) * lift);
     }
   }
-  return points[points.length - 1][1];
+  blendTileEdges(data, canvas.width, canvas.height, 28);
+  g.putImageData(pixels, 0, 0);
+  gradedCache.set(key, canvas);
+  return canvas;
 }
 
-const DARK_CURVE: Array<[number, number]> = [
-  [0, 0.78],
-  [1, 0.7],
-  [1.5, 0.48],
-  [1.85, 0.3],
-  [2.2, 0.16],
-  [2.8, 0.08],
-  [3.4, 0.04],
-];
-const TORCH_CURVE: Array<[number, number]> = [
-  [0, 1.15],
-  [1, 1.05],
-  [2, 0.86],
-  [3, 0.62],
-  [3.6, 0.36],
-  [4.2, 0.18],
-  [4.8, 0.09],
-  [5.6, 0.045],
-];
-const LIGHT_CURVE: Array<[number, number]> = [
-  [0, 1.22],
-  [1, 1.2],
-  [2, 1.17],
-  [3, 1.13],
-  [4, 1.08],
-  [5, 1],
-  [6, 0.82],
-  [6.5, 0.48],
-  [7.1, 0.16],
-  [8, 0.06],
-];
-
-function lightKind(profile: LightProfile): 'dark' | 'torch' | 'light' {
-  if (profile.id === 'ambient') return 'dark';
-  if (profile.id === 'torch') return 'torch';
-  return 'light';
-}
-
-function brightnessAt(depth: number, lat: number, profile: LightProfile, flicker: number): number {
-  const kind = lightKind(profile);
-  const base = curve(depth, kind === 'dark' ? DARK_CURVE : kind === 'torch' ? TORCH_CURVE : LIGHT_CURVE);
-  const lateral = Math.max(0, Math.abs(lat) - 0.5);
-  const side = kind === 'light' ? Math.max(0.72, 1 - lateral * 0.08) : Math.max(0.6, 1 - lateral * 0.1);
-  return Math.max(0, base * side * flicker);
-}
-
-function tintFor(profile: LightProfile): [number, number, number] {
-  const kind = lightKind(profile);
-  if (kind === 'dark') return [0.62, 0.77, 0.83];
-  if (kind === 'torch') return [1.32, 0.94, 0.55];
-  return [1.3, 1.25, 1.1];
-}
-
-function faceShade(face: Face, profile?: LightProfile): number {
-  const dark = profile ? lightKind(profile) === 'dark' : false;
-  if (face === 'side') return dark ? 0.92 : 0.78;
-  if (face === 'ceiling') return dark ? 0.88 : 0.72;
-  if (face === 'floor') return dark ? 1.45 : 0.96;
-  return 1;
-}
-
-function lightPaint(profile: LightProfile, brightness: number, face: Face): { mul: [number, number, number]; lift: number; cool: boolean } {
-  const tint = tintFor(profile);
-  const lit = Math.max(lightKind(profile) === 'dark' ? 0.28 : 0.07, brightness * faceShade(face, profile));
-  const mul: [number, number, number] = [
-    Math.min(1, lit * tint[0]),
-    Math.min(1, lit * tint[1]),
-    Math.min(1, lit * tint[2]),
-  ];
-  const lift = lit > 1 ? Math.min(0.28, (lit - 1) * 0.45) : 0;
-  return { mul, lift, cool: lightKind(profile) === 'dark' };
+function blendTileEdges(data: Uint8ClampedArray, width: number, height: number, blend: number) {
+  const copy = new Uint8ClampedArray(data);
+  const at = (x: number, y: number) => (y * width + x) * 4;
+  for (let y = 0; y < height; y++) {
+    for (let i = 0; i < blend; i++) {
+      const t = i / blend;
+      const left = at(i, y);
+      const right = at(width - 1 - i, y);
+      for (let c = 0; c < 3; c++) {
+        const avg = (copy[left + c] + copy[right + c]) / 2;
+        data[left + c] = Math.round(avg * (1 - t) + copy[left + c] * t);
+        data[right + c] = Math.round(avg * (1 - t) + copy[right + c] * t);
+      }
+    }
+  }
+  copy.set(data);
+  for (let x = 0; x < width; x++) {
+    for (let i = 0; i < blend; i++) {
+      const t = i / blend;
+      const top = at(x, i);
+      const bot = at(x, height - 1 - i);
+      for (let c = 0; c < 3; c++) {
+        const avg = (copy[top + c] + copy[bot + c]) / 2;
+        data[top + c] = Math.round(avg * (1 - t) + copy[top + c] * t);
+        data[bot + c] = Math.round(avg * (1 - t) + copy[bot + c] * t);
+      }
+    }
+  }
 }
 
 function clipQuad(ctx: CanvasRenderingContext2D, quad: [Pt, Pt, Pt, Pt]) {
@@ -148,11 +150,89 @@ function clipQuad(ctx: CanvasRenderingContext2D, quad: [Pt, Pt, Pt, Pt]) {
   ctx.clip();
 }
 
-function drawMappedQuad(
+function drawImagePatch(
+  ctx: CanvasRenderingContext2D,
+  image: CanvasImageSource,
+  imageW: number,
+  imageH: number,
+  patch: [Pt, Pt, Pt, Pt],
+  srcU0: number,
+  srcV0: number,
+  srcU1: number,
+  srcV1: number,
+) {
+  const [tl, tr, br, bl] = patch;
+  const edge = Math.hypot(bl.x - tl.x, bl.y - tl.y);
+  const strips = Math.max(6, Math.min(28, Math.ceil(edge / 7)));
+  const pad = edge > 1 ? 0.45 / edge : 0;
+  ctx.imageSmoothingEnabled = true;
+  for (let i = 0; i < strips; i++) {
+    const t0 = Math.max(0, i / strips - pad);
+    const t1 = Math.min(1, (i + 1) / strips + pad);
+    const a = lerpPt(tl, bl, t0);
+    const b = lerpPt(tr, br, t0);
+    const c = lerpPt(tr, br, t1);
+    const d = lerpPt(tl, bl, t1);
+    const sw = Math.max(1, imageW * (srcU1 - srcU0));
+    const sh = Math.max(1, imageH * (srcV1 - srcV0) * (t1 - t0));
+    const sx = imageW * srcU0;
+    const sy = imageH * (srcV0 + (srcV1 - srcV0) * t0);
+    ctx.save();
+    ctx.beginPath();
+    ctx.moveTo(a.x, a.y);
+    ctx.lineTo(b.x, b.y);
+    ctx.lineTo(c.x, c.y);
+    ctx.lineTo(d.x, d.y);
+    ctx.closePath();
+    ctx.clip();
+    const dx1 = b.x - a.x;
+    const dy1 = b.y - a.y;
+    const dx2 = d.x - a.x;
+    const dy2 = d.y - a.y;
+    try {
+      ctx.transform(dx1 / sw, dy1 / sw, dx2 / sh, dy2 / sh, a.x, a.y);
+      ctx.drawImage(image, sx, sy, sw, sh, 0, 0, sw, sh);
+    } catch {
+      /* keep the fallback fill */
+    }
+    ctx.restore();
+  }
+}
+
+function paintLit(
+  ctx: CanvasRenderingContext2D,
+  patch: [Pt, Pt, Pt, Pt],
+  lit: number,
+  kind: LightKind,
+) {
+  const pxs = patch.map((p) => p.x);
+  const pys = patch.map((p) => p.y);
+  const x = Math.min(...pxs) - 1;
+  const y = Math.min(...pys) - 1;
+  const w = Math.max(...pxs) - Math.min(...pxs) + 2;
+  const h = Math.max(...pys) - Math.min(...pys) + 2;
+  ctx.globalCompositeOperation = 'multiply';
+  const channel = Math.min(1, lit);
+  ctx.fillStyle = `rgb(${Math.round(channel * 255)}, ${Math.round(channel * 255)}, ${Math.round(channel * 255)})`;
+  ctx.fillRect(x, y, w, h);
+  if (lit > 1) {
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = Math.min(0.28, (lit - 1) * 0.55);
+    ctx.fillStyle = kind === 'torch' ? '#ffb15a' : kind === 'light' ? '#fff4d8' : '#d5e4ee';
+    ctx.fillRect(x, y, w, h);
+  }
+}
+
+function drawTiledFace(
   ctx: CanvasRenderingContext2D,
   image: HTMLImageElement | null,
   quad: [Pt, Pt, Pt, Pt],
-  paint: { mul: [number, number, number]; lift: number; cool: boolean },
+  uv: { u0: number; v0: number; u1: number; v1: number },
+  kind: LightKind,
+  face: FaceKind,
+  depthAt: (u: number, v: number) => number,
+  lat: number,
+  flicker: number,
   fallback: string,
 ) {
   const xs = quad.map((p) => p.x);
@@ -163,72 +243,68 @@ function drawMappedQuad(
   const maxY = Math.max(...ys);
   if (maxX < -2 || minX > ctx.canvas.width + 2 || maxY < -2 || minY > ctx.canvas.height + 2) return;
   if (maxX - minX < 0.4 || maxY - minY < 0.4) return;
-  ctx.save();
-  clipQuad(ctx, quad);
-  ctx.fillStyle = fallback;
-  ctx.fillRect(minX - 1, minY - 1, maxX - minX + 2, maxY - minY + 2);
-  if (image && image.complete && image.naturalWidth > 0) {
-    const strips = 16;
-    const [tl, tr, br, bl] = quad;
-    for (let i = 0; i < strips; i++) {
-      const t0 = i / strips;
-      const t1 = (i + 1) / strips;
-      const a = lerpPt(tl, bl, t0);
-      const b = lerpPt(tr, br, t0);
-      const c = lerpPt(tr, br, t1);
-      const d = lerpPt(tl, bl, t1);
-      ctx.save();
-      ctx.beginPath();
-      ctx.moveTo(a.x, a.y);
-      ctx.lineTo(b.x, b.y);
-      ctx.lineTo(c.x, c.y);
-      ctx.lineTo(d.x, d.y);
-      ctx.closePath();
-      ctx.clip();
-      const sw = image.naturalWidth;
-      const sh = Math.max(1, image.naturalHeight * (t1 - t0));
-      const sy = image.naturalHeight * t0;
-      const dx1 = b.x - a.x;
-      const dy1 = b.y - a.y;
-      const dx2 = d.x - a.x;
-      const dy2 = d.y - a.y;
-      try {
-        ctx.transform(dx1 / sw, dy1 / sw, dx2 / sh, dy2 / sh, a.x, a.y);
-        ctx.drawImage(image, 0, sy, sw, sh, 0, 0, sw, sh);
-      } catch {
-        /* keep the fallback fill */
+
+  const graded = image ? gradeSurface(image, kind, face) : null;
+  const shade = faceShade(face, kind);
+  const uStart = Math.min(uv.u0, uv.u1);
+  const uEnd = Math.max(uv.u0, uv.u1);
+  const vStart = Math.min(uv.v0, uv.v1);
+  const vEnd = Math.max(uv.v0, uv.v1);
+  const uSpan = Math.max(0.0001, uv.u1 - uv.u0);
+  const vSpan = Math.max(0.0001, uv.v1 - uv.v0);
+
+  const i0 = Math.floor(uStart);
+  const i1 = Math.ceil(uEnd);
+  const j0 = Math.floor(vStart);
+  const j1 = Math.ceil(vEnd);
+
+  for (let iu = i0; iu < i1; iu++) {
+    for (let jv = j0; jv < j1; jv++) {
+      const tileU0 = Math.max(uStart, iu);
+      const tileU1 = Math.min(uEnd, iu + 1);
+      const tileV0 = Math.max(vStart, jv);
+      const tileV1 = Math.min(vEnd, jv + 1);
+      if (tileU1 - tileU0 < 0.002 || tileV1 - tileV0 < 0.002) continue;
+      const bands = face === 'floor' || face === 'ceiling' ? 3 : 2;
+      for (let band = 0; band < bands; band++) {
+        const bandV0 = tileV0 + ((tileV1 - tileV0) * band) / bands;
+        const bandV1 = tileV0 + ((tileV1 - tileV0) * (band + 1)) / bands;
+        const qu0 = (tileU0 - uv.u0) / uSpan;
+        const qu1 = (tileU1 - uv.u0) / uSpan;
+        const qv0 = (bandV0 - uv.v0) / vSpan;
+        const qv1 = (bandV1 - uv.v0) / vSpan;
+        const patch: [Pt, Pt, Pt, Pt] = [
+          bilerp(quad, qu0, qv0),
+          bilerp(quad, qu1, qv0),
+          bilerp(quad, qu1, qv1),
+          bilerp(quad, qu0, qv1),
+        ];
+        const depth = depthAt((qu0 + qu1) / 2, (qv0 + qv1) / 2);
+        const bright = corridorBrightness(kind, depth, lat, flicker) * shade;
+        ctx.save();
+        clipQuad(ctx, patch);
+        ctx.fillStyle = fallback;
+        const pxs = patch.map((p) => p.x);
+        const pys = patch.map((p) => p.y);
+        ctx.fillRect(Math.min(...pxs) - 1, Math.min(...pys) - 1, Math.max(...pxs) - Math.min(...pxs) + 2, Math.max(...pys) - Math.min(...pys) + 2);
+        if (graded) {
+          drawImagePatch(
+            ctx,
+            graded,
+            graded.width,
+            graded.height,
+            patch,
+            tileU0 - iu,
+            bandV0 - jv,
+            tileU1 - iu,
+            bandV1 - jv,
+          );
+        }
+        paintLit(ctx, patch, bright, kind);
+        ctx.restore();
       }
-      ctx.restore();
     }
   }
-  ctx.globalCompositeOperation = 'multiply';
-  ctx.fillStyle = `rgb(${Math.round(paint.mul[0] * 255)}, ${Math.round(paint.mul[1] * 255)}, ${Math.round(paint.mul[2] * 255)})`;
-  ctx.fillRect(minX - 1, minY - 1, maxX - minX + 2, maxY - minY + 2);
-  if (paint.lift > 0) {
-    ctx.globalCompositeOperation = 'screen';
-    ctx.globalAlpha = paint.lift;
-    ctx.fillStyle = '#ffe2b0';
-    ctx.fillRect(minX - 1, minY - 1, maxX - minX + 2, maxY - minY + 2);
-  }
-  if (paint.cool) {
-    ctx.globalCompositeOperation = 'multiply';
-    ctx.globalAlpha = 0.35;
-    ctx.fillStyle = '#9eb4c4';
-    ctx.fillRect(minX - 1, minY - 1, maxX - minX + 2, maxY - minY + 2);
-    ctx.globalAlpha = 1;
-  }
-  ctx.restore();
-  ctx.save();
-  ctx.strokeStyle = 'rgba(28, 18, 12, 0.38)';
-  ctx.lineWidth = 1;
-  ctx.beginPath();
-  ctx.moveTo(quad[0].x, quad[0].y);
-  ctx.lineTo(quad[1].x, quad[1].y);
-  ctx.lineTo(quad[2].x, quad[2].y);
-  ctx.lineTo(quad[3].x, quad[3].y);
-  ctx.closePath();
-  ctx.stroke();
-  ctx.restore();
 }
 
 function floorQuad(lat: number, depth: number, w: number, h: number): [Pt, Pt, Pt, Pt] {
@@ -290,17 +366,17 @@ function drawCellFeature(
   lat: number,
   w: number,
   h: number,
-  profile: LightProfile,
+  kind: LightKind,
   flicker: number,
 ) {
   const cell = cellAt(run, depth, lat);
   const tile = tileAt(run.floorIndex, cell.x, cell.y);
-  const bright = brightnessAt(depth + 0.55, lat, profile, flicker);
-  if (bright < 0.03) return;
+  const bright = corridorBrightness(kind, depth + 0.55, lat, flicker);
+  if (bright < 0.05) return;
   const foot = project(lat, 1, depth + 0.62, w, h);
   const head = project(lat, -1, depth + 0.62, w, h);
   const span = Math.max(8, foot.y - head.y);
-  const alpha = Math.max(0.18, Math.min(1, bright));
+  const alpha = Math.max(0.22, Math.min(1, bright));
   if (tile === '>' || tile === '<') {
     if (tile === '<') {
       ctx.save();
@@ -322,19 +398,23 @@ function drawCellFeature(
   }
 }
 
-export function drawCorridorView(ctx: CanvasRenderingContext2D, state: GameState, timeMs: number): void {
+export function drawCorridorView(ctx: CanvasRenderingContext2D, state: GameState, timeMs: number, reduceMotion = false): void {
   const run = state.dungeon;
   if (!run) return;
   const w = ctx.canvas.width;
   const h = ctx.canvas.height;
   const profile = activeLight(run);
+  const kind = lightKindFor(profile);
   const material = materialForFloor(run.floorIndex);
   const maxDepth = 8;
-  const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
-  const flicker = profile.id === 'torch' && !reduced ? 1 + Math.sin(timeMs / 240) * 0.05 : 1;
+  const flicker = profile.id === 'torch' && !reduceMotion ? 1 + Math.sin(timeMs / 240) * 0.05 : 1;
   const wallArt = surfaceArt(material.id, 'wall');
   const floorArt = surfaceArt(material.id, 'floor');
   const ceilArt = surfaceArt(material.id, 'ceiling');
+  const wallTiles = tilesForFace('front');
+  const wallAcross = wallTilesAcross();
+  const floorTiles = tilesForFace('floor');
+  const ceilTiles = tilesForFace('ceiling');
 
   ctx.fillStyle = '#1b1612';
   ctx.fillRect(0, 0, w, h);
@@ -342,9 +422,40 @@ export function drawCorridorView(ctx: CanvasRenderingContext2D, state: GameState
   for (let depth = maxDepth; depth >= 0; depth--) {
     for (let lat = -4; lat <= 4; lat++) {
       if (!openCell(run, depth, lat)) continue;
-      const bright = brightnessAt(depth + 0.5, lat, profile, flicker);
-      drawMappedQuad(ctx, ceilArt, ceilingQuad(lat, depth, w, h), lightPaint(profile, bright, 'ceiling'), '#2a2622');
-      drawMappedQuad(ctx, floorArt, floorQuad(lat, depth, w, h), lightPaint(profile, bright, 'floor'), '#3a322c');
+      drawTiledFace(
+        ctx,
+        ceilArt,
+        ceilingQuad(lat, depth, w, h),
+        {
+          u0: (lat - 0.5) * ceilTiles,
+          v0: depth * ceilTiles,
+          u1: (lat + 0.5) * ceilTiles,
+          v1: (depth + 1) * ceilTiles,
+        },
+        kind,
+        'ceiling',
+        (_u, v) => depth + v,
+        lat,
+        flicker,
+        '#2a241e',
+      );
+      drawTiledFace(
+        ctx,
+        floorArt,
+        floorQuad(lat, depth, w, h),
+        {
+          u0: (lat - 0.5) * floorTiles,
+          v0: depth * floorTiles,
+          u1: (lat + 0.5) * floorTiles,
+          v1: (depth + 1) * floorTiles,
+        },
+        kind,
+        'floor',
+        (_u, v) => depth + v,
+        lat,
+        flicker,
+        '#3a3028',
+      );
     }
     for (let lat = -4; lat <= 4; lat++) {
       if (openCell(run, depth, lat)) continue;
@@ -352,17 +463,54 @@ export function drawCorridorView(ctx: CanvasRenderingContext2D, state: GameState
       const leftOpen = openCell(run, depth, lat - 1);
       const rightOpen = openCell(run, depth, lat + 1);
       if (!frontOpen && !leftOpen && !rightOpen) continue;
-      const bright = Math.max(0.02, brightnessAt(depth + 0.15, lat, profile, flicker));
       const secretCell = cellAt(run, depth, lat);
       const secret = tileAt(run.floorIndex, secretCell.x, secretCell.y) === 'D' && isSecretClosed(run, run.floorIndex, secretCell.x, secretCell.y);
       if (leftOpen) {
-        drawMappedQuad(ctx, wallArt, sideQuad(lat - 0.5, depth, w, h), lightPaint(profile, bright, 'side'), '#4a4038');
+        drawTiledFace(
+          ctx,
+          wallArt,
+          sideQuad(lat - 0.5, depth, w, h),
+          { u0: depth * wallAcross, v0: 0, u1: (depth + 1) * wallAcross, v1: wallTiles },
+          kind,
+          'side',
+          (u) => depth + u,
+          lat,
+          flicker,
+          '#4a3c32',
+        );
       }
       if (rightOpen) {
-        drawMappedQuad(ctx, wallArt, sideQuad(lat + 0.5, depth, w, h), lightPaint(profile, bright, 'side'), '#4a4038');
+        drawTiledFace(
+          ctx,
+          wallArt,
+          sideQuad(lat + 0.5, depth, w, h),
+          { u0: depth * wallAcross, v0: 0, u1: (depth + 1) * wallAcross, v1: wallTiles },
+          kind,
+          'side',
+          (u) => depth + u,
+          lat,
+          flicker,
+          '#4a3c32',
+        );
       }
       if (frontOpen && depth >= 1) {
-        drawMappedQuad(ctx, wallArt, frontQuad(lat, depth, w, h), lightPaint(profile, bright, 'front'), '#5a4c42');
+        drawTiledFace(
+          ctx,
+          wallArt,
+          frontQuad(lat, depth, w, h),
+          {
+            u0: (lat - 0.5) * wallAcross,
+            v0: 0,
+            u1: (lat + 0.5) * wallAcross,
+            v1: wallTiles,
+          },
+          kind,
+          'front',
+          () => depth,
+          lat,
+          flicker,
+          '#5a483c',
+        );
         if (secret && run.detectUntilStep >= run.steps) {
           const face = frontQuad(lat, depth, w, h);
           ctx.save();
@@ -380,23 +528,23 @@ export function drawCorridorView(ctx: CanvasRenderingContext2D, state: GameState
     }
     for (let lat = -3; lat <= 3; lat++) {
       if (!openCell(run, depth, lat)) continue;
-      drawCellFeature(ctx, run, depth, lat, w, h, profile, flicker);
+      drawCellFeature(ctx, run, depth, lat, w, h, kind, flicker);
     }
   }
 
-  const fade = ctx.createRadialGradient(w / 2, h * 0.58, h * 0.18, w / 2, h * 0.52, Math.hypot(w, h) * (lightKind(profile) === 'dark' ? 0.7 : lightKind(profile) === 'torch' ? 0.86 : 1.05));
-  if (lightKind(profile) === 'dark') {
-    fade.addColorStop(0, 'rgba(18, 28, 36, 0)');
-    fade.addColorStop(0.55, 'rgba(12, 16, 20, 0.08)');
-    fade.addColorStop(1, 'rgba(16, 14, 12, 0.42)');
-  } else if (lightKind(profile) === 'torch') {
-    fade.addColorStop(0, `rgba(224, 162, 74, ${0.08 * flicker})`);
-    fade.addColorStop(0.62, 'rgba(27, 22, 18, 0)');
-    fade.addColorStop(1, 'rgba(27, 22, 18, 0.28)');
+  const fade = ctx.createRadialGradient(w / 2, h * 0.52, h * 0.18, w / 2, h * 0.5, Math.hypot(w, h) * (kind === 'dark' ? 0.7 : kind === 'torch' ? 0.92 : 1.12));
+  if (kind === 'dark') {
+    fade.addColorStop(0, 'rgba(18, 24, 28, 0)');
+    fade.addColorStop(0.55, 'rgba(12, 16, 18, 0.12)');
+    fade.addColorStop(1, 'rgba(14, 16, 18, 0.42)');
+  } else if (kind === 'torch') {
+    fade.addColorStop(0, `rgba(224, 140, 64, ${0.06 * flicker})`);
+    fade.addColorStop(0.55, 'rgba(27, 22, 18, 0)');
+    fade.addColorStop(1, 'rgba(18, 12, 8, 0.34)');
   } else {
     fade.addColorStop(0, 'rgba(255, 244, 214, 0.05)');
-    fade.addColorStop(0.75, 'rgba(27, 22, 18, 0)');
-    fade.addColorStop(1, 'rgba(27, 22, 18, 0.12)');
+    fade.addColorStop(0.72, 'rgba(27, 22, 18, 0)');
+    fade.addColorStop(1, 'rgba(28, 24, 18, 0.14)');
   }
   ctx.fillStyle = fade;
   ctx.fillRect(0, 0, w, h);

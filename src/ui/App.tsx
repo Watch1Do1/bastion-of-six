@@ -35,12 +35,13 @@ import { createTitleState } from '../rules/newGame';
 import { hasSave, loadFromLocalStorage, saveToLocalStorage } from '../rules/save';
 import { characterAccuracy, characterDefense, slotOf } from '../rules/derived';
 import { campAmbushChance } from '../rules/resources';
-import { canCampHere, fightAccuracyNotes, oneHandedBackup, partyLit, watchedAmbushChance } from '../rules/fallen';
+import { canCampHere, fightAccuracyNotes, isFallen, oneHandedBackup, partyLit, watchedAmbushChance } from '../rules/fallen';
+import { lightCastChoices, torchPassChoices } from '../rules/equip';
 import { DRAUGHT_PRICE } from '../data/revival';
 import { gearCompare } from '../rules/loot';
 import type { Character, CombatImpact, DisciplineId, GameAction, GameState, HumanClassId, ItemInstance, RaceId } from '../rules/types';
 import { tileAt } from '../data/dungeon';
-import { activeLight, lightStepsLeft } from '../rules/explore';
+import { activeLight, lightStepCount, lightStepsLeft, lightStepsPhrase } from '../rules/explore';
 import { INNKEEPER_PORTRAIT, SHEET_HANDS, paintedPortrait, portraitForCharacter, portraitOf, sheetHand } from '../data/sheet';
 import { heroPortraitChoices, portraitChoicesFor } from '../data/art';
 import { chestArtUrl, itemIconUrl, preloadArt, townArtUrl } from '../render/artAssets';
@@ -66,10 +67,73 @@ function dispatch(state: GameState, action: GameAction): GameState {
   return applyAction(state, action).state;
 }
 
+function EquipNotice({
+  state,
+  act,
+  instanceId,
+}: {
+  state: GameState;
+  act: (action: GameAction) => void;
+  instanceId: string;
+}) {
+  const notice = state.equipNotice;
+  const noticeRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!notice || notice.instanceId !== instanceId) return;
+    noticeRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [notice, instanceId]);
+  if (!notice || notice.instanceId !== instanceId) return null;
+  const passes = notice.torch ? torchPassChoices(state, notice.characterId) : [];
+  const casters = notice.torch ? lightCastChoices(state) : [];
+  return (
+    <div className="equip-notice" role="status" ref={noticeRef}>
+      <p>{notice.reason}</p>
+      {notice.torch && (passes.length > 0 || casters.length > 0) && (
+        <div className="row">
+          {passes.map((member) => (
+            <button
+              key={member.id}
+              type="button"
+              onClick={() =>
+                act({
+                  type: 'EQUIP_PASS_TORCH',
+                  characterId: notice.characterId,
+                  instanceId: notice.instanceId,
+                  bearerId: member.id,
+                  fromLoot: notice.fromLoot,
+                })
+              }
+            >
+              Pass torch to {member.name} and equip
+            </button>
+          ))}
+          {casters.map((caster) => (
+            <button
+              key={caster.id}
+              type="button"
+              onClick={() =>
+                act({
+                  type: 'EQUIP_CAST_LIGHT',
+                  characterId: notice.characterId,
+                  instanceId: notice.instanceId,
+                  casterId: caster.id,
+                  fromLoot: notice.fromLoot,
+                })
+              }
+            >
+              {caster.id === notice.characterId || casters.length === 1 ? 'Cast Light instead' : `Cast Light instead (${caster.name})`}
+            </button>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 function livingCaster(state: GameState): Character | undefined {
   const selected = findMember(state.party, state.selectedCharacterId);
-  if (selected && !selected.dead && selected.knownSpellIds.length > 0) return selected;
-  return partyMembers(state.party).find((c) => !c.dead && c.knownSpellIds.length > 0);
+  if (selected && !isFallen(selected) && selected.knownSpellIds.length > 0) return selected;
+  return partyMembers(state.party).find((c) => !isFallen(c) && c.knownSpellIds.length > 0);
 }
 
 function livingAllies(state: GameState): Character[] {
@@ -467,7 +531,8 @@ export function App() {
     let raf = 0;
     const loop = (t: number) => {
       if (viewRef.current && state.dungeon && (state.screen === 'dungeon' || state.screen === 'combat' || state.screen === 'camp')) {
-        drawDungeonView(viewRef.current, state, t, feedbackRef.current, selectedEnemyRef.current, combatMessageRef.current, combatViewRef.current, spellAimRef.current);
+        const systemReduce = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+        drawDungeonView(viewRef.current, state, t, feedbackRef.current, selectedEnemyRef.current, combatMessageRef.current, combatViewRef.current, spellAimRef.current, !!state.reduceMotion || systemReduce);
       }
       if (mapRef.current && state.dungeon) drawAutomap(mapRef.current, state.dungeon);
       raf = requestAnimationFrame(loop);
@@ -499,7 +564,7 @@ export function App() {
   }, [state.screen]);
 
   return (
-    <div className={`app-shell${playLock ? ' play-lock' : ''}`}>
+    <div className={`app-shell${playLock ? ' play-lock' : ''}${state.reduceMotion ? ' reduce-motion' : ''}`}>
       {state.screen !== 'title' && (
         <header className={`topbar${playLock ? ' play-top' : ''}`}>
           <div className="brand">Bastion of Six</div>
@@ -536,7 +601,7 @@ export function App() {
                   </b>
                   <span>
                     {partyLit(state)
-                      ? `${lightStepsLeft(state.dungeon) === 0 ? 'last step' : `${lightStepsLeft(state.dungeon)} steps of light left`}`
+                      ? lightStepsPhrase(lightStepsLeft(state.dungeon))
                       : 'No light'}
                   </span>
                 </div>
@@ -1286,42 +1351,45 @@ function Town({
                 })}
                 <h3>Pack</h3>
                 {selected.inventory.map((item) => (
-                  <div className="menu-item" key={item.instanceId}>
-                    <span className={`${rarityClass(item)} store-ware`}>
-                      {itemIconUrl(item.templateId, item.quantity) && (
-                        <img className="item-icon" src={itemIconUrl(item.templateId, item.quantity)} alt="" />
-                      )}
-                      {itemLabel(item)} ×{item.quantity}
-                      {item.isIdentified ? ` · ${RARITY_LABEL[resolveItem(item).rarity]}` : ' · Unknown'}
-                    </span>
-                    <span className="row">
-                      {!item.isIdentified && (
+                  <div className="equip-row" key={item.instanceId}>
+                    <div className="menu-item">
+                      <span className={`${rarityClass(item)} store-ware`}>
+                        {itemIconUrl(item.templateId, item.quantity) && (
+                          <img className="item-icon" src={itemIconUrl(item.templateId, item.quantity)} alt="" />
+                        )}
+                        {itemLabel(item)} ×{item.quantity}
+                        {item.isIdentified ? ` · ${RARITY_LABEL[resolveItem(item).rarity]}` : ' · Unknown'}
+                      </span>
+                      <span className="row">
+                        {!item.isIdentified && (
+                          <button
+                            onClick={() =>
+                              act({
+                                type: 'IDENTIFY_ITEM',
+                                characterId: selected.id,
+                                instanceId: item.instanceId,
+                                method: 'store',
+                              })
+                            }
+                          >
+                            Identify ({IDENTIFY_COST[resolveItem(item).rarity]} gp)
+                          </button>
+                        )}
+                        {itemIsGear(item) && !Object.values(selected.equipment).includes(item.instanceId) && (
+                          <button onClick={() => act({ type: 'EQUIP', characterId: selected.id, instanceId: item.instanceId })}>
+                            Equip
+                          </button>
+                        )}
                         <button
                           onClick={() =>
-                            act({
-                              type: 'IDENTIFY_ITEM',
-                              characterId: selected.id,
-                              instanceId: item.instanceId,
-                              method: 'store',
-                            })
+                            act({ type: 'STORE_SELL', instanceId: item.instanceId, characterId: selected.id })
                           }
                         >
-                          Identify ({IDENTIFY_COST[resolveItem(item).rarity]} gp)
+                          Sell
                         </button>
-                      )}
-                      {itemIsGear(item) && !Object.values(selected.equipment).includes(item.instanceId) && (
-                        <button onClick={() => act({ type: 'EQUIP', characterId: selected.id, instanceId: item.instanceId })}>
-                          Equip
-                        </button>
-                      )}
-                      <button
-                        onClick={() =>
-                          act({ type: 'STORE_SELL', instanceId: item.instanceId, characterId: selected.id })
-                        }
-                      >
-                        Sell
-                      </button>
-                    </span>
+                      </span>
+                    </div>
+                    <EquipNotice state={state} act={act} instanceId={item.instanceId} />
                   </div>
                 ))}
               </>
@@ -1800,7 +1868,10 @@ function DungeonHud({
               <strong>{battleIntro}</strong>
             </div>
           )}
-          {state.screen === 'combat' && state.combat && (
+          {state.screen === 'combat' && state.combat?.result && playbackDone && (
+            <CombatResultPanel state={state} act={act} />
+          )}
+          {state.screen === 'combat' && state.combat && !(state.combat.result && playbackDone) && (
             <div className="enemy-stage plates">
               {livingEnemies.map((enemy) => {
                 const hp = shownEnemy[enemy.id] ?? enemy.hp;
@@ -1836,7 +1907,7 @@ function DungeonHud({
           </span>
           {run && partyLit(state) && (
             <span className={lightStepsLeft(run) <= activeLight(run).warningSteps ? 'light-warn' : 'gold'}>
-              {activeLight(run).label} · {lightStepsLeft(run) === 0 ? 'last step' : `${lightStepsLeft(run)} steps`}
+              {activeLight(run).label} · {lightStepsLeft(run) === 0 ? 'last step' : lightStepCount(lightStepsLeft(run))}
               {run.lightKind === 'torch' && run.torchBearerId
                 ? ` · ${partyMembers(state.party).find((member) => member.id === run.torchBearerId)?.name ?? 'Bearer'} holds it`
                 : ' · light spells need no hand'}
@@ -2061,28 +2132,9 @@ function DungeonHud({
             }}
           >
             {state.combat.result && playbackDone ? (
-              <div className="combat-summary">
-                <h3>{state.combat.result.kind === 'victory' ? 'Victory' : 'Defeat'}</h3>
-                {state.combat.result.kind === 'victory' ? (
-                  <p>
-                    {state.combat.result.fallenEnemies.join(', ')} defeated. {state.combat.result.xpEach} XP each.
-                    {state.combat.result.coffer ? ' A coffer remains among the fallen.' : ' A purse can be counted.'}
-                  </p>
-                ) : (
-                  <p>
-                    {partyLeader(state.party)?.name ?? 'The hero'} is still fallen, or the whole company has fallen. The expedition ends, and the hero is carried back to Hearthwatch. Gold and loot found on this expedition are lost. Experience stays.
-                    {state.combat.result.fallenEnemies.length > 0
-                      ? ` Downed foes: ${state.combat.result.fallenEnemies.join(', ')}.`
-                      : ''}
-                  </p>
-                )}
-                {state.combat.result.fallenAllies.length > 0 && (
-                  <p>Fallen: {state.combat.result.fallenAllies.join(', ')}.</p>
-                )}
-                <button className="primary" onClick={() => act({ type: 'ACK_COMBAT' })}>
-                  Continue
-                </button>
-              </div>
+              <p className="muted combat-result-note">
+                {state.combat.result.kind === 'victory' ? 'The fight is won. Continue on the victory panel.' : 'The fight is lost.'}
+              </p>
             ) : (
               <CombatOrders
                 state={state}
@@ -2261,7 +2313,7 @@ function PartyChatPanel({
   quickReplies?: boolean;
 }) {
   const casters = partyMembers(state.party).filter(
-    (member) => !member.dead && member.knownSpellIds.includes('mag_identify') && member.mp >= 3,
+    (member) => !isFallen(member) && member.knownSpellIds.includes('mag_identify') && member.mp >= 3,
   );
   return (
     <div className="party-chat">
@@ -2279,6 +2331,12 @@ function PartyChatPanel({
               <span className="row">
                 <button className="primary" onClick={() => act({ type: 'ANSWER_LIGHT_OFFER', accept: true })}>Yes</button>
                 <button onClick={() => act({ type: 'ANSWER_LIGHT_OFFER', accept: false })}>No</button>
+              </span>
+            )}
+            {message.offer === 'torch' && message.offerOpen && (
+              <span className="row">
+                <button className="primary" onClick={() => act({ type: 'ANSWER_TORCH_OFFER', accept: true })}>Light the next torch</button>
+                <button onClick={() => act({ type: 'ANSWER_TORCH_OFFER', accept: false })}>Not yet</button>
               </span>
             )}
             {message.offer === 'identify' && message.offerOpen && (
@@ -2844,6 +2902,61 @@ function CombatOrders({
   );
 }
 
+function CombatResultPanel({
+  state,
+  act,
+}: {
+  state: GameState;
+  act: (action: GameAction) => void;
+}) {
+  const result = state.combat?.result;
+  if (!result) return null;
+  const victory = result.kind === 'victory';
+  const loot = state.loot;
+  const coffer = !!(result.coffer || state.chest);
+  const art = chestArtUrl('coffer');
+  const finds = loot?.items ?? [];
+  return (
+    <div className={`combat-result-panel${victory ? '' : ' defeat'}`} role="dialog" aria-label={victory ? 'Victory' : 'Defeat'}>
+      <h2>{victory ? 'Victory' : 'Defeat'}</h2>
+      {victory ? (
+        <>
+          <p className="result-foes">{result.fallenEnemies.join(', ') || 'The foe'} defeated.</p>
+          <p className="result-xp">{result.xpEach} XP each</p>
+          <div className="result-spoils">
+            {art && <img src={art} alt="" />}
+            <div>
+              <b>{coffer ? 'A coffer remains' : 'A purse can be counted'}</b>
+              <span>{result.gold} gold</span>
+              {finds.length > 0 ? (
+                <ul>
+                  {finds.map((item) => (
+                    <li key={item.instanceId}>{itemLabel(item)}</li>
+                  ))}
+                </ul>
+              ) : (
+                <span>No extra goods in the purse.</span>
+              )}
+            </div>
+          </div>
+        </>
+      ) : (
+        <p>
+          {partyLeader(state.party)?.name ?? 'The hero'} is still fallen, or the whole company has fallen. The expedition ends, and the hero is carried back to Hearthwatch. Gold and loot found on this expedition are lost. Experience stays.
+        </p>
+      )}
+      {result.fallenAllies.length > 0 && (
+        <p className="result-fallen">
+          Fallen: {result.fallenAllies.join(', ')}. Revive them with a Stillwater Draught or Kindle the Fallen.
+        </p>
+      )}
+      <button className="primary result-continue" onClick={() => act({ type: 'ACK_COMBAT' })}>
+        Continue
+      </button>
+    </div>
+  );
+}
+
 function OptionsPanel({
   state,
   act,
@@ -2886,6 +2999,16 @@ function OptionsPanel({
           </button>
         </div>
         <p className="muted">Normal play is about 1.9 seconds an action: the actor, then the target, then the result. Fast is under a second. Step by step waits for Space or a click. The turn timer starts after playback finishes.</p>
+        <div className="mode-picker">
+          <p className="muted">Motion</p>
+          <button className={!state.reduceMotion ? 'primary' : ''} onClick={() => act({ type: 'SET_REDUCE_MOTION', enabled: false })}>
+            Full motion
+          </button>
+          <button className={state.reduceMotion ? 'primary' : ''} onClick={() => act({ type: 'SET_REDUCE_MOTION', enabled: true })}>
+            Reduce motion
+          </button>
+        </div>
+        <p className="muted">Reduce motion stops torch flicker and hit shake. A step never shakes the view. The system reduced-motion setting is followed even when Full motion is selected.</p>
         <div className="mode-picker">
           <p className="muted">Combat log</p>
           <button className={!state.showCombatDetails ? 'primary' : ''} onClick={() => act({ type: 'SET_COMBAT_DETAILS', show: false })}>
@@ -3279,7 +3402,8 @@ function CharacterSheet({
               </p>
             )}
             {selected.inventory.map((item) => (
-              <div className="menu-item" key={item.instanceId}>
+              <div className="equip-row" key={item.instanceId}>
+              <div className="menu-item">
                 <span className={`${rarityClass(item)} store-ware`}>
                   {itemIconUrl(item.templateId, item.quantity) && (
                     <img className="item-icon" src={itemIconUrl(item.templateId, item.quantity)} alt="" />
@@ -3333,6 +3457,8 @@ function CharacterSheet({
                     <button onClick={() => act({ type: 'DROP_ITEM', characterId: selected.id, instanceId: item.instanceId })}>Drop</button>
                   </span>
                 )}
+              </div>
+              <EquipNotice state={state} act={act} instanceId={item.instanceId} />
               </div>
             ))}
             <h3>Spells</h3>
@@ -3863,7 +3989,7 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
         {loot.phase === 'assign' && current && !current.isIdentified && (
           <div className="row">
             {partyMembers(state.party)
-              .filter((c) => !c.dead && c.knownSpellIds.includes('mag_identify') && c.mp >= 3)
+              .filter((c) => !isFallen(c) && c.knownSpellIds.includes('mag_identify') && c.mp >= 3)
               .map((caster) => (
                 <button
                   key={caster.id}
@@ -3892,12 +4018,21 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
               Assign to {comparer?.name}
             </button>
             {itemIsGear(current) && (
-              <button className="primary" onClick={() => act({ type: 'LOOT_EQUIP', instanceId: current.instanceId })}>
+              <button
+                className="primary"
+                onClick={() => {
+                  if (comparer && !loot.assignments[current.instanceId]) {
+                    act({ type: 'LOOT_ASSIGN', instanceId: current.instanceId, characterId: comparer.id });
+                  }
+                  act({ type: 'LOOT_EQUIP', instanceId: current.instanceId });
+                }}
+              >
                 Equip Now
               </button>
             )}
           </div>
         )}
+        {current && <EquipNotice state={state} act={act} instanceId={current.instanceId} />}
         <PartyStrip state={state} act={act} collapseEmpty />
       </aside>
     </div>

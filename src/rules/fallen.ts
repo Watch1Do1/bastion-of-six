@@ -16,6 +16,7 @@ import { resolveItem } from './gear';
 import { characterAccuracy, characterDefense, livingParty, slotOf } from './derived';
 import { partyLeader } from './leader';
 import { findMember, mapParty, partyMembers } from './party';
+import { closeOffers } from './partyChat';
 import { pushLog } from './stateUtil';
 import type { Character, DungeonRun, ExpeditionLoss, GameState, ItemInstance, PartySlots } from './types';
 import { BACK_SLOTS } from './types';
@@ -104,6 +105,27 @@ export function settleFallen(state: GameState): void {
       passFallenTorch(state, member);
     }
   }
+  clearFallenOffers(state);
+}
+
+/** Drop offers a fallen companion can no longer answer, and identify asks they can no longer make. */
+export function clearFallenOffers(state: GameState): void {
+  const fallenIds = new Set(partyMembers(state.party).filter((member) => isFallen(member)).map((member) => member.id));
+  if (state.lightOffer?.open && fallenIds.has(state.lightOffer.mercId)) {
+    state.lightOffer = { ...state.lightOffer, open: false };
+    closeOffers(state, 'light');
+  }
+  if (state.torchOffer?.open && fallenIds.has(state.torchOffer.holderId)) {
+    state.torchOffer = { ...state.torchOffer, open: false };
+    closeOffers(state, 'torch');
+  }
+  if (state.identifyRequest?.open && fallenIds.has(state.identifyRequest.requesterId)) {
+    state.identifyRequest = { ...state.identifyRequest, open: false };
+    closeOffers(state, 'identify');
+  }
+  state.partyChat = (state.partyChat ?? []).map((message) =>
+    message.offerOpen && message.fromId && fallenIds.has(message.fromId) ? { ...message, offerOpen: false } : message,
+  );
 }
 
 /**

@@ -14,6 +14,7 @@ import {
   turnParty,
   useExploreItem,
   answerLightOffer,
+  answerTorchOffer,
   orderMercSpell,
 } from './explore';
 import {
@@ -36,6 +37,7 @@ import { swapSlots } from './party';
 import { cloneState, event, pushLog } from './stateUtil';
 import { isPortraitId, isSheetHand } from '../data/sheet';
 import { setTorchBearer, settleFallen } from './fallen';
+import { passTorchForEquip, releaseTorchHands } from './equip';
 import {
   enterBuilding,
   enterDungeon,
@@ -87,6 +89,7 @@ import {
   dismissMercenary,
   hireMercenary,
   recoverMercenary,
+  repairRecoveredMercenaries,
   setMercField,
   setMercStance,
 } from './mercenaries';
@@ -96,6 +99,7 @@ export function applyAction(state: GameState, action: GameAction): ActionResult 
   const result = applyActionInner(state, action);
   const arrivedInTown = result.state.screen === 'town' && (state.screen !== 'town' || action.type === 'LOAD_STATE');
   settleMercenaryTraining(result.state, arrivedInTown);
+  if (arrivedInTown || action.type === 'LOAD_STATE') repairRecoveredMercenaries(result.state);
   persistActiveHero(result.state);
   return result;
 }
@@ -297,6 +301,26 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
       return assignLoot(state, action.instanceId, action.characterId);
     case 'LOOT_EQUIP':
       return equipLoot(state, action.instanceId);
+    case 'EQUIP_PASS_TORCH': {
+      const next = cloneState(state);
+      const problem = passTorchForEquip(next, action.bearerId);
+      if (problem) {
+        pushLog(next, problem);
+        return { state: next, events: [] };
+      }
+      return action.fromLoot ? equipLoot(next, action.instanceId) : equipItem(next, action.characterId, action.instanceId);
+    }
+    case 'EQUIP_CAST_LIGHT': {
+      const cast = castExplore(state, action.casterId, 'mag_light');
+      if (cast.state.dungeon?.lightKind !== 'mag_light') return cast;
+      releaseTorchHands(cast.state);
+      return action.fromLoot ? equipLoot(cast.state, action.instanceId) : equipItem(cast.state, action.characterId, action.instanceId);
+    }
+    case 'DISMISS_EQUIP_NOTICE': {
+      const next = cloneState(state);
+      next.equipNotice = null;
+      return { state: next, events: [] };
+    }
     case 'LOOT_FINISH':
       return finishLoot(state);
     case 'IDENTIFY_ITEM':
@@ -365,6 +389,13 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
     }
     case 'ANSWER_LIGHT_OFFER':
       return answerLightOffer(state, action.accept);
+    case 'ANSWER_TORCH_OFFER':
+      return answerTorchOffer(state, action.accept);
+    case 'SET_REDUCE_MOTION': {
+      const next = cloneState(state);
+      next.reduceMotion = action.enabled;
+      return { state: next, events: [event('reduce_motion')] };
+    }
     case 'SET_AUTO_LIGHT': {
       const next = cloneState(state);
       const member = findMember(next.party, action.characterId);

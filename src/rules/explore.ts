@@ -515,6 +515,7 @@ export function moveParty(state: GameState, dir: MoveDir, now: number): ActionRe
   run.steps += 1;
   run.stepsSinceEncounter += 1;
   tickLight(next);
+  maybeOfferTorch(next);
   maybeOfferLight(next);
   revealAround(run);
   applyWalkRegen(next, rapid || run.rapidStepChain > 0);
@@ -624,7 +625,8 @@ export function castExplore(
   const caster = findMember(next.party, casterId);
   const run = next.dungeon;
   // Utility casting is independent of movement: it never changes position, facing, or step timing.
-  if (!caster || caster.dead || !run || next.screen !== 'dungeon') return { state: next, events: [] };
+  const fieldScreen = next.screen === 'dungeon' || next.screen === 'loot' || next.screen === 'chest' || next.screen === 'camp';
+  if (!caster || isFallen(caster) || !run || !fieldScreen) return { state: next, events: [] };
   const spell = spellDef(spellId);
   if (!spell.allowInExploration) {
     pushLog(next, `${spell.name} is for battle.`);
@@ -652,6 +654,7 @@ export function castExplore(
   for (const effect of spell.effects) {
     if (effect.type === 'light') {
       applyLight(run, spellId);
+      if (run.lightKind !== 'torch' && run.torchBearerId) restoreTorchHand(next, run.torchBearerId);
       revealAround(run);
     }
     if (effect.type === 'detectSecret') {
@@ -740,7 +743,7 @@ export function castExplore(
     const profile = activeLight(next.dungeon);
     pushLog(
       next,
-      `${caster.name} casts ${spell.name}. ${profile.label} holds for about ${lightStepsLeft(next.dungeon)} steps, out to ${profile.viewDepth} tiles.`,
+      `${caster.name} casts ${spell.name}. ${profile.label} holds for about ${lightStepCount(lightStepsLeft(next.dungeon))}, out to ${profile.viewDepth} tiles.`,
     );
   } else {
     pushLog(next, `${caster.name} casts ${spell.name}.`);
@@ -819,7 +822,7 @@ export function useExploreItem(state: GameState, characterId: string, instanceId
     const profile = activeLight(next.dungeon);
     pushLog(
       next,
-      `${user.name} lights a ${tmpl.name}. The corridor opens to about ${profile.viewDepth} tiles for ${lightStepsLeft(next.dungeon)} steps.`,
+      `${user.name} lights a ${tmpl.name}. The corridor opens to about ${profile.viewDepth} tiles for ${lightStepCount(lightStepsLeft(next.dungeon))}.`,
     );
     return { state: next, events: [event('use_item', tmpl.name)] };
   }
@@ -949,6 +952,16 @@ export function lightStepsLeft(run: DungeonRun): number {
   return run.lightUntilStep - run.steps;
 }
 
+export function lightStepCount(left: number): string {
+  if (left === 1) return '1 step';
+  return `${left} steps`;
+}
+
+export function lightStepsPhrase(left: number): string {
+  if (left <= 0) return 'last step';
+  return `${lightStepCount(left)} of light left`;
+}
+
 export function applyLight(run: DungeonRun, kind: string): void {
   const profile = lightProfile(kind);
   const current = activeLight(run);
@@ -969,7 +982,8 @@ export function tickLight(state: GameState): void {
     const left = run.lightUntilStep - run.steps;
     if (left <= profile.warningSteps && !run.lightWarnShown) {
       run.lightWarnShown = true;
-      pushLog(state, `${profile.label} is fading. About ${left} steps of light remain.`);
+      pushLog(state, `${profile.label} is fading. About ${lightStepCount(left)} of light ${left === 1 ? 'remains' : 'remain'}.`);
+      if (run.lightKind === 'torch') maybeOfferTorch(state);
     }
     return;
   }
@@ -979,6 +993,7 @@ export function tickLight(state: GameState): void {
   run.lightWarnShown = false;
   pushLog(state, `${label} goes out. The dark closes in to about ${AMBIENT_SIGHT.viewDepth} tiles.`);
   restoreTorchHand(state, bearer);
+  closeTorchOffer(state);
   maybeOfferLight(state);
 }
 
@@ -995,21 +1010,93 @@ function lightSpellFor(member: { knownSpellIds: string[]; lockedSpellIds?: strin
   );
 }
 
+function spareTorch(state: GameState): { holderId: string; holderName: string; instanceId: string } | null {
+  for (const member of partyMembers(state.party)) {
+    if (isFallen(member)) continue;
+    const item = member.inventory.find((entry) => entry.templateId === 'con_torch' && entry.quantity > 0);
+    if (item) return { holderId: member.id, holderName: member.name, instanceId: item.instanceId };
+  }
+  return null;
+}
+
+function closeTorchOffer(state: GameState): void {
+  if (state.torchOffer?.open) state.torchOffer = { ...state.torchOffer, open: false };
+  closeOffers(state, 'torch');
+}
+
+export function maybeOfferTorch(state: GameState): void {
+  const run = state.dungeon;
+  if (!run || state.screen !== 'dungeon') return;
+  const torchLow = run.lightKind === 'torch' && lightStepsLeft(run) > 0 && lightStepsLeft(run) <= lightProfile('torch').warningSteps;
+  if (!torchLow) {
+    closeTorchOffer(state);
+    return;
+  }
+  const spare = spareTorch(state);
+  if (!spare) {
+    closeTorchOffer(state);
+    return;
+  }
+  if (state.torchOffer?.open && state.torchOffer.holderId === spare.holderId && state.torchOffer.instanceId === spare.instanceId) return;
+  closeTorchOffer(state);
+  state.torchOffer = { holderId: spare.holderId, instanceId: spare.instanceId, open: true };
+  const text = `${spare.holderName}: The torch is fading. Shall I light the next one?`;
+  postChat(state, text, { fromId: spare.holderId, kind: 'offer', offer: 'torch', offerOpen: true });
+  pushLog(state, text);
+}
+
+export function answerTorchOffer(state: GameState, accept: boolean): ActionResult {
+  const next = cloneState(state);
+  const offer = next.torchOffer;
+  if (!offer?.open) return { state: next, events: [] };
+  next.torchOffer = { ...offer, open: false };
+  closeOffers(next, 'torch');
+  if (!accept) {
+    postChat(next, 'The company keeps the fading torch for now.', { kind: 'system' });
+    return { state: next, events: [] };
+  }
+  const holder = findMember(next.party, offer.holderId);
+  const torch = holder?.inventory.find((item) => item.instanceId === offer.instanceId && item.templateId === 'con_torch');
+  if (!holder || isFallen(holder) || !torch) {
+    const spare = spareTorch(next);
+    if (!spare) {
+      pushLog(next, 'No spare torch is left to light.');
+      return { state: next, events: [] };
+    }
+    return useExploreItem(next, spare.holderId, spare.instanceId, spare.holderId);
+  }
+  return useExploreItem(next, holder.id, torch.instanceId, holder.id);
+}
+
 export function maybeOfferLight(state: GameState): void {
   const run = state.dungeon;
   if (!run || state.screen !== 'dungeon') return;
+  if (state.lightOffer?.open) {
+    const offered = findMember(state.party, state.lightOffer.mercId);
+    if (!offered || isFallen(offered)) {
+      state.lightOffer = { ...state.lightOffer, open: false };
+      closeOffers(state, 'light');
+    }
+  }
   const dark = !run.lightKind || run.lightUntilStep < run.steps;
   const torchLow = run.lightKind === 'torch' && lightStepsLeft(run) <= 5;
   if (!dark && !torchLow) {
     if (state.lightOffer?.open) state.lightOffer = { ...state.lightOffer, open: false };
     return;
   }
+  if (state.torchOffer?.open) return;
   const caster = partyMembers(state.party).find((member) => {
-    if (member.dead || member.controller !== 'ai') return false;
+    if (isFallen(member) || member.controller !== 'ai') return false;
     const spellId = lightSpellFor(member);
     return !!spellId && member.mp >= (SPELLS[spellId]?.manaCost ?? 99);
   });
-  if (!caster) return;
+  if (!caster) {
+    if (state.lightOffer?.open) {
+      state.lightOffer = { ...state.lightOffer, open: false };
+      closeOffers(state, 'light');
+    }
+    return;
+  }
   const spellId = lightSpellFor(caster);
   if (!spellId) return;
   const spell = SPELLS[spellId];
@@ -1042,12 +1129,18 @@ export function answerLightOffer(state: GameState, accept: boolean): ActionResul
     postChat(next, 'The company leaves the light for now.', { kind: 'system' });
     return { state: next, events: [] };
   }
+  const caster = findMember(next.party, offer.mercId);
+  if (!caster || isFallen(caster)) {
+    pushLog(next, 'That companion is fallen and cannot cast.');
+    maybeOfferLight(next);
+    return { state: next, events: [] };
+  }
   return castExplore(next, offer.mercId, offer.spellId);
 }
 
 export function orderMercSpell(state: GameState, casterId: string, spellId: string): ActionResult {
   const caster = findMember(state.party, casterId);
-  if (!caster || caster.controller !== 'ai') {
+  if (!caster || isFallen(caster) || caster.controller !== 'ai') {
     const next = cloneState(state);
     pushLog(next, 'Only a mercenary can be ordered to cast.');
     return { state: next, events: [] };

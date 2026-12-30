@@ -15,7 +15,7 @@ import { levelHpGain } from './resources';
 import { createCharacter, menderExploreSlots, menderSpells, refreshDerived } from './character';
 import { activeHero, deployHero, findMerc, persistActiveHero } from './heroes';
 import { makeId } from './ids';
-import { findMember, replaceMember } from './party';
+import { findMember, partyMembers, replaceMember } from './party';
 import { nextInt, rollDie, type RngState } from './rng';
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
 import type {
@@ -336,6 +336,36 @@ export function recoverMercenary(state: GameState, mercenaryId: string): ActionR
     hp: Math.max(1, Math.round(merc.character.maxHp * 0.5)),
     statuses: [],
   };
+  if (!hero.fieldIds.includes(mercenaryId) && hero.fieldIds.length < MERC_FIELD_CAP) hero.fieldIds.push(mercenaryId);
+  deployHero(next, hero.id);
   pushLog(next, `${merc.character.name} is fit to march again for ${MERC_RECOVERY_COST} gold.`);
   return { state: next, events: [event('recover_merc', merc.character.name)] };
+}
+
+/**
+ * A recovered roster record can outlive the party copy if recovery never redeployed.
+ * In town, a fallen party merc whose roster no longer needs recovery is put back from the roster.
+ */
+export function repairRecoveredMercenaries(state: GameState): void {
+  if (state.screen !== 'town') return;
+  const hero = activeHero(state);
+  if (!hero) return;
+  let redeploy = false;
+  for (const member of partyMembers(state.party)) {
+    if (member.id === hero.id || !member.mercRole) continue;
+    if (!member.dead && member.hp > 0) continue;
+    const merc = findMerc(hero, member.id);
+    if (!merc || merc.needsRecovery) continue;
+    if (merc.character.dead || merc.character.hp <= 0) {
+      merc.character = {
+        ...merc.character,
+        dead: false,
+        hp: Math.max(1, Math.round(merc.character.maxHp * 0.5)),
+        statuses: [],
+      };
+    }
+    if (!hero.fieldIds.includes(member.id) && hero.fieldIds.length < MERC_FIELD_CAP) hero.fieldIds.push(member.id);
+    redeploy = true;
+  }
+  if (redeploy) deployHero(state, hero.id);
 }

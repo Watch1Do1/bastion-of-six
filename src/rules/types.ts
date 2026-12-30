@@ -510,7 +510,7 @@ export interface PartyChatMessage {
   text: string;
   kind: 'note' | 'chat' | 'offer' | 'system';
   /** Open offer the party can answer. */
-  offer?: 'light' | 'identify';
+  offer?: 'light' | 'identify' | 'torch';
   offerOpen?: boolean;
 }
 
@@ -525,6 +525,12 @@ export interface LightOffer {
   mercId: string;
   spellId: string;
   manaCost: number;
+  open: boolean;
+}
+
+export interface TorchOffer {
+  holderId: string;
+  instanceId: string;
   open: boolean;
 }
 
@@ -570,8 +576,20 @@ export interface GameState {
   partyChat: PartyChatMessage[];
   identifyRequest: IdentifyRequest | null;
   lightOffer: LightOffer | null;
+  /** Spare-torch offer posted when the lit torch is about to run out. */
+  torchOffer?: TorchOffer | null;
+  /** Player asked to cut camera motion. System prefers-reduced-motion still applies on its own. */
+  reduceMotion?: boolean;
   /** Short arrival note after mercenaries finish training in town. */
   townNotice?: string | null;
+  /** Why the last equip click failed, shown beside that item. */
+  equipNotice?: {
+    instanceId: string;
+    characterId: string;
+    reason: string;
+    torch: boolean;
+    fromLoot: boolean;
+  } | null;
 }
 
 export interface GameEvent {
@@ -640,6 +658,9 @@ export type GameAction =
   | { type: 'LOOT_REVEAL_NEXT' }
   | { type: 'LOOT_ASSIGN'; instanceId: string; characterId: string }
   | { type: 'LOOT_EQUIP'; instanceId: string }
+  | { type: 'EQUIP_PASS_TORCH'; characterId: string; instanceId: string; bearerId: string; fromLoot: boolean }
+  | { type: 'EQUIP_CAST_LIGHT'; characterId: string; instanceId: string; casterId: string; fromLoot: boolean }
+  | { type: 'DISMISS_EQUIP_NOTICE' }
   | { type: 'LOOT_FINISH' }
   | { type: 'IDENTIFY_ITEM'; characterId: string; instanceId: string; method: 'spell' | 'store' | 'temple'; casterId?: string }
   | { type: 'TEMPLE_UNCURSE'; characterId: string; instanceId: string }
@@ -672,6 +693,8 @@ export type GameAction =
   | { type: 'DECLINE_IDENTIFY' }
   | { type: 'SEND_CHAT'; text: string; fromId?: string }
   | { type: 'ANSWER_LIGHT_OFFER'; accept: boolean }
+  | { type: 'ANSWER_TORCH_OFFER'; accept: boolean }
+  | { type: 'SET_REDUCE_MOTION'; enabled: boolean }
   | { type: 'SET_AUTO_LIGHT'; characterId: string; enabled: boolean }
   | { type: 'ORDER_MERC_SPELL'; casterId: string; spellId: string }
   | { type: 'RETURN_TO_TOWN'; now: number }

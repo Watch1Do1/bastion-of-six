@@ -28,9 +28,28 @@
 .play-top .top-right { display: flex; align-items: center; gap: 0.45rem; justify-self: end; }
 .play-lock .mode-toggle { display: flex; gap: 0.25rem; }
 .play-lock .mode-toggle button.primary { border-color: #ffe08a; color: #fff4dc; }
-.play-top .torch-status { color: #f6ead2; line-height: 1.1; text-align: right; }
-.play-top .torch-status b { display: block; color: #ffe7b0; font-size: 0.8rem; }
-.play-top .torch-status span { color: #e4d3b0; font-size: 0.72rem; }
+.play-top .torch-status {
+  color: #f6ead2;
+  line-height: 1.1;
+  text-align: right;
+  width: 12.4rem;
+  min-height: 2.15rem;
+  flex: 0 0 12.4rem;
+}
+.play-top .torch-status b {
+  display: block;
+  color: #ffe7b0;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.play-top .torch-status span {
+  display: block;
+  color: #e4d3b0;
+  font-size: 0.72rem;
+  white-space: nowrap;
+}
 .play-top .gold { color: #ffe08a; font-weight: 700; }
 .play-top button {
   background: #2a2118;
@@ -181,6 +200,9 @@
 .play-lock .compass {
   right: 0.55rem;
   top: 0.5rem;
+  width: 11.6rem;
+  min-height: 3.15rem;
+  box-sizing: border-box;
   display: flex;
   align-items: center;
   gap: 0.45rem;
@@ -205,7 +227,7 @@
 .play-lock .compass-rose .w { left: 5px; top: 50%; transform: translateY(-50%); }
 .play-lock .compass-rose .on { color: #ffe09a; }
 .play-lock .mode-party .compass { display: none; }
-.play-lock .compass b { display: block; color: #ffe7b0; font-family: Cinzel, serif; }
+.play-lock .compass b { display: block; color: #ffe7b0; font-family: Cinzel, serif; white-space: nowrap; }
 .play-lock .compass > div > span { color: #e4d3b0; font-size: 0.75rem; }
 .play-lock .follow-banner {
   left: 50%;
@@ -224,6 +246,8 @@
   background: rgba(10, 12, 16, 0.78);
   padding: 0.15rem 0.4rem;
   font-size: 0.75rem;
+  min-height: 1.15rem;
+  white-space: nowrap;
 }
 
 .leader-dock {
@@ -331,6 +355,16 @@
   padding: 0.45rem;
 }
 .parchment-map h3, .parchment-map .map-caption { color: #3a2a18; }
+.parchment-map .map-caption {
+  min-height: 1.25rem;
+  white-space: nowrap;
+  overflow: hidden;
+}
+.play-lock .mode-leader .parchment-map .automap canvas {
+  width: 100%;
+  height: auto;
+  aspect-ratio: 1 / 1;
+}
 .parchment-map .map-help, .parchment-map .muted { color: #4a3824; }
 .parchment-map .automap canvas { border-color: #8a6a38; background: #d9c297; }
 .parchment-map .map-legend { color: #3a2a18; }
@@ -457,6 +491,22 @@
   color: #fff4dc;
 }
 .town-notice p { margin: 0; }
+.equip-row { display: flex; flex-direction: column; gap: 0.2rem; }
+.equip-notice {
+  margin: 0.15rem 0 0.35rem;
+  padding: 0.35rem 0.5rem;
+  border: 1px solid #e6c56a;
+  background: #241c14;
+  color: #fff4dc;
+  font-size: 0.82rem;
+}
+.equip-notice p { margin: 0 0 0.3rem; }
+.equip-notice .row { display: flex; flex-wrap: wrap; gap: 0.3rem; }
+.character-sheet.parchment .equip-notice {
+  background: #f4e6c4;
+  color: #2a2116;
+  border-color: #8a6230;
+}
 .train-card {
   margin-top: 0.55rem;
   padding: 0.7rem 0.85rem 0.8rem;
@@ -726,6 +776,59 @@
   border-color: #5c4a2c;
 }
 
+.combat-result-panel {
+  position: absolute;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+  padding: 0.7rem 1rem;
+  text-align: center;
+  background: rgba(10, 12, 16, 0.78);
+  color: #f6ead2;
+  overflow: auto;
+}
+.combat-result-panel h2 {
+  margin: 0;
+  color: #ffe08a;
+  font-family: Cinzel, serif;
+  font-size: 1.7rem;
+  letter-spacing: 0.06em;
+}
+.combat-result-panel.defeat h2 { color: #ffb0a0; }
+.combat-result-panel p { margin: 0; max-width: 36rem; }
+.combat-result-panel .result-xp { color: #ffe7b0; font-weight: 700; }
+.combat-result-panel .result-spoils {
+  display: flex;
+  align-items: center;
+  gap: 0.7rem;
+  text-align: left;
+  background: rgba(20, 16, 12, 0.72);
+  border: 1px solid #8a7040;
+  padding: 0.4rem 0.65rem;
+  max-width: 28rem;
+}
+.combat-result-panel .result-spoils img {
+  width: 72px;
+  height: 72px;
+  object-fit: contain;
+  flex: 0 0 auto;
+}
+.combat-result-panel .result-spoils b,
+.combat-result-panel .result-spoils span { display: block; }
+.combat-result-panel .result-spoils ul { margin: 0.15rem 0 0; padding-left: 1.1rem; }
+.combat-result-panel .result-fallen { color: #ffd0c4; }
+.combat-result-panel .result-continue {
+  margin-top: 0.25rem;
+  min-width: 12rem;
+  padding: 0.55rem 1.4rem;
+  font-size: 1.05rem;
+}
+.combat-result-note { margin: 0.2rem 0; }
+
 .battle-intro {
   position: absolute;
   inset: 0;
@@ -751,7 +854,12 @@
   100% { opacity: 0; }
 }
 
-.play-lock .heading-bar { color: #f6ead2; }
+.play-lock .heading-bar { color: #f6ead2; min-height: 1.3rem; }
+.reduce-motion .battle-intro,
+.reduce-motion .combat-result-panel { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .battle-intro { animation: none; opacity: 1; transform: none; }
+}
 .play-lock .combat-panel {
   background: transparent;
   border: 0;

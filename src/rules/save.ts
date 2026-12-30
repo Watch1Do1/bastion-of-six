@@ -6,6 +6,7 @@ import { heroFromCharacter } from './heroes';
 import { emptyParty, normalizeParty } from './party';
 import { clampAttributes } from '../data/attributes';
 import { revealAround } from './explore';
+import { repairRecoveredMercenaries } from './mercenaries';
 import { settleMercenaryTraining } from './training';
 import { MAP_SIZE, SAVE_KEY, type Character, type GameState } from './types';
 
@@ -218,6 +219,9 @@ export function deserializeState(raw: string): GameState {
   if (!Array.isArray(parsed.partyChat)) parsed.partyChat = [];
   if (parsed.identifyRequest === undefined) parsed.identifyRequest = null;
   if (parsed.lightOffer === undefined) parsed.lightOffer = null;
+  if (parsed.torchOffer === undefined) parsed.torchOffer = null;
+  if (parsed.reduceMotion === undefined) parsed.reduceMotion = false;
+  parsed.equipNotice = null;
   if (parsed.chest) {
     parsed.chest.locked = !!parsed.chest.locked;
     parsed.chest.lockKnown = !!parsed.chest.lockKnown;
@@ -236,6 +240,7 @@ export function loadFromLocalStorage(): GameState | null {
   try {
     const state = deserializeState(raw);
     settleMercenaryTraining(state, state.screen === 'town');
+    repairRecoveredMercenaries(state);
     return state;
   } catch {
     return null;

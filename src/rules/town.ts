@@ -25,7 +25,8 @@ import { carryHeroHome } from './combat';
 import { scrapValue } from './carry';
 import { finishFieldTraining, grantFullLevel } from './training';
 import { heroFallen, partyWiped } from './derived';
-import { chooseTorchBearer, clearWeakened, ensureExpeditionLedger, isFallen, needsBothHands, snapshotExpedition, torchHeld } from './fallen';
+import { chooseTorchBearer, clearWeakened, ensureExpeditionLedger, isFallen, needsBothHands, snapshotExpedition } from './fallen';
+import { clearEquipNotice, equipBlockReason, equipSlot, noteEquipBlock } from './equip';
 import { REVIVE_ITEM_ID } from '../data/revival';
 
 export function enterBuilding(state: GameState, building: TownBuilding): ActionResult {
@@ -211,48 +212,15 @@ export function equipItem(state: GameState, characterId: string, instanceId: str
   const item = character.inventory.find((i) => i.instanceId === instanceId);
   if (!item) return { state: next, events: [] };
   const tmpl = resolveItem(item);
-  const slot =
-    tmpl.category === 'weapon' || item.templateId === 'con_torch'
-      ? 'mainHand'
-      : tmpl.category === 'armor'
-        ? 'armor'
-        : tmpl.category === 'offhand'
-          ? 'offHand'
-          : null;
-  if (!slot) {
-    pushLog(next, 'That cannot be equipped.');
+  const slot = equipSlot(item);
+  const block = equipBlockReason(next, character, item);
+  if (!slot || block) {
+    noteEquipBlock(next, character.id, instanceId, block ?? { reason: 'That cannot be equipped.', torch: false }, false);
     return { state: next, events: [] };
   }
-  const wornId = character.equipment[slot];
-  const worn = wornId ? character.inventory.find((i) => i.instanceId === wornId) : undefined;
-  if (worn?.isIdentified && resolveItem(worn).cursed) {
-    pushLog(next, `${character.name} cannot set aside a cursed piece. The Stillwater Sanctum can break it.`);
-    return { state: next, events: [] };
-  }
-  if (tmpl.twoHanded || needsBothHands(item)) {
-    const wornOff = character.equipment.offHand
-      ? character.inventory.find((entry) => entry.instanceId === character.equipment.offHand)
-      : undefined;
-    if (wornOff?.isIdentified && resolveItem(wornOff).cursed) {
-      pushLog(next, `${character.name} cannot set aside a cursed shield. The Stillwater Sanctum can break it.`);
-      return { state: next, events: [] };
-    }
-    delete character.equipment.offHand;
-  }
-  if (slot === 'offHand' && character.equipment.mainHand) {
-    const main = character.inventory.find((entry) => entry.instanceId === character.equipment.mainHand);
-    if (needsBothHands(main)) {
-      pushLog(next, `${character.name} needs both hands for that weapon.`);
-      return { state: next, events: [] };
-    }
-  }
-  if (next.dungeon && torchHeld(next) && next.dungeon.torchBearerId === character.id) {
-    if (needsBothHands(item) || slot === 'offHand') {
-      pushLog(next, `${character.name} is holding the torch and needs a free hand. Light spells need no hand.`);
-      return { state: next, events: [] };
-    }
-  }
+  if (tmpl.twoHanded || needsBothHands(item)) delete character.equipment.offHand;
   character.equipment[slot] = instanceId;
+  clearEquipNotice(next);
   const grown = refreshDerived(character);
   grown.hp = Math.min(grown.maxHp, Math.max(character.hp, character.hp + Math.max(0, grown.maxHp - character.maxHp)));
   grown.mp = Math.min(grown.maxMp, character.mp + Math.max(0, grown.maxMp - character.maxMp));
