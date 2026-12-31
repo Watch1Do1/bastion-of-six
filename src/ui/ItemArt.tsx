@@ -1,6 +1,7 @@
 import { itemArtUrl } from '../render/artAssets';
 import { itemAffixOverlays, itemShowsAffixVisuals } from '../rules/itemCard';
 import type { ItemInstance } from '../rules/types';
+import { HonedGlint } from './HonedGlint';
 
 export function ItemArt({
   item,
@@ -19,9 +20,13 @@ export function ItemArt({
       data-cursed-plain={hidden ? 'true' : 'false'}
     >
       {url ? <img src={url} alt="" /> : <span className="item-glyph-fallback" />}
-      {overlays.map((id) => (
-        <span key={id} className={`affix-layer affix-${id}`} />
-      ))}
+      {overlays.map((id) =>
+        id === 'pre_honed' && url ? (
+          <HonedGlint key={id} item={item} url={url} size={size} />
+        ) : (
+          <span key={id} className={`affix-layer affix-${id}`} />
+        ),
+      )}
     </span>
   );
 }
