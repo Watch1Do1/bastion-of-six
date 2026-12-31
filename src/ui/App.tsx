@@ -3498,18 +3498,23 @@ function TavernPanel({ state, act }: { state: GameState; act: (a: GameAction) =>
           {hero.gold <= 0 && hero.mercenaries.length === 0 && (
             <button onClick={() => act({ type: 'CLAIM_FREE_MERCENARY' })}>Ask for a free companion</button>
           )}
-          {hero.hirePool.map((offer) => (
-            <div className="menu-item" key={offer.id}>
-              <span>
-                <strong>{offer.name}</strong> · {offer.role} · Lv {offer.level} · {offer.free ? 'Free' : `${offer.fee} gp`}
-                <div>{offer.backstory}</div>
-              </span>
-              <button onClick={() => act({ type: 'HIRE_MERCENARY', offerId: offer.id })}>Hire</button>
-            </div>
-          ))}
+          {hero.hirePool.map((offer) => {
+            const face = portraitOf(offer.portraitId ?? `merc_${offer.role}`);
+            return (
+              <div className="menu-item hire-offer" key={offer.id}>
+                <img src={face.src} alt="" />
+                <span>
+                  <strong>{offer.name}</strong> · {offer.role} · Lv {offer.level} · {offer.free ? 'Free' : `${offer.fee} gp`}
+                  <div>{offer.backstory}</div>
+                </span>
+                <button onClick={() => act({ type: 'HIRE_MERCENARY', offerId: offer.id })}>Hire</button>
+              </div>
+            );
+          })}
           <h3>This Hero’s Mercenaries</h3>
           {hero.mercenaries.map((merc) => (
-            <div className="menu-item" key={merc.character.id}>
+            <div className="menu-item hire-offer" key={merc.character.id}>
+              <img src={portraitForCharacter(merc.character).src} alt="" />
               <span>
                 <strong>{merc.character.name}</strong> · {merc.role} · Lv {merc.character.level}
                 {merc.needsRecovery ? ' · needs recovery' : ''}

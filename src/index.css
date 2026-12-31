@@ -583,6 +583,9 @@ h1, h2, h3, .display { font-family: Cinzel, Georgia, serif; letter-spacing: 0.04
   padding: 0.45rem 0.6rem; font-family: "IBM Plex Mono", monospace; font-size: 0.78rem;
 }
 .menu-item { display: flex; justify-content: space-between; gap: 0.6rem; padding: 0.4rem 0; border-bottom: 1px solid #2a241c; }
+.hire-offer { align-items: center; }
+.hire-offer img { width: 56px; height: 56px; object-fit: cover; border: 1px solid #4a3c28; flex: 0 0 auto; }
+.hire-offer span { flex: 1 1 auto; }
 .tavern-item .aftertaste { color: #8d8068; font-size: 0.82rem; font-style: italic; margin-top: 0.15rem; }
 .stat-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 0.3rem; text-align: center; }
 .stat-grid div { background: #121016; border: 1px solid #2e2820; padding: 0.3rem; }

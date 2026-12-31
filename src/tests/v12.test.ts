@@ -34,7 +34,7 @@ const CHEST_KINDS = new Set(CHESTS.map((chest) => chest.kind));
 describe('v12 art manifest', () => {
   it('lists every painted asset and resolves each game id', () => {
     expect(manifest.assets).toHaveLength(manifest.totalAssets);
-    expect(manifest.assets).toHaveLength(62);
+    expect(manifest.assets).toHaveLength(66);
 
     for (const asset of manifest.assets) {
       const game = asset.game as Record<string, unknown>;
@@ -82,7 +82,7 @@ describe('v12 art manifest', () => {
 
   it('ships every manifest image and leaves contact sheets out of the repo', () => {
     const shipped = Object.keys(artFiles).map((path) => path.replace('../assets/art/', ''));
-    expect(shipped).toHaveLength(62);
+    expect(shipped).toHaveLength(66);
     expect(shipped).toContain('portraits/npc_innkeeper.webp');
     expect(shipped).toContain('dungeon-objects/obj_coffer.webp');
     expect(shipped).toContain('item-icons/item_torch_bundle.webp');

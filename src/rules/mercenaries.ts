@@ -9,14 +9,14 @@ import {
   mercName,
   starterRolesFor,
 } from '../data/mercenaries';
-import { mercPortraitId } from '../data/art';
+import { isMercPortraitLook, mercPortraitId, mercPortraitLooks, portraitForOfferId } from '../data/art';
 import { classDef } from '../data/progression';
 import { levelHpGain } from './resources';
 import { createCharacter, menderExploreSlots, menderSpells, refreshDerived } from './character';
 import { activeHero, deployHero, findMerc, persistActiveHero } from './heroes';
 import { makeId } from './ids';
 import { findMember, partyMembers, replaceMember } from './party';
-import { nextInt, rollDie, type RngState } from './rng';
+import { nextInt, pickOne, rollDie, type RngState } from './rng';
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
 import type {
   ActionResult,
@@ -131,6 +131,8 @@ export function refreshHirePool(state: GameState): void {
     const levelRoll = nextInt(rng, Math.max(1, hero.character.level - 1), hero.character.level + 1);
     rng = levelRoll.rng;
     const nameIndex = (rng.cursor + index * 3 + hero.character.level) % 16;
+    const portraitPick = pickOne(rng, mercPortraitLooks(role));
+    rng = portraitPick.rng;
     offers.push({
       id: `offer_${hero.id}_${role}_${rng.cursor}`,
       name: mercName(nameIndex + index),
@@ -139,6 +141,7 @@ export function refreshHirePool(state: GameState): void {
       fee: hireFeeFor(levelRoll.value, role),
       backstory: mercBackstory(role, nameIndex),
       free: false,
+      portraitId: portraitPick.value,
     });
   });
   const broke = (hero.gold <= 0 || state.gold <= 0) && hero.mercenaries.length === 0;
@@ -239,7 +242,13 @@ export function hireMercenary(state: GameState, offerId: string): ActionResult {
     next.gold -= offer.fee;
     hero.gold = next.gold;
   }
-  addMercToHero(next, offer.role, offer.level, offer.fee, hero.fieldIds.length < MERC_FIELD_CAP);
+  const hiredId = addMercToHero(next, offer.role, offer.level, offer.fee, hero.fieldIds.length < MERC_FIELD_CAP);
+  const hired = hiredId ? findMerc(hero, hiredId) : undefined;
+  if (hired) {
+    hired.character.portraitId = isMercPortraitLook(offer.role, offer.portraitId)
+      ? offer.portraitId
+      : portraitForOfferId(offer.role, offer.id);
+  }
   hero.hirePool = hero.hirePool.filter((entry) => entry.id !== offerId);
   deployHero(next, hero.id);
   pushLog(next, `${offer.name} the ${MERC_ROLE_LABEL[offer.role]} is hired${offer.free ? ' for no fee' : ` for ${offer.fee} gold`}.`);

@@ -1,4 +1,4 @@
-import { defaultPortraitId } from '../data/art';
+import { defaultPortraitId, isMercPortraitLook, isPaintedPortraitId, mercPortraitId, portraitForOfferId } from '../data/art';
 import { classDef, disciplineDef } from '../data/progression';
 import { defaultQuickSlots, refreshDerived } from './character';
 import { startingHp } from './resources';
@@ -50,7 +50,13 @@ function normalizeCharacter(member: Character): Character {
   const legacy = member as Character & { gender?: string; sex?: string };
   delete legacy.gender;
   delete legacy.sex;
-  if (!member.portraitId) member.portraitId = defaultPortraitId(member);
+  if (member.mercRole) {
+    if (!member.portraitId || (!isMercPortraitLook(member.mercRole, member.portraitId) && !isPaintedPortraitId(member.portraitId))) {
+      member.portraitId = mercPortraitId(member.mercRole);
+    }
+  } else if (!member.portraitId) {
+    member.portraitId = defaultPortraitId(member);
+  }
   if (member.autoCastLight == null) member.autoCastLight = false;
   if (member.fieldTrained == null) member.fieldTrained = false;
   if (member.fieldHpOwed == null) member.fieldHpOwed = 0;
@@ -125,7 +131,12 @@ export function deserializeState(raw: string): GameState {
       needsRecovery: !!merc.needsRecovery,
     })),
     fieldIds: hero.fieldIds ?? [],
-    hirePool: hero.hirePool ?? [],
+    hirePool: (hero.hirePool ?? []).map((offer) => ({
+      ...offer,
+      portraitId: isMercPortraitLook(offer.role, offer.portraitId)
+        ? offer.portraitId
+        : portraitForOfferId(offer.role, offer.id),
+    })),
     startersClaimed: !!hero.startersClaimed,
     gold: hero.gold ?? 0,
   }));

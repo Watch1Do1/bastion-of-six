@@ -488,6 +488,7 @@ export interface MercOffer {
   fee: number;
   backstory: string;
   free: boolean;
+  portraitId?: string;
 }
 
 export interface HeroRecord {

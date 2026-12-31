@@ -18,9 +18,13 @@ export const PAINTED_PORTRAIT_IDS = [
   'elf_umbral_01',
   'elf_umbral_02',
   'merc_guardian',
+  'merc_guardian_m',
   'merc_striker',
+  'merc_striker_f',
   'merc_mender',
+  'merc_mender_f',
   'merc_scout',
+  'merc_scout_m',
 ] as const;
 
 export type PaintedPortraitId = (typeof PAINTED_PORTRAIT_IDS)[number];
@@ -58,6 +62,29 @@ export function mercPortraitId(role: MercRole): PaintedPortraitId {
   return `merc_${role}`;
 }
 
+const MERC_PORTRAIT_LOOKS: Record<MercRole, [PaintedPortraitId, PaintedPortraitId]> = {
+  guardian: ['merc_guardian', 'merc_guardian_m'],
+  mender: ['merc_mender', 'merc_mender_f'],
+  scout: ['merc_scout', 'merc_scout_m'],
+  striker: ['merc_striker', 'merc_striker_f'],
+};
+
+export function mercPortraitLooks(role: MercRole): PaintedPortraitId[] {
+  return [...MERC_PORTRAIT_LOOKS[role]];
+}
+
+export function isMercPortraitLook(role: MercRole, id: string | undefined): id is PaintedPortraitId {
+  return !!id && (MERC_PORTRAIT_LOOKS[role] as readonly string[]).includes(id);
+}
+
+/** Stable face for a hire offer that was saved before portraits were stored on the board. */
+export function portraitForOfferId(role: MercRole, offerId: string): PaintedPortraitId {
+  const looks = MERC_PORTRAIT_LOOKS[role];
+  let hash = 0;
+  for (let i = 0; i < offerId.length; i += 1) hash = (hash * 31 + offerId.charCodeAt(i)) >>> 0;
+  return looks[hash % looks.length];
+}
+
 export function defaultPortraitId(character: Pick<Character, 'race' | 'baseClass' | 'disciplines' | 'mercRole'>): string {
   if (character.mercRole) return mercPortraitId(character.mercRole);
   return heroPortraitChoices(character.race, character.baseClass, character.disciplines[0])[0];
@@ -65,7 +92,13 @@ export function defaultPortraitId(character: Pick<Character, 'race' | 'baseClass
 
 export function portraitChoicesFor(character: Character, showAll = false): string[] {
   if (showAll) return [...PAINTED_PORTRAIT_IDS];
-  if (character.mercRole) return [mercPortraitId(character.mercRole)];
+  if (character.mercRole) {
+    const looks = mercPortraitLooks(character.mercRole);
+    if (character.portraitId && isPaintedPortraitId(character.portraitId) && !looks.includes(character.portraitId)) {
+      return [...looks, character.portraitId];
+    }
+    return looks;
+  }
   const choices = heroPortraitChoices(character.race, character.baseClass, character.disciplines[0]);
   if (character.portraitId && isPaintedPortraitId(character.portraitId) && !choices.includes(character.portraitId)) {
     return [...choices, character.portraitId];
@@ -89,7 +122,11 @@ export const PORTRAIT_LABELS: Record<PaintedPortraitId, string> = {
   elf_umbral_01: 'Umbral I',
   elf_umbral_02: 'Umbral II',
   merc_guardian: 'Guardian',
+  merc_guardian_m: 'Guardian II',
   merc_striker: 'Striker',
+  merc_striker_f: 'Striker II',
   merc_mender: 'Mender',
+  merc_mender_f: 'Mender II',
   merc_scout: 'Scout',
+  merc_scout_m: 'Scout II',
 };

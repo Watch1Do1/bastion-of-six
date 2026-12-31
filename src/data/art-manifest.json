@@ -9,12 +9,12 @@
     "dungeon-objects": 7,
     "item-icons": 1,
     "monsters": 15,
-    "portraits": 19,
+    "portraits": 23,
     "town": 5,
     "interface": 6
   },
-  "totalAssets": 62,
-  "totalAssetBytes": 2549248,
+  "totalAssets": 66,
+  "totalAssetBytes": 2801030,
   "legacyPortraitIds": [
     "lantern",
     "tower",
@@ -178,13 +178,13 @@
         "before": {
           "horizontalBoundary": 6.68,
           "horizontalInterior": 4.97,
-          "verticalBoundary": 8.0,
+          "verticalBoundary": 8,
           "verticalInterior": 5.77
         },
         "after": {
           "horizontalBoundary": 4.65,
           "horizontalInterior": 5.03,
-          "verticalBoundary": 4.0,
+          "verticalBoundary": 4,
           "verticalInterior": 5.96
         }
       }
@@ -1345,7 +1345,7 @@
       "format": "webp",
       "transparent": false,
       "preload": "common",
-      "bytes": 59850,
+      "bytes": 53108,
       "reusedApprovedSample": false,
       "edits": []
     },
@@ -1437,7 +1437,7 @@
       "format": "webp",
       "transparent": false,
       "preload": "common",
-      "bytes": 70230,
+      "bytes": 71176,
       "reusedApprovedSample": false,
       "edits": []
     },
@@ -1461,6 +1461,98 @@
       "transparent": false,
       "preload": "common",
       "bytes": 71018,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "merc_guardian_m",
+      "name": "Guardian mercenary II",
+      "category": "portraits",
+      "file": "portraits/merc_guardian_m.webp",
+      "game": {
+        "portraitId": "merc_guardian_m",
+        "mercRole": "guardian",
+        "race": "human"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 67652,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "merc_striker_f",
+      "name": "Striker mercenary II",
+      "category": "portraits",
+      "file": "portraits/merc_striker_f.webp",
+      "game": {
+        "portraitId": "merc_striker_f",
+        "mercRole": "striker",
+        "race": "human"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 67936,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "merc_mender_f",
+      "name": "Mender mercenary II",
+      "category": "portraits",
+      "file": "portraits/merc_mender_f.webp",
+      "game": {
+        "portraitId": "merc_mender_f",
+        "mercRole": "mender",
+        "race": "human"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 61304,
+      "reusedApprovedSample": false,
+      "edits": []
+    },
+    {
+      "id": "merc_scout_m",
+      "name": "Scout mercenary II",
+      "category": "portraits",
+      "file": "portraits/merc_scout_m.webp",
+      "game": {
+        "portraitId": "merc_scout_m",
+        "mercRole": "scout",
+        "race": "human"
+      },
+      "width": 512,
+      "height": 512,
+      "size": [
+        512,
+        512
+      ],
+      "format": "webp",
+      "transparent": false,
+      "preload": "common",
+      "bytes": 60686,
       "reusedApprovedSample": false,
       "edits": []
     },
@@ -1713,7 +1805,7 @@
     },
     {
       "id": "button_brass_hover",
-      "name": "Brass button \u2014 hover",
+      "name": "Brass button — hover",
       "category": "interface",
       "file": "interface/button_brass_hover.webp",
       "game": {
@@ -1737,7 +1829,7 @@
     },
     {
       "id": "button_brass_pressed",
-      "name": "Brass button \u2014 pressed",
+      "name": "Brass button — pressed",
       "category": "interface",
       "file": "interface/button_brass_pressed.webp",
       "game": {
