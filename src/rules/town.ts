@@ -14,7 +14,7 @@ import { makeId } from './ids';
 import { findMember, mapParty, occupiedCount, partyMembers, replaceMember } from './party';
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
 import type { ActionResult, Character, GameState, TownBuilding } from './types';
-import { createDungeonRun } from './explore';
+import { createDungeonRun, maybeOfferLight } from './explore';
 import { refreshHirePool } from './mercenaries';
 import { persistActiveHero } from './heroes';
 import { partyLeader } from './leader';
@@ -377,6 +377,7 @@ export function enterDungeon(state: GameState): ActionResult {
   next.pendingTransition = null;
   next.tavernGuestId = null;
   pushLog(next, 'The party steps into the dim Sunken Ossuary. A torch or a light spell will open the corridor.');
+  maybeOfferLight(next);
   return { state: next, events: [event('enter_dungeon')] };
 }
 

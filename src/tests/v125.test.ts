@@ -190,9 +190,10 @@ describe('v12.5 fallen offers and torch wording', () => {
     state.dungeon!.lightKind = null;
     state.dungeon!.lightUntilStep = -1;
     state.dungeon!.stepsSinceEncounter = 0;
+    settleFallen(state);
     maybeOfferLight(state);
     expect(state.lightOffer?.open ?? false).toBe(false);
-    expect(state.partyChat.some((message) => message.fromId === mender.id && message.text.includes('Shall I cast'))).toBe(false);
+    expect(state.partyChat.some((message) => message.fromId === mender.id && message.offer === 'light' && message.offerOpen)).toBe(false);
     const cast = applyAction(state, { type: 'CAST_EXPLORE', casterId: mender.id, spellId: 'mag_light' }).state;
     expect(cast.dungeon?.lightKind).not.toBe('mag_light');
 

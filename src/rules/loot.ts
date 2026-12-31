@@ -6,6 +6,7 @@ import { IDENTIFY_COST, isGear } from '../data/items';
 import { generateGear, itemIsGear, itemLabel, resolveItem } from './gear';
 import { EARLY_GEAR_FIGHT, GEAR_DROUGHT_CAP, combatLootTable, encounterCategory, lootTable, type LootTable } from '../data/loot';
 import { characterAccuracy, characterDefense, livingParty, partyWiped, slotOf } from './derived';
+import { FRONT_SLOTS } from './types';
 import { isFallen, needsBothHands, noteFoundGold, noteFoundItem, settleFallen } from './fallen';
 import { clearEquipNotice, equipBlockReason, noteEquipBlock } from './equip';
 import { equippedTemplate, refreshDerived } from './character';
@@ -264,9 +265,9 @@ export function prepareCombatSpoils(state: GameState): void {
   }
 }
 
-export function openChest(state: GameState): ActionResult {
+export function openChest(state: GameState, characterId?: string, confirmed = false): ActionResult {
   const next = cloneState(state);
-  if (next.screen === 'chest' && next.chest) return openEncounterChest(next);
+  if (next.screen === 'chest' && next.chest) return openEncounterChest(next, characterId, confirmed);
   const run = next.dungeon;
   if (!run || next.screen !== 'dungeon') return { state: next, events: [] };
   const chest = visibleChestAt(next, run.x, run.y);
@@ -393,11 +394,15 @@ export function disarmChest(state: GameState, characterId?: string): ActionResul
     const fail = wide ? 'The disarm fails badly. The trap springs.' : 'The disarm fails. The trap is still live.';
     chestLog(chest, fail);
     pushLog(next, fail);
-    if (wide) springChestTrap(next, chest);
+    if (wide) springChestTrap(next, chest, actor.id);
+    next.pendingChestOpen = null;
   } else {
+    const disarmedName = trapName(chest.trap);
     chest.disarmed = true;
+    chest.trap = null;
     chest.trapKnown = true;
-    const ok = `The ${trapName(chest.trap)} is disarmed.`;
+    next.pendingChestOpen = null;
+    const ok = `The ${disarmedName} is disarmed.`;
     chestLog(chest, ok);
     pushLog(next, ok);
   }
@@ -409,7 +414,17 @@ export function disarmChest(state: GameState, characterId?: string): ActionResul
   return { state: next, events: [event('disarm_chest')] };
 }
 
-function openEncounterChest(state: GameState): ActionResult {
+function chestOpener(state: GameState, characterId?: string): Character | undefined {
+  const living = livingParty(state.party);
+  return (
+    living.find((member) => member.id === characterId) ??
+    living.find((member) => member.id === state.selectedCharacterId) ??
+    partyLeader(state.party) ??
+    living[0]
+  );
+}
+
+function openEncounterChest(state: GameState, characterId?: string, confirmed = false): ActionResult {
   const chest = state.chest;
   if (!chest) return { state, events: [] };
   if (chest.locked && !chest.unlocked) {
@@ -417,19 +432,26 @@ function openEncounterChest(state: GameState): ActionResult {
     pushLog(state, 'The lid is locked. Work the lock before opening it.');
     return { state, events: [event('chest_locked')] };
   }
+  const opener = chestOpener(state, characterId);
+  if (chest.trap && !chest.disarmed && chest.trapKnown && !confirmed) {
+    const prompt = `The ${trapName(chest.trap)} is still armed. Open anyway?`;
+    state.pendingChestOpen = { characterId: opener?.id ?? characterId ?? '', prompt };
+    chestLog(chest, prompt);
+    return { state, events: [event('chest_trap_confirm')] };
+  }
   if (chest.trap && !chest.disarmed) {
-    chestLog(chest, 'The trap is still armed. Opening the lid springs it.');
-    pushLog(state, 'The trap is still armed. Opening the lid springs it.');
-    springChestTrap(state, chest);
+    springChestTrap(state, chest, opener?.id);
     chest.disarmed = true;
     settleFallen(state);
     if (partyWiped(state.party)) {
       state.screen = 'defeat';
       state.chest = null;
       state.loot = null;
+      state.pendingChestOpen = null;
       return { state, events: [event('party_wipe')] };
     }
   }
+  state.pendingChestOpen = null;
   if (chest.kind !== 'coffer' && state.dungeon) {
     state.dungeon.lootedChests = [...state.dungeon.lootedChests, chest.id];
   }
@@ -453,6 +475,7 @@ export function leaveChest(state: GameState): ActionResult {
   const afterBoss = next.chest.afterBoss;
   next.chest = null;
   next.loot = null;
+  next.pendingChestOpen = null;
   next.screen = afterBoss ? 'victory' : next.dungeon ? 'dungeon' : 'town';
   return { state: next, events: [event('chest_leave')] };
 }
@@ -738,7 +761,7 @@ function trapName(kind: TrapKind): string {
   return 'spike trap';
 }
 
-function springChestTrap(state: GameState, chest: ChestEncounter): void {
+function springChestTrap(state: GameState, chest: ChestEncounter, openerId?: string): void {
   if (!chest.trap) return;
   chest.trapKnown = true;
   let rng = rngOf(state);
@@ -747,14 +770,17 @@ function springChestTrap(state: GameState, chest: ChestEncounter): void {
   if (chest.trap === 'gas') {
     const dmgRoll = rollDie(rng, 4);
     rng = dmgRoll.rng;
+    const front = living.filter((member) => FRONT_SLOTS.includes(slotOf(state.party, member.id)));
+    const victims = front.length > 0 ? front : living;
     const poisonedIds = new Set<string>();
-    for (const member of living) {
+    for (const member of victims) {
       const poisoned = chance(rng, 0.45);
       rng = poisoned.rng;
       if (poisoned.hit) poisonedIds.add(member.id);
     }
+    const victimIds = new Set(victims.map((member) => member.id));
     state.party = mapParty(state.party, (c) => {
-      if (c.dead) return c;
+      if (c.dead || !victimIds.has(c.id)) return c;
       const hp = Math.max(0, c.hp - dmgRoll.value);
       return {
         ...c,
@@ -765,19 +791,20 @@ function springChestTrap(state: GameState, chest: ChestEncounter): void {
           : c.statuses,
       };
     });
-    const text = `Gas vents from the lid for ${dmgRoll.value} damage to the company.`;
+    const names = victims.map((member) => member.name).join(', ');
+    const text = `Gas hits the front row for ${dmgRoll.value}. ${names}.`;
     chestLog(chest, text);
     pushLog(state, text);
+    state.trapBanner = text;
   } else {
-    const hit = pickOne(rng, living);
-    rng = hit.rng;
+    const opener = living.find((member) => member.id === openerId) ?? living[0]!;
     const die = chest.trap === 'spikes' ? 6 : 4;
     const dmgRoll = rollDie(rng, die);
     rng = dmgRoll.rng;
     const dmg = chest.trap === 'spikes' ? dmgRoll.value + 2 : dmgRoll.value;
     const poison = chest.trap === 'poisonNeedle' || chest.trap === 'poisonDart';
     state.party = mapParty(state.party, (c) => {
-      if (c.id !== hit.value.id) return c;
+      if (c.id !== opener.id) return c;
       const hp = Math.max(0, c.hp - dmg);
       return {
         ...c,
@@ -790,12 +817,13 @@ function springChestTrap(state: GameState, chest: ChestEncounter): void {
     });
     const text =
       chest.trap === 'poisonNeedle'
-        ? `A poison needle stabs ${hit.value.name} for ${dmg}.`
+        ? `The needle pricks ${opener.name}. Poisoned.`
         : chest.trap === 'poisonDart'
-          ? `A poison dart strikes ${hit.value.name}!`
-          : `Spikes erupt under ${hit.value.name} for ${dmg} damage!`;
+          ? `The dart strikes ${opener.name}. Poisoned.`
+          : `Spikes catch ${opener.name} for ${dmg}.`;
     chestLog(chest, text);
     pushLog(state, text);
+    state.trapBanner = text;
   }
   writeRng(state, rng);
   settleFallen(state);

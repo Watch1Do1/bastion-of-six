@@ -43,6 +43,8 @@ import type { Character, CombatImpact, DisciplineId, GameAction, GameState, Huma
 import { tileAt } from '../data/dungeon';
 import { activeLight, lightStepCount, lightStepsLeft, lightStepsPhrase } from '../rules/explore';
 import { INNKEEPER_PORTRAIT, SHEET_HANDS, paintedPortrait, portraitForCharacter, portraitOf, sheetHand } from '../data/sheet';
+import { cardTone, hpBarTone, statusIcon, statusTooltip, woundTooltip } from './partyStatus';
+import { ORDER_LOCKED_DURING_FIGHT, partyOrderLocked } from '../rules/partyOrder';
 import { heroPortraitChoices, portraitChoicesFor } from '../data/art';
 import { chestArtUrl, itemIconUrl, preloadArt, townArtUrl } from '../render/artAssets';
 import { MONSTERS } from '../data/monsters';
@@ -1121,6 +1123,7 @@ function PartyStrip({
   allyPick = null,
   onPickAlly,
   collapseEmpty = false,
+  reorder = false,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
@@ -1134,89 +1137,187 @@ function PartyStrip({
   allyPick?: AllyPick | null;
   onPickAlly?: (id: string) => void;
   collapseEmpty?: boolean;
+  reorder?: boolean;
 }) {
   const revivePick = allyPick?.source === 'explore-cast' ? !!allyPick.revive || spellIsRevive(allyPick.spellId) : allyPick?.source === 'explore-item' && !!allyPick.revive;
   const suggested = allyPick?.heal && !revivePick ? mostWoundedAllyId(state) : undefined;
   const emptyCount = state.party.filter((member) => !member).length;
+  const locked = reorder && partyOrderLocked(state);
+  const dragRef = useRef<{ from: number; id: string; x: number; y: number; active: boolean; pointer: number } | null>(null);
+  const [drag, setDrag] = useState<{ from: number; x: number; y: number; drop: number | null } | null>(null);
+
+  const slotAtPoint = (x: number, y: number): number | null => {
+    const node = document.elementFromPoint(x, y);
+    const card = node instanceof Element ? node.closest('[data-slot]') : null;
+    if (!card || card.classList.contains('open-slots')) return null;
+    const slot = Number(card.getAttribute('data-slot'));
+    return Number.isInteger(slot) ? slot : null;
+  };
+
+  const finishDrag = (x: number, y: number) => {
+    const current = dragRef.current;
+    dragRef.current = null;
+    setDrag(null);
+    if (!current?.active || locked) return false;
+    const drop = slotAtPoint(x, y);
+    if (drop == null || drop === current.from) return true;
+    act({ type: 'MOVE_PARTY', fromIndex: current.from, toIndex: drop });
+    return true;
+  };
+
+  const renderSlot = (i: number) => {
+    const c = state.party[i];
+    if (!c) {
+      if (collapseEmpty) return null;
+      return (
+        <div key={i} className={`slot-card empty-slot${drag?.drop === i ? ' drop-target' : ''}`} data-slot={reorder ? i : undefined}>
+          <span>Empty slot · Hire at the Gilded Flagon</span>
+        </div>
+      );
+    }
+    const shownHp = displayHp?.[c.id] ?? c.hp;
+    const impact = [...impacts].reverse().find((hit) => hit.targetId === c.id);
+    const fieldHit = fieldHits?.[c.id];
+    const fallen = shownHp <= 0 || c.dead;
+    const valid = !!allyPick && (revivePick ? fallen : !c.dead && c.hp > 0);
+    const tone = cardTone(c, shownHp);
+    const barTone = hpBarTone(shownHp, c.maxHp, fallen);
+    const wounded = !fallen && shownHp < c.maxHp;
+    return (
+      <div
+        key={c.id}
+        role="button"
+        tabIndex={0}
+        data-slot={reorder ? i : undefined}
+        title={locked ? ORDER_LOCKED_DURING_FIGHT : undefined}
+        className={`ally-card slot-card tone-${tone} ${state.selectedCharacterId === c.id ? 'active' : ''} ${fallen ? 'dead' : ''} ${impact && impact.delta < 0 ? 'struck' : ''} ${impact && impact.delta > 0 ? 'mended' : ''} ${impact && impact.delta === 0 ? 'marked' : ''} ${fieldHit ? 'struck' : ''} ${highlightActorId === c.id ? 'acting-now' : ''} ${highlightTargetId === c.id ? 'targeted-now' : ''} ${valid ? 'valid-target' : ''} ${suggested === c.id ? 'suggested-target' : ''} ${drag?.from === i ? 'dragging' : ''} ${drag?.drop === i ? 'drop-target' : ''}`}
+        onPointerDown={(event) => {
+          if (!reorder || locked || allyPick || event.button !== 0) return;
+          if ((event.target as HTMLElement).closest('button')) return;
+          dragRef.current = { from: i, id: c.id, x: event.clientX, y: event.clientY, active: false, pointer: event.pointerId };
+          event.currentTarget.setPointerCapture(event.pointerId);
+        }}
+        onPointerMove={(event) => {
+          const current = dragRef.current;
+          if (!current || current.pointer !== event.pointerId) return;
+          const moved = Math.hypot(event.clientX - current.x, event.clientY - current.y) > 6;
+          if (!current.active && !moved) return;
+          current.active = true;
+          setDrag({ from: current.from, x: event.clientX, y: event.clientY, drop: slotAtPoint(event.clientX, event.clientY) });
+        }}
+        onPointerUp={(event) => {
+          if ((event.target as HTMLElement).closest('button')) return;
+          const dragged = finishDrag(event.clientX, event.clientY);
+          if (dragged) return;
+          if (allyPick && valid) {
+            onPickAlly?.(c.id);
+            return;
+          }
+          act({ type: 'SELECT_CHARACTER', characterId: c.id });
+          if (openOnClick) onOpenSheet?.();
+        }}
+        onKeyDown={(event) => {
+          if (event.key !== 'Enter' && event.key !== ' ') return;
+          event.preventDefault();
+          act({ type: 'SELECT_CHARACTER', characterId: c.id });
+          if (openOnClick) onOpenSheet?.();
+        }}
+      >
+        <img src={portraitForCharacter(c).src} alt="" />
+        <div className="ally-info">
+          <div className="ally-name">
+            <b>{c.name}</b>
+            {reorder && (
+              <span className="order-nudge">
+                <button
+                  type="button"
+                  aria-label={`Move ${c.name} up`}
+                  disabled={locked || i === 0}
+                  title={locked ? ORDER_LOCKED_DURING_FIGHT : 'Move up'}
+                  onClick={() => act({ type: 'MOVE_PARTY', fromIndex: i, toIndex: i - 1 })}
+                >
+                  ↑
+                </button>
+                <button
+                  type="button"
+                  aria-label={`Move ${c.name} down`}
+                  disabled={locked || i === 5}
+                  title={locked ? ORDER_LOCKED_DURING_FIGHT : 'Move down'}
+                  onClick={() => act({ type: 'MOVE_PARTY', fromIndex: i, toIndex: i + 1 })}
+                >
+                  ↓
+                </button>
+              </span>
+            )}
+          </div>
+          <div className="ally-tags">
+            <span className={`kind ${c.mercRole ? 'merc' : 'co-op'}`}>{c.mercRole ? 'Mercenary' : 'Co-op'}</span>
+            <span className="ally-role">
+              {roleTitle(c)}
+              {partyLeader(state.party)?.id === c.id ? ' · Party leader' : ''}
+            </span>
+          </div>
+          <div className="status-icons">
+            {fallen && <span className="status-icon fallen" title="Fallen">☠</span>}
+            {!fallen && shownHp / Math.max(1, c.maxHp) < 0.5 && (
+              <span className="status-icon wounded" title={woundTooltip(shownHp, c.maxHp)}>✚</span>
+            )}
+            {c.statuses.map((status) => (
+              <span key={status.id} className={`status-icon ${status.id}`} title={statusTooltip(status)}>
+                {statusIcon(status.id)}
+              </span>
+            ))}
+          </div>
+          {(impact || fieldHit) && (
+            <span className={`float-num ${impact ? (impact.delta < 0 ? 'hurt' : impact.delta > 0 ? 'heal' : 'status') : 'hurt'}`}>
+              {impact?.text ?? fieldHit}
+            </span>
+          )}
+          <div className="bar-row">
+            <span className="bl">HP</span>
+            <span className={`bar hp tone-${barTone}`}>
+              <span className="fill" style={{ width: `${(shownHp / Math.max(1, c.maxHp)) * 100}%` }} />
+            </span>
+            <span className="bv">{shownHp} / {c.maxHp}</span>
+          </div>
+          {c.maxMp > 0 ? (
+            <div className="bar-row">
+              <span className="bl">MP</span>
+              <span className="bar mp">
+                <span className="fill" style={{ width: `${(c.mp / Math.max(1, c.maxMp)) * 100}%` }} />
+              </span>
+              <span className="bv">{c.mp} / {c.maxMp}</span>
+            </div>
+          ) : (
+            <div className="no-mp">No mana</div>
+          )}
+          {fallen && <div className="state-flag fallen">FALLEN</div>}
+          {readyToTrain(c) && !c.mercRole && <div className="state-flag ready-flag">READY TO TRAIN</div>}
+          {wounded && <div className="heal-hint">Click to heal / target</div>}
+          {fallen && <div className="heal-hint">Fallen · Click to view</div>}
+        </div>
+      </div>
+    );
+  };
+
   return (
-    <div className={`party-strip${allyPick ? ' targeting' : ''}`}>
-      {Array.from({ length: 6 }).map((_, i) => {
-        const c = state.party[i];
-        if (!c) {
-          if (collapseEmpty) return null;
-          return (
-            <div key={i} className="slot-card empty-slot">
-              <span>Empty slot · Hire at the Gilded Flagon</span>
-            </div>
-          );
-        }
-        const shownHp = displayHp?.[c.id] ?? c.hp;
-        const impact = [...impacts].reverse().find((hit) => hit.targetId === c.id);
-        const fieldHit = fieldHits?.[c.id];
-        const fallen = shownHp <= 0 || c.dead;
-        const valid = !!allyPick && (revivePick ? fallen : !c.dead && c.hp > 0);
-        const weakened = !fallen && c.statuses.some((status) => status.id === 'weakened');
-        const low = !fallen && shownHp / Math.max(1, c.maxHp) <= 0.35;
-        const wounded = fallen || shownHp < c.maxHp;
-        return (
-          <button
-            key={c.id}
-            className={`ally-card slot-card ${state.selectedCharacterId === c.id ? 'active' : ''} ${fallen ? 'dead' : ''} ${wounded ? 'hurt' : ''} ${low ? 'low' : ''} ${impact && impact.delta < 0 ? 'struck' : ''} ${impact && impact.delta > 0 ? 'mended' : ''} ${impact && impact.delta === 0 ? 'marked' : ''} ${fieldHit ? 'struck' : ''} ${highlightActorId === c.id ? 'acting-now' : ''} ${highlightTargetId === c.id ? 'targeted-now' : ''} ${valid ? 'valid-target' : ''} ${suggested === c.id ? 'suggested-target' : ''}`}
-            onClick={() => {
-              if (allyPick && valid) {
-                onPickAlly?.(c.id);
-                return;
-              }
-              act({ type: 'SELECT_CHARACTER', characterId: c.id });
-              if (openOnClick) onOpenSheet?.();
-            }}
-          >
-            <img src={portraitForCharacter(c).src} alt="" />
-            <div className="ally-info">
-              <div className="ally-name">
-                <b>{c.name}</b>
-              </div>
-              <div className="ally-tags">
-                <span className={`kind ${c.mercRole ? 'merc' : 'co-op'}`}>{c.mercRole ? 'Mercenary' : 'Co-op'}</span>
-                <span className="ally-role">
-                  {roleTitle(c)}
-                  {partyLeader(state.party)?.id === c.id ? ' · Party leader' : ''}
-                </span>
-              </div>
-              {(impact || fieldHit) && (
-                <span className={`float-num ${impact ? (impact.delta < 0 ? 'hurt' : impact.delta > 0 ? 'heal' : 'status') : 'hurt'}`}>
-                  {impact?.text ?? fieldHit}
-                </span>
-              )}
-              <div className="bar-row">
-                <span className="bl">HP</span>
-                <span className={`bar hp${low ? ' low' : ''}`}>
-                  <span className="fill" style={{ width: `${(shownHp / Math.max(1, c.maxHp)) * 100}%` }} />
-                </span>
-                <span className="bv">{shownHp} / {c.maxHp}</span>
-              </div>
-              {c.maxMp > 0 ? (
-                <div className="bar-row">
-                  <span className="bl">MP</span>
-                  <span className="bar mp">
-                    <span className="fill" style={{ width: `${(c.mp / Math.max(1, c.maxMp)) * 100}%` }} />
-                  </span>
-                  <span className="bv">{c.mp} / {c.maxMp}</span>
-                </div>
-              ) : (
-                <div className="no-mp">No mana</div>
-              )}
-              {fallen && <div className="state-flag fallen">FALLEN</div>}
-              {weakened && <div className="state-flag low-flag">WEAKENED</div>}
-              {readyToTrain(c) && !c.mercRole && <div className="state-flag ready-flag">READY TO TRAIN</div>}
-              {wounded && <div className="heal-hint">{fallen ? 'Fallen · Click to view' : 'Click to heal / target'}</div>}
-            </div>
-          </button>
-        );
-      })}
+    <div className={`party-strip${allyPick ? ' targeting' : ''}${reorder ? ' reorderable' : ''}`}>
+      {reorder && <div className="row-label">Front row</div>}
+      {[0, 1, 2].map((slot) => renderSlot(slot))}
+      {reorder && (
+        <div className="row-divider">
+          <span>Back row</span>
+        </div>
+      )}
+      {[3, 4, 5].map((slot) => renderSlot(slot))}
       {collapseEmpty && emptyCount > 0 && (
         <div className="slot-card empty-slot open-slots">
           <span>+{emptyCount} open slot{emptyCount === 1 ? '' : 's'} · Hire at the Gilded Flagon</span>
+        </div>
+      )}
+      {drag && state.party[drag.from] && (
+        <div className="party-drag-ghost" style={{ left: drag.x + 12, top: drag.y + 12 }}>
+          {state.party[drag.from]?.name}
         </div>
       )}
     </div>
@@ -1406,7 +1507,7 @@ function Town({
           <h3>Party</h3>
           <button className="primary" onClick={onOpenSheet}>Open Character Sheet</button>
         </div>
-        <PartyStrip state={state} act={act} onOpenSheet={onOpenSheet} openOnClick collapseEmpty />
+        <PartyStrip state={state} act={act} onOpenSheet={onOpenSheet} openOnClick collapseEmpty reorder />
         {selected && (
           <div style={{ marginTop: '0.8rem' }}>
             <h3>{selected.name}</h3>
@@ -1813,8 +1914,9 @@ function DungeonHud({
             setSpellTargetId(null);
           }}
           collapseEmpty
+          reorder
         />
-        <div className="party-foot">Click a companion to view</div>
+        <div className="party-foot">{state.screen === 'combat' ? ORDER_LOCKED_DURING_FIGHT : 'Drag a card to change marching order'}</div>
       </aside>
       <section className="dungeon-main">
         {state.screen === 'combat' && state.combat && (
@@ -2324,14 +2426,17 @@ function PartyChatPanel({
           const speaker = partyMembers(state.party).find((member) => member.name === message.fromName);
           return (
           <div key={message.id} className={`chat-line ${message.kind}`}>
-            {speaker && <img src={portraitForCharacter(speaker).src} alt="" />}
-            <div>
+            {speaker ? <img src={portraitForCharacter(speaker).src} alt="" /> : <span className="chat-avatar" aria-hidden="true" />}
+            <div className="chat-body">
             <strong>{message.fromName}</strong> {message.text}
             {message.offer === 'light' && message.offerOpen && (
               <span className="row">
-                <button className="primary" onClick={() => act({ type: 'ANSWER_LIGHT_OFFER', accept: true })}>Yes</button>
-                <button onClick={() => act({ type: 'ANSWER_LIGHT_OFFER', accept: false })}>No</button>
+                <button className="primary" onClick={() => act({ type: 'ANSWER_LIGHT_OFFER', accept: true, offerId: message.offerId ?? message.id })}>Yes</button>
+                <button onClick={() => act({ type: 'ANSWER_LIGHT_OFFER', accept: false, offerId: message.offerId ?? message.id })}>No</button>
               </span>
+            )}
+            {message.offer === 'light' && !message.offerOpen && message.resolved && (
+              <div className="offer-resolved">{message.resolved}</div>
             )}
             {message.offer === 'torch' && message.offerOpen && (
               <span className="row">
@@ -2522,20 +2627,6 @@ function CompanyOrder({ state, act }: { state: GameState; act: (a: GameAction) =
             {member.name}
           </button>
         ))}
-        <span className="muted">Order</span>
-        {state.party.map((member, index) =>
-          member ? (
-            <span key={member.id} className="march-slot">
-              {index + 1}.{member.name}{partyLeader(state.party)?.id === member.id ? '*' : ''}{index < 3 ? 'F' : 'B'}
-              {index > 0 && (
-                <button onClick={() => act({ type: 'REORDER_PARTY', fromIndex: index, toIndex: index - 1 })}>‹</button>
-              )}
-              {index < 5 && (
-                <button onClick={() => act({ type: 'REORDER_PARTY', fromIndex: index, toIndex: index + 1 })}>›</button>
-              )}
-            </span>
-          ) : null,
-        )}
         {!bearer && <span className="muted">no torch</span>}
       </div>
     </div>
@@ -3813,6 +3904,7 @@ function ChestScreen({ state, act }: { state: GameState; act: (a: GameAction) =>
             )}
           </div>
         </div>
+        {state.trapBanner && <p className="trap-banner">{state.trapBanner}</p>}
         <p className="chest-status">
           {chest.trapKnown
             ? chest.trap && !chest.disarmed
@@ -3845,7 +3937,7 @@ function ChestScreen({ state, act }: { state: GameState; act: (a: GameAction) =>
           <button onClick={() => act({ type: 'DISARM_CHEST', characterId: who })} disabled={!chest.trap || chest.disarmed}>
             Attempt Disarm
           </button>
-          <button className="primary" onClick={() => act({ type: 'OPEN_CHEST' })}>
+          <button className="primary" onClick={() => act({ type: 'OPEN_CHEST', characterId: who })}>
             Open
           </button>
           {chest.kind !== 'coffer' && (
@@ -3862,6 +3954,27 @@ function ChestScreen({ state, act }: { state: GameState; act: (a: GameAction) =>
         <h3>Hero and Companions</h3>
         <PartyStrip state={state} act={act} collapseEmpty />
       </aside>
+      {state.pendingChestOpen && (
+        <div className="confirm-modal" role="dialog" aria-modal="true">
+          <div className="panel">
+            <h3>{state.pendingChestOpen.prompt}</h3>
+            <div className="row">
+              <button className="primary" onClick={() => act({ type: 'OPEN_CHEST', characterId: state.pendingChestOpen?.characterId, confirmed: true })}>
+                Open anyway
+              </button>
+              <button onClick={() => act({ type: 'DISARM_CHEST', characterId: who })}>Disarm</button>
+              <button onClick={() => act({ type: 'CANCEL_CHEST_OPEN' })}>Cancel</button>
+            </div>
+            <div className="who-chips">
+              {living.map((member) => (
+                <button key={member.id} type="button" className={`who-chip${who === member.id ? ' selected' : ''}`} onClick={() => setWho(member.id)}>
+                  {member.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
@@ -3904,6 +4017,7 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
       <section className="panel loot-panel">
         <p className="muted">Spoils, shown one at a time</p>
         <h2>{loot.title}</h2>
+        {state.trapBanner && <p className="trap-banner">{state.trapBanner}</p>}
         <div className="gold-count">
           <span className="muted">Gold</span>
           <strong>{goldShown}</strong>

@@ -34,6 +34,7 @@ import {
   carryHeroHome,
 } from './combat';
 import { swapSlots } from './party';
+import { movePartySlot, reorderBlockReason } from './partyOrder';
 import { cloneState, event, pushLog } from './stateUtil';
 import { isPortraitId, isSheetHand } from '../data/sheet';
 import { setTorchBearer, settleFallen } from './fallen';
@@ -188,13 +189,21 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
       }
       return dismissMercenary(next, action.characterId);
     }
-    case 'REORDER_PARTY': {
+    case 'REORDER_PARTY':
+    case 'MOVE_PARTY': {
       const next = cloneState(state);
+      const locked = reorderBlockReason(next);
+      if (locked) {
+        pushLog(next, locked);
+        return { state: next, events: [] };
+      }
       if (action.fromIndex < 0 || action.toIndex < 0 || action.fromIndex > 5 || action.toIndex > 5 || action.fromIndex === action.toIndex) {
         pushLog(next, 'That marching step is not open.');
         return { state: next, events: [] };
       }
-      next.party = swapSlots(next.party, action.fromIndex, action.toIndex);
+      next.party = action.type === 'MOVE_PARTY'
+        ? movePartySlot(next.party, action.fromIndex, action.toIndex)
+        : swapSlots(next.party, action.fromIndex, action.toIndex);
       settleFallen(next);
       return { state: next, events: [event('reorder')] };
     }
@@ -286,7 +295,12 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
     case 'DISARM':
       return disarmTrap(state, action.characterId);
     case 'OPEN_CHEST':
-      return openChest(state);
+      return openChest(state, action.characterId, !!action.confirmed);
+    case 'CANCEL_CHEST_OPEN': {
+      const next = cloneState(state);
+      next.pendingChestOpen = null;
+      return { state: next, events: [] };
+    }
     case 'INSPECT_CHEST':
       return inspectChest(state);
     case 'DISARM_CHEST':
@@ -388,7 +402,7 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
       return { state: next, events: [event('chat')] };
     }
     case 'ANSWER_LIGHT_OFFER':
-      return answerLightOffer(state, action.accept);
+      return answerLightOffer(state, action.accept, action.offerId);
     case 'ANSWER_TORCH_OFFER':
       return answerTorchOffer(state, action.accept);
     case 'SET_REDUCE_MOTION': {

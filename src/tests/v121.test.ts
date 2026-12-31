@@ -95,7 +95,7 @@ describe('v12.1 rules', () => {
     state = applyAction(state, { type: 'OPEN_CHEST' }).state;
     const after = state.party.reduce((sum, member) => sum + (member?.hp ?? 0), 0);
     expect(after).toBeLessThan(hp);
-    expect(state.log.some((entry) => entry.text.includes('springs'))).toBe(true);
+    expect(state.log.some((entry) => entry.text.includes('needle') || entry.text.includes('Poisoned'))).toBe(true);
 
     let again = heroState('rogue', 7);
     again = applyAction(again, { type: 'ENTER_DUNGEON', now: 3 }).state;

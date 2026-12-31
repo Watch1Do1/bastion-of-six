@@ -146,6 +146,8 @@ export function deserializeState(raw: string): GameState {
   if (parsed.chest === undefined) parsed.chest = null;
   if (parsed.loot === undefined) parsed.loot = null;
   if (parsed.pendingTransition === undefined) parsed.pendingTransition = null;
+  if (parsed.pendingChestOpen === undefined) parsed.pendingChestOpen = null;
+  if (parsed.trapBanner === undefined) parsed.trapBanner = null;
   if (typeof parsed.turnTimerSeconds !== 'number' || Number.isNaN(parsed.turnTimerSeconds)) {
     parsed.turnTimerSeconds = 25;
   }

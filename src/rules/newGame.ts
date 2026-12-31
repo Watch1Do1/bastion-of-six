@@ -21,6 +21,8 @@ export function createTitleState(seed: number, now: number): GameState {
     chest: null,
     loot: null,
     pendingTransition: null,
+    pendingChestOpen: null,
+    trapBanner: null,
     turnTimerSeconds: 25,
     playbackSpeed: 'normal',
     showCombatDetails: false,

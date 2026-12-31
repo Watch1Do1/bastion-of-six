@@ -1,4 +1,4 @@
-import { CHESTS, dungeonFeatureLabel, tileAt } from '../data/dungeon';
+import { CHESTS, dungeonFeatureLabel, isStairsTile, stairsFaceCamera, tileAt } from '../data/dungeon';
 import { materialForFloor } from '../data/materials';
 import { activeLight, isSecretClosed, isWalkable } from '../rules/explore';
 import type { DungeonRun, Facing, GameState } from '../rules/types';
@@ -359,6 +359,76 @@ function drawSpriteOnFloor(
   ctx.restore();
 }
 
+function fillQuad(ctx: CanvasRenderingContext2D, quad: [Pt, Pt, Pt, Pt], fill: string) {
+  ctx.beginPath();
+  ctx.moveTo(quad[0].x, quad[0].y);
+  ctx.lineTo(quad[1].x, quad[1].y);
+  ctx.lineTo(quad[2].x, quad[2].y);
+  ctx.lineTo(quad[3].x, quad[3].y);
+  ctx.closePath();
+  ctx.fillStyle = fill;
+  ctx.fill();
+}
+
+/** Down stairs are a floor opening. Up stairs rise against the wall the stairs face. */
+function drawStairsGeometry(
+  ctx: CanvasRenderingContext2D,
+  down: boolean,
+  depth: number,
+  lat: number,
+  w: number,
+  h: number,
+  alpha: number,
+) {
+  const floor = floorQuad(lat, depth, w, h);
+  ctx.save();
+  ctx.globalAlpha = alpha;
+  if (down) {
+    const hole: [Pt, Pt, Pt, Pt] = [
+      bilerp(floor, 0.28, 0.38),
+      bilerp(floor, 0.72, 0.38),
+      bilerp(floor, 0.78, 0.86),
+      bilerp(floor, 0.22, 0.86),
+    ];
+    fillQuad(ctx, hole, 'rgba(6, 7, 10, 0.92)');
+    ctx.strokeStyle = 'rgba(196, 168, 112, 0.7)';
+    ctx.lineWidth = 1.5;
+    ctx.stroke();
+    for (let step = 1; step <= 3; step++) {
+      const v = 0.42 + step * 0.12;
+      const left = bilerp(floor, 0.32, v);
+      const right = bilerp(floor, 0.68, v);
+      ctx.beginPath();
+      ctx.moveTo(left.x, left.y);
+      ctx.lineTo(right.x, right.y);
+      ctx.strokeStyle = `rgba(18, 16, 14, ${0.85 - step * 0.12})`;
+      ctx.stroke();
+    }
+  } else {
+    for (let step = 0; step < 4; step++) {
+      const near = 0.42 + step * 0.12;
+      const far = near + 0.1;
+      const band: [Pt, Pt, Pt, Pt] = [
+        bilerp(floor, 0.22, far),
+        bilerp(floor, 0.78, far),
+        bilerp(floor, 0.78, near),
+        bilerp(floor, 0.22, near),
+      ];
+      const shade = 92 + step * 16;
+      fillQuad(ctx, band, `rgb(${shade}, ${shade - 18}, ${shade - 36})`);
+    }
+    const wall = frontQuad(lat, depth + 1, w, h);
+    const rise: [Pt, Pt, Pt, Pt] = [
+      bilerp(wall, 0.28, 0.42),
+      bilerp(wall, 0.72, 0.42),
+      bilerp(wall, 0.72, 0.78),
+      bilerp(wall, 0.28, 0.78),
+    ];
+    fillQuad(ctx, rise, 'rgba(48, 40, 32, 0.55)');
+  }
+  ctx.restore();
+}
+
 function drawCellFeature(
   ctx: CanvasRenderingContext2D,
   run: DungeonRun,
@@ -377,19 +447,11 @@ function drawCellFeature(
   const head = project(lat, -1, depth + 0.62, w, h);
   const span = Math.max(8, foot.y - head.y);
   const alpha = Math.max(0.22, Math.min(1, bright));
-  if (tile === '>' || tile === '<') {
-    if (tile === '<') {
-      ctx.save();
-      ctx.fillStyle = `rgba(8, 10, 14, ${0.55 * alpha})`;
-      const opening = span * 0.28;
-      ctx.fillRect(foot.x - opening, head.y + span * 0.08, opening * 2, span * 0.22);
-      ctx.restore();
-    }
-    drawSpriteOnFloor(ctx, artImage(tile === '>' ? 'stairs_down' : 'stairs_up'), foot.x, foot.y, span * 0.78, alpha);
+  if (isStairsTile(tile) && stairsFaceCamera(run.floorIndex, cell.x, cell.y, run.facing)) {
+    drawStairsGeometry(ctx, tile === '>', depth, lat, w, h, alpha);
   }
-  if (tile === 'D' || tile === 'S' || tile === 'X') {
-    const art = tile === 'D' ? artImage('door_wood') : artImage('exit_hearthwatch');
-    drawSpriteOnFloor(ctx, art, foot.x, foot.y, span * 0.86, alpha);
+  if (tile === 'D') {
+    drawSpriteOnFloor(ctx, artImage('door_wood'), foot.x, foot.y, span * 0.86, alpha);
   }
   const chest = CHESTS.find((entry) => entry.floor === run.floorIndex && entry.x === cell.x && entry.y === cell.y);
   const visible = chest && (!chest.hidden || run.revealedCaches.includes(chest.id) || run.detectUntilStep >= run.steps);
@@ -550,7 +612,8 @@ export function drawCorridorView(ctx: CanvasRenderingContext2D, state: GameState
   ctx.fillRect(0, 0, w, h);
 
   const standing = tileAt(run.floorIndex, run.x, run.y);
-  const label = dungeonFeatureLabel(run.floorIndex, standing);
+  const stairsHere = isStairsTile(standing) && stairsFaceCamera(run.floorIndex, run.x, run.y, run.facing);
+  const label = stairsHere || standing === 'D' ? dungeonFeatureLabel(run.floorIndex, standing) : null;
   if (label) {
     const boxW = Math.max(264, label.length * 9 + 28);
     ctx.fillStyle = 'rgba(12, 10, 8, 0.82)';

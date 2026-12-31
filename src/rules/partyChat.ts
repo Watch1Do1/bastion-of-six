@@ -7,11 +7,11 @@ import type { GameState, PartyChatMessage } from './types';
 export function postChat(
   state: GameState,
   text: string,
-  opts: { fromId?: string | null; kind?: PartyChatMessage['kind']; offer?: PartyChatMessage['offer']; offerOpen?: boolean } = {},
+  opts: { fromId?: string | null; kind?: PartyChatMessage['kind']; offer?: PartyChatMessage['offer']; offerOpen?: boolean; offerId?: string } = {},
 ): void {
   const from = opts.fromId ? findMember(state.party, opts.fromId) : null;
   const message: PartyChatMessage = {
-    id: `chat_${state.partyChat?.length ?? 0}_${state.rngCursor}_${text.length}`,
+    id: `chat_${state.partyChat?.length ?? 0}_${state.rngCursor}_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`,
     t: Date.now(),
     fromId: from?.id ?? opts.fromId ?? null,
     fromName: from?.name ?? (opts.kind === 'system' || !opts.fromId ? 'Party' : 'Companion'),
@@ -19,13 +19,16 @@ export function postChat(
     kind: opts.kind ?? 'chat',
     offer: opts.offer,
     offerOpen: opts.offerOpen,
+    offerId: opts.offerId,
   };
   state.partyChat = [...(state.partyChat ?? []), message].slice(-40);
 }
 
-export function closeOffers(state: GameState, offer: PartyChatMessage['offer']): void {
+export function closeOffers(state: GameState, offer: PartyChatMessage['offer'], resolved?: string): void {
   state.partyChat = (state.partyChat ?? []).map((message) =>
-    message.offer === offer && message.offerOpen ? { ...message, offerOpen: false } : message,
+    message.offer === offer && message.offerOpen
+      ? { ...message, offerOpen: false, resolved: resolved ?? message.resolved }
+      : message,
   );
 }
 

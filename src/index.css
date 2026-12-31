@@ -896,7 +896,10 @@ input, select {
 .play-lock .mode-leader .dungeon-side .log { flex: 1 1 72px; max-height: 28%; }
 .play-lock .mode-leader .party-chat { flex: 0 0 auto; min-height: 168px; }
 .play-lock .mode-leader .map-help { display: none; }
-.chat-line { margin: 0.25rem 0; }
+.chat-line { margin: 0.25rem 0; display: grid; grid-template-columns: 28px minmax(0, 1fr); gap: 0.35rem; align-items: start; }
+.chat-body { min-width: 0; overflow-wrap: break-word; }
+.chat-avatar { width: 28px; height: 28px; display: block; }
+.town-party .ally-card { cursor: pointer; }
 .section-head { display: flex; justify-content: space-between; align-items: baseline; }
 .portrait-choice-row { align-items: center; }
 .point-rule { margin: 0.2rem 0 0.45rem; color: #f6ead2; }

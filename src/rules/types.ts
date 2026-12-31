@@ -513,6 +513,10 @@ export interface PartyChatMessage {
   /** Open offer the party can answer. */
   offer?: 'light' | 'identify' | 'torch';
   offerOpen?: boolean;
+  /** Ties the Yes/No buttons to one posted offer. */
+  offerId?: string;
+  /** Short line that replaces the buttons after the offer is answered. */
+  resolved?: string;
 }
 
 export interface IdentifyRequest {
@@ -523,6 +527,7 @@ export interface IdentifyRequest {
 }
 
 export interface LightOffer {
+  id?: string;
   mercId: string;
   spellId: string;
   manaCost: number;
@@ -559,6 +564,10 @@ export interface GameState {
   chest: ChestEncounter | null;
   loot: LootSession | null;
   pendingTransition: PendingTransition | null;
+  /** Known chest trap waiting on Open anyway, Disarm, or Cancel. */
+  pendingChestOpen?: { characterId: string; prompt: string } | null;
+  /** Trap result kept on screen after the chest gives way to loot. */
+  trapBanner?: string | null;
   /** Seconds allowed for each companion turn. 0 disables the timer. Host-chosen for later co-op. */
   turnTimerSeconds: number;
   playbackSpeed: PlaybackSpeed;
@@ -613,6 +622,7 @@ export type GameAction =
   | { type: 'ADD_CHARACTER'; character: Character; slotIndex?: number }
   | { type: 'REMOVE_CHARACTER'; characterId: string }
   | { type: 'REORDER_PARTY'; fromIndex: number; toIndex: number }
+  | { type: 'MOVE_PARTY'; fromIndex: number; toIndex: number }
   | { type: 'OPEN_CHARACTER_SELECT' }
   | { type: 'PLAY_HERO'; heroId: string }
   | { type: 'BEGIN_CREATE_HERO' }
@@ -651,7 +661,8 @@ export type GameAction =
   | { type: 'TURN'; dir: TurnDir }
   | { type: 'SEARCH' }
   | { type: 'DISARM'; characterId?: string }
-  | { type: 'OPEN_CHEST' }
+  | { type: 'OPEN_CHEST'; characterId?: string; confirmed?: boolean }
+  | { type: 'CANCEL_CHEST_OPEN' }
   | { type: 'INSPECT_CHEST' }
   | { type: 'DISARM_CHEST'; characterId?: string }
   | { type: 'UNLOCK_CHEST'; characterId: string }
@@ -693,7 +704,7 @@ export type GameAction =
   | { type: 'ACCEPT_IDENTIFY'; casterId: string }
   | { type: 'DECLINE_IDENTIFY' }
   | { type: 'SEND_CHAT'; text: string; fromId?: string }
-  | { type: 'ANSWER_LIGHT_OFFER'; accept: boolean }
+  | { type: 'ANSWER_LIGHT_OFFER'; accept: boolean; offerId?: string }
   | { type: 'ANSWER_TORCH_OFFER'; accept: boolean }
   | { type: 'SET_REDUCE_MOTION'; enabled: boolean }
   | { type: 'SET_AUTO_LIGHT'; characterId: string; enabled: boolean }

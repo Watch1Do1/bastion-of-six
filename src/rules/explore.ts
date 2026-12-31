@@ -656,6 +656,7 @@ export function castExplore(
       applyLight(run, spellId);
       if (run.lightKind !== 'torch' && run.torchBearerId) restoreTorchHand(next, run.torchBearerId);
       revealAround(run);
+      maybeOfferLight(next);
     }
     if (effect.type === 'detectSecret') {
       run.detectUntilStep = Math.max(run.detectUntilStep, run.steps + (effect.duration ?? 20));
@@ -819,6 +820,7 @@ export function useExploreItem(state: GameState, characterId: string, instanceId
       if (problem) ensureTorchBearer(next);
     }
     revealAround(next.dungeon);
+    maybeOfferLight(next);
     const profile = activeLight(next.dungeon);
     pushLog(
       next,
@@ -1068,9 +1070,32 @@ export function answerTorchOffer(state: GameState, accept: boolean): ActionResul
   return useExploreItem(next, holder.id, torch.instanceId, holder.id);
 }
 
+const LIGHT_OFFER_TORCH_STEPS = 10;
+
+function clearLightOffer(state: GameState, resolved?: string): void {
+  if (state.lightOffer?.open) state.lightOffer = { ...state.lightOffer, open: false };
+  closeOffers(state, 'light', resolved);
+}
+
+function lightCastBlock(state: GameState, casterId: string, spellId: string): string | null {
+  const caster = findMember(state.party, casterId);
+  const run = state.dungeon;
+  if (!caster || isFallen(caster)) return 'That companion cannot cast.';
+  const spell = SPELLS[spellId];
+  if (!spell) return 'That spell is not ready.';
+  if (caster.mp < spell.manaCost) return 'Not enough mana';
+  const readyAt = caster.utilityReadyAtStep[spellId] ?? 0;
+  if (run && run.steps < readyAt) return `${spell.name} is still settling.`;
+  if (run?.lightKind && run.lightUntilStep >= run.steps) {
+    const torchLow = run.lightKind === 'torch' && lightStepsLeft(run) <= LIGHT_OFFER_TORCH_STEPS;
+    if (!torchLow) return 'Already lit';
+  }
+  return null;
+}
+
 export function maybeOfferLight(state: GameState): void {
   const run = state.dungeon;
-  if (!run || state.screen !== 'dungeon') return;
+  if (!run || (state.screen !== 'dungeon' && state.screen !== 'chest' && state.screen !== 'loot')) return;
   if (state.lightOffer?.open) {
     const offered = findMember(state.party, state.lightOffer.mercId);
     if (!offered || isFallen(offered)) {
@@ -1079,9 +1104,9 @@ export function maybeOfferLight(state: GameState): void {
     }
   }
   const dark = !run.lightKind || run.lightUntilStep < run.steps;
-  const torchLow = run.lightKind === 'torch' && lightStepsLeft(run) <= 5;
+  const torchLow = run.lightKind === 'torch' && lightStepsLeft(run) <= LIGHT_OFFER_TORCH_STEPS;
   if (!dark && !torchLow) {
-    if (state.lightOffer?.open) state.lightOffer = { ...state.lightOffer, open: false };
+    clearLightOffer(state);
     return;
   }
   if (state.torchOffer?.open) return;
@@ -1107,35 +1132,58 @@ export function maybeOfferLight(state: GameState): void {
     state.log = cast.state.log;
     state.rngSeed = cast.state.rngSeed;
     state.rngCursor = cast.state.rngCursor;
+    clearLightOffer(state, 'Light cast');
     state.lightOffer = null;
     postChat(state, `${caster.name} casts ${spell.name} without being asked.`, { fromId: caster.id, kind: 'note' });
     pushLog(state, `${caster.name} casts ${spell.name} without being asked.`);
     return;
   }
-  if (state.lightOffer?.open && state.lightOffer.mercId === caster.id) return;
-  state.lightOffer = { mercId: caster.id, spellId, manaCost: spell.manaCost, open: true };
-  const text = `${caster.name}: Shall I cast ${spell.name}? (${spell.manaCost} MP)`;
-  postChat(state, text, { fromId: caster.id, kind: 'offer', offer: 'light', offerOpen: true });
+  const openChat = (state.partyChat ?? []).some((message) => message.offer === 'light' && message.offerOpen);
+  if (state.lightOffer?.open && state.lightOffer.mercId === caster.id && openChat) return;
+  clearLightOffer(state);
+  const offerId = `light_${caster.id}_${state.partyChat?.length ?? 0}_${state.rngCursor}_${run.steps}_${Date.now()}`;
+  state.lightOffer = { id: offerId, mercId: caster.id, spellId, manaCost: spell.manaCost, open: true };
+  const text = `Shall I cast ${spell.name}? (${spell.manaCost} MP)`;
+  postChat(state, text, { fromId: caster.id, kind: 'offer', offer: 'light', offerOpen: true, offerId });
   pushLog(state, text);
 }
 
-export function answerLightOffer(state: GameState, accept: boolean): ActionResult {
+export function answerLightOffer(state: GameState, accept: boolean, offerId?: string): ActionResult {
   const next = cloneState(state);
   const offer = next.lightOffer;
-  if (!offer?.open) return { state: next, events: [] };
-  next.lightOffer = { ...offer, open: false };
-  closeOffers(next, 'light');
+  const openMessages = (next.partyChat ?? []).filter((message) => message.offer === 'light' && message.offerOpen);
+  const clicked = offerId ? openMessages.find((message) => message.offerId === offerId || message.id === offerId) : openMessages[0];
+  if (!clicked && !offer?.open) {
+    clearLightOffer(next, accept ? 'Light cast' : 'Declined');
+    return { state: next, events: [] };
+  }
   if (!accept) {
-    postChat(next, 'The company leaves the light for now.', { kind: 'system' });
+    if (offer?.open) next.lightOffer = { ...offer, open: false };
+    closeOffers(next, 'light', 'Declined');
+    return { state: next, events: [event('light_declined')] };
+  }
+  const casterId = offer?.mercId ?? clicked?.fromId;
+  const spellId = offer?.spellId ?? 'mag_light';
+  if (!casterId) {
+    closeOffers(next, 'light', 'That companion cannot cast.');
     return { state: next, events: [] };
   }
-  const caster = findMember(next.party, offer.mercId);
-  if (!caster || isFallen(caster)) {
-    pushLog(next, 'That companion is fallen and cannot cast.');
-    maybeOfferLight(next);
-    return { state: next, events: [] };
+  const blocked = lightCastBlock(next, casterId, spellId);
+  if (blocked) {
+    if (offer?.open) next.lightOffer = { ...offer, open: false };
+    closeOffers(next, 'light', blocked);
+    pushLog(next, blocked);
+    return { state: next, events: [event('light_blocked', blocked)] };
   }
-  return castExplore(next, offer.mercId, offer.spellId);
+  if (offer?.open) next.lightOffer = { ...offer, open: false };
+  closeOffers(next, 'light', 'Light cast');
+  const cast = castExplore(next, casterId, spellId);
+  const caster = findMember(cast.state.party, casterId);
+  if (caster && !cast.state.log.some((line) => line.text.startsWith(`${caster.name} casts Light`))) {
+    pushLog(cast.state, `${caster.name} casts Light`);
+  }
+  maybeOfferLight(cast.state);
+  return cast;
 }
 
 export function orderMercSpell(state: GameState, casterId: string, spellId: string): ActionResult {

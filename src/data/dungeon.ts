@@ -1,4 +1,5 @@
-import type { TrapKind } from '../rules/types';
+import type { Facing, TrapKind } from '../rules/types';
+import { FACING_DELTA } from '../rules/types';
 
 export interface SecretDoor {
   id: string;
@@ -202,6 +203,29 @@ export function dungeonFeatureLabel(floor: number, tile: string): string | null 
 export function tileAt(floor: number, x: number, y: number): string {
   if (x < 0 || y < 0 || x >= 16 || y >= 16) return '#';
   return FLOOR_MAPS[floor][y][x];
+}
+
+export function isStairsTile(tile: string): boolean {
+  return tile === '>' || tile === '<' || tile === 'S' || tile === 'X';
+}
+
+/**
+ * Stairs sit on one fixed side of their cell.
+ * The default is the first wall in north, east, south, west order.
+ * A stairs cell with no wall uses north.
+ */
+export function stairsFacing(floor: number, x: number, y: number): Facing | null {
+  if (!isStairsTile(tileAt(floor, x, y))) return null;
+  for (const facing of [0, 1, 2, 3] as Facing[]) {
+    const delta = FACING_DELTA[facing];
+    if (tileAt(floor, x + delta.dx, y + delta.dy) === '#') return facing;
+  }
+  return 0;
+}
+
+/** Stairs draw only when the camera faces the side the stairs belong to. */
+export function stairsFaceCamera(floor: number, x: number, y: number, facing: Facing): boolean {
+  return stairsFacing(floor, x, y) === facing;
 }
 
 export function findStart(floor: number): { x: number; y: number } {

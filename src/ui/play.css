@@ -401,12 +401,16 @@
   gap: 0.35rem;
   align-items: start;
 }
-.play-lock .chat-line img {
+.play-lock .chat-line img,
+.play-lock .chat-avatar {
   width: 28px;
   height: 28px;
   object-fit: cover;
   border: 1px solid #8a7040;
 }
+.play-lock .chat-avatar { display: block; background: #1a1612; }
+.play-lock .chat-body { min-width: 0; overflow-wrap: break-word; }
+.play-lock .offer-resolved { margin-top: 0.2rem; color: #e6c56a; font-size: 0.82rem; }
 .play-lock .chat-line strong { color: #ffe7b0; }
 .play-lock .quick-replies { display: flex; flex-wrap: wrap; gap: 0.28rem; margin: 0.35rem 0; }
 .play-lock .quick-replies button {
@@ -992,3 +996,57 @@
   .play-lock .mode-battle .combat-panel { padding-bottom: 0.1rem; }
   .play-lock .mode-battle .spell-banner { padding: 0.2rem 0.4rem; }
 }
+
+.ally-card { cursor: pointer; }
+.ally-card.tone-poison { border-color: #3f9a55; box-shadow: inset 0 0 0 1px #3f9a55; }
+.ally-card.tone-wounded { border-color: #c4923a; }
+.ally-card.tone-critical { border-color: #c4453c; }
+.ally-card.tone-fallen img { filter: grayscale(1); }
+.ally-card.dragging { opacity: 0.45; }
+.ally-card.drop-target, .empty-slot.drop-target { outline: 2px solid #ffe08a; outline-offset: 1px; }
+.bar.hp.tone-wounded .fill { background: #d0893a; }
+.bar.hp.tone-critical .fill { background: #c4453c; }
+.bar.hp.tone-fallen .fill { background: #6d675f; }
+.status-icons { display: flex; flex-wrap: wrap; gap: 0.2rem; margin: 0.1rem 0; }
+.status-icon { font-size: 0.78rem; line-height: 1; }
+.ally-name { display: flex; align-items: center; justify-content: space-between; gap: 0.3rem; }
+.order-nudge { display: flex; gap: 0.15rem; }
+.order-nudge button { padding: 0 0.28rem; min-width: 1.4rem; }
+.row-label,
+.row-divider {
+  color: #f0d48a;
+  font-size: 0.72rem;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+}
+.row-divider {
+  margin: 0.15rem 0 0.1rem;
+  padding-top: 0.2rem;
+  border-top: 1px solid #8a7040;
+}
+.party-drag-ghost {
+  position: fixed;
+  z-index: 40;
+  pointer-events: none;
+  padding: 0.25rem 0.45rem;
+  background: #2a2118;
+  border: 1px solid #ffe08a;
+  color: #fff4dc;
+}
+.trap-banner {
+  margin: 0.4rem 0;
+  padding: 0.4rem 0.55rem;
+  border: 1px solid #c46a4a;
+  background: #2a1612;
+  color: #ffd2c8;
+}
+.confirm-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: grid;
+  place-items: center;
+  background: rgba(8, 6, 4, 0.62);
+}
+.confirm-modal .panel { width: min(420px, calc(100vw - 2rem)); }
+.offer-resolved { margin-top: 0.2rem; color: #e6c56a; font-size: 0.82rem; }
