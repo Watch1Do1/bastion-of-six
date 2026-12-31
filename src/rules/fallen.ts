@@ -295,7 +295,7 @@ export function expeditionLossPreview(state: GameState): ExpeditionLoss {
   for (const member of partyMembers(state.party)) member.inventory.forEach(consider);
   state.stash.forEach(consider);
   state.loot?.items.forEach(consider);
-  state.chest?.items.forEach(consider);
+  (state.chest?.sealedItems ?? state.chest?.items)?.forEach(consider);
   return {
     goldLost: lostGold,
     goldKept: keptGold,

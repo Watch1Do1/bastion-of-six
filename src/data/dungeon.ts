@@ -228,6 +228,14 @@ export function stairsFaceCamera(floor: number, x: number, y: number, facing: Fa
   return stairsFacing(floor, x, y) === facing;
 }
 
+/** Floor-1 exit uses the Hearthwatch arch. Other stairs use the up or down art. */
+export function stairsArtId(floor: number, tile: string): string | null {
+  if (tile === '>') return 'stairs_down';
+  if (tile === 'S' || tile === 'X' || (floor === 0 && tile === '<')) return 'exit_hearthwatch';
+  if (tile === '<') return 'stairs_up';
+  return null;
+}
+
 export function findStart(floor: number): { x: number; y: number } {
   const mark = floor === 0 ? 'S' : '<';
   for (let y = 0; y < 16; y++) {

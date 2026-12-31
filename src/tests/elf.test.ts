@@ -81,7 +81,8 @@ describe('paced combat', () => {
     expect(sawRoll).toBe(true);
     expect(state.combat?.result?.kind === 'victory' || state.combat?.result?.kind === 'defeat').toBe(true);
     if (state.combat?.result?.kind === 'victory') {
-      expect(state.combat.result.gold).toBeGreaterThan(0);
+      if (state.combat.result.coffer) expect(state.combat.result.gold).toBe(0);
+      else expect(state.combat.result.gold).toBeGreaterThan(0);
       const purseBefore = state.gold;
       state = applyAction(state, { type: 'ACK_COMBAT' }).state;
       expect(state.gold).toBe(purseBefore);

@@ -12,6 +12,12 @@ for (const [path, url] of Object.entries(modules)) {
 
 const images = new Map<string, HTMLImageElement>();
 const loading = new Set<string>();
+let imageOverride: ((id: string) => HTMLImageElement | null) | null = null;
+
+/** Test seam so a render check can supply a loaded image without a browser decode. */
+export function setArtImageOverride(fn: ((id: string) => HTMLImageElement | null) | null): void {
+  imageOverride = fn;
+}
 
 export type ArtGroup = 'common' | 'town' | 'dungeon';
 
@@ -88,6 +94,7 @@ export function artUrl(id: string): string | undefined {
 }
 
 export function artImage(id: string): HTMLImageElement | null {
+  if (imageOverride) return imageOverride(id);
   const ready = images.get(id);
   if (ready?.complete && ready.naturalWidth > 0) return ready;
   if (typeof Image === 'undefined') return null;

@@ -8,7 +8,7 @@ import { EARLY_GEAR_FIGHT, GEAR_DROUGHT_CAP, combatLootTable, encounterCategory,
 import { characterAccuracy, characterDefense, livingParty, partyWiped, slotOf } from './derived';
 import { FRONT_SLOTS } from './types';
 import { isFallen, needsBothHands, noteFoundGold, noteFoundItem, settleFallen } from './fallen';
-import { clearEquipNotice, equipBlockReason, noteEquipBlock } from './equip';
+import { clearEquipNotice, equipBlockReason, equipDisplacementNote, noteEquipBlock, noteEquipSwap } from './equip';
 import { equippedTemplate, refreshDerived } from './character';
 import { makeId } from './ids';
 import { findMember, mapParty, partyMembers, replaceMember } from './party';
@@ -177,9 +177,44 @@ export function beginLootSession(state: GameState, loot: LootSession): GameState
   return state;
 }
 
+export function chestHeldItems(chest: ChestEncounter): ItemInstance[] {
+  return chest.sealedItems ?? chest.items;
+}
+
+export function chestHeldGold(chest: ChestEncounter): number {
+  return chest.sealedGold ?? chest.gold;
+}
+
+/** What the victory panel may say before a coffer is opened. */
+export function victorySpoilsView(state: GameState): {
+  coffer: boolean;
+  gold: number | null;
+  items: ItemInstance[];
+  lines: string[];
+  action: string;
+} {
+  const result = state.combat?.result;
+  const coffer = !!(result?.coffer || state.chest?.kind === 'coffer');
+  if (coffer) {
+    return {
+      coffer: true,
+      gold: null,
+      items: [],
+      lines: ['A coffer was left behind'],
+      action: 'Open the coffer',
+    };
+  }
+  const gold = state.loot?.gold ?? result?.gold ?? 0;
+  const items = state.loot?.items ?? [];
+  const lines = [`${gold} gold`, ...items.map((item) => itemLabel(item))];
+  if (!items.length) lines.push('Nothing else is lying out.');
+  return { coffer: false, gold, items, lines, action: 'Search the spoils' };
+}
+
 export function prepareCombatSpoils(state: GameState): void {
   const combat = state.combat;
   if (!combat || !combat.result || combat.result.kind !== 'victory') return;
+  if (state.chest || state.loot) return;
   const floor = state.dungeon?.floorIndex ?? 0;
   const category = encounterCategory(combat.enemies.map((e) => e.templateId));
   const table = combatLootTable(floor, category, combat.isBoss);
@@ -219,11 +254,12 @@ export function prepareCombatSpoils(state: GameState): void {
     }
   }
   const monsterGold = combat.enemies.reduce((sum, e) => sum + e.gold, 0);
+  const purseGold = monsterGold + rolled.gold;
   combat.result.coffer = coffer;
-  combat.result.gold = monsterGold + rolled.gold;
+  combat.result.gold = coffer ? 0 : purseGold;
   state.loot = {
     title: combat.result.coffer ? 'The coffer is opened' : 'A purse is counted',
-    gold: combat.result.gold,
+    gold: purseGold,
     items: combat.result.coffer ? rolled.items : rolled.items.filter((item) => !itemIsGear(item)).slice(0, 1),
     revealedCount: 0,
     phase: 'gold',
@@ -241,8 +277,10 @@ export function prepareCombatSpoils(state: GameState): void {
       locked: false,
       lockKnown: false,
       unlocked: true,
-      gold: combat.result.gold,
-      items: rolled.items,
+      gold: 0,
+      items: [],
+      sealedGold: purseGold,
+      sealedItems: rolled.items,
       log: ['The fallen leave a coffer behind.'],
       afterBoss: combat.isBoss,
     };
@@ -457,8 +495,8 @@ function openEncounterChest(state: GameState, characterId?: string, confirmed = 
   }
   beginLootSession(state, {
     title: chest.kind === 'coffer' ? 'The coffer yields its goods' : `${chest.title} is opened`,
-    gold: chest.gold,
-    items: chest.items,
+    gold: chestHeldGold(chest),
+    items: chestHeldItems(chest),
     revealedCount: 0,
     phase: 'gold',
     assignments: {},
@@ -528,11 +566,13 @@ export function equipLoot(state: GameState, instanceId: string): ActionResult {
   if (!character.inventory.some((i) => i.instanceId === instanceId)) {
     character.inventory.push(item);
   }
+  const swapNote = equipDisplacementNote(character, item);
   if (needsBothHands(item) || tmpl.twoHanded) delete character.equipment.offHand;
   if (tmpl.category === 'weapon') character.equipment.mainHand = instanceId;
   if (tmpl.category === 'armor') character.equipment.armor = instanceId;
   if (tmpl.category === 'offhand') character.equipment.offHand = instanceId;
   clearEquipNotice(next);
+  noteEquipSwap(next, character.id, instanceId, swapNote);
   const grown = refreshDerived(character);
   grown.hp = Math.min(grown.maxHp, character.hp + Math.max(0, grown.maxHp - character.maxHp));
   grown.mp = Math.min(grown.maxMp, character.mp + Math.max(0, grown.maxMp - character.maxMp));

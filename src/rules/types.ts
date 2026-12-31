@@ -305,6 +305,9 @@ export interface ChestEncounter {
   unlocked?: boolean;
   gold: number;
   items: ItemInstance[];
+  /** Coffer contents stay here until the lid is opened. Visible gold and items stay empty before that. */
+  sealedGold?: number;
+  sealedItems?: ItemInstance[];
   log: string[];
   afterBoss: boolean;
 }
@@ -599,6 +602,12 @@ export interface GameState {
     reason: string;
     torch: boolean;
     fromLoot: boolean;
+  } | null;
+  /** Inline note when equipping stows something else. */
+  equipSwapNote?: {
+    characterId: string;
+    instanceId: string;
+    text: string;
   } | null;
 }
 

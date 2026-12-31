@@ -28,7 +28,6 @@ import {
 } from '../data/attributes';
 import { abilitiesFor, abilityEffectText } from '../data/abilities';
 import { martialAbilityBlockReason } from '../rules/combat';
-import { pathPreviewFor } from '../data/paths';
 import { partyLeader } from '../rules/leader';
 import { TEMPLE_UNCURSE_COST } from '../data/town';
 import { createTitleState } from '../rules/newGame';
@@ -36,9 +35,9 @@ import { hasSave, loadFromLocalStorage, saveToLocalStorage } from '../rules/save
 import { characterAccuracy, characterDefense, slotOf } from '../rules/derived';
 import { campAmbushChance } from '../rules/resources';
 import { canCampHere, fightAccuracyNotes, isFallen, oneHandedBackup, partyLit, watchedAmbushChance } from '../rules/fallen';
-import { lightCastChoices, torchPassChoices } from '../rules/equip';
+import { equippedTag, inventoryWithEquippedFirst, lightCastChoices, torchPassChoices, wornSlotOf } from '../rules/equip';
 import { DRAUGHT_PRICE } from '../data/revival';
-import { gearCompare } from '../rules/loot';
+import { gearCompare, victorySpoilsView } from '../rules/loot';
 import type { Character, CombatImpact, DisciplineId, GameAction, GameState, HumanClassId, ItemInstance, RaceId } from '../rules/types';
 import { tileAt } from '../data/dungeon';
 import { activeLight, lightStepCount, lightStepsLeft, lightStepsPhrase } from '../rules/explore';
@@ -129,6 +128,16 @@ function EquipNotice({
         </div>
       )}
     </div>
+  );
+}
+
+function EquipSwapNote({ state, instanceId }: { state: GameState; instanceId: string }) {
+  const note = state.equipSwapNote;
+  if (!note || note.instanceId !== instanceId) return null;
+  return (
+    <p className="equip-swap-note" role="status">
+      {note.text}
+    </p>
   );
 }
 
@@ -1451,15 +1460,19 @@ function Town({
                   );
                 })}
                 <h3>Pack</h3>
-                {selected.inventory.map((item) => (
-                  <div className="equip-row" key={item.instanceId}>
+                {inventoryWithEquippedFirst(selected).map((item) => {
+                  const tag = equippedTag(selected, item.instanceId);
+                  const slot = wornSlotOf(selected, item.instanceId);
+                  return (
+                  <div className={`equip-row${tag ? ' equipped' : ''}`} key={item.instanceId}>
                     <div className="menu-item">
-                      <span className={`${rarityClass(item)} store-ware`}>
+                      <span className={`${rarityClass(item)} store-ware${tag ? ' equipped-name' : ''}`}>
                         {itemIconUrl(item.templateId, item.quantity) && (
                           <img className="item-icon" src={itemIconUrl(item.templateId, item.quantity)} alt="" />
                         )}
                         {itemLabel(item)} ×{item.quantity}
                         {item.isIdentified ? ` · ${RARITY_LABEL[resolveItem(item).rarity]}` : ' · Unknown'}
+                        {tag && <span className="equip-slot-tag">{tag}</span>}
                       </span>
                       <span className="row">
                         {!item.isIdentified && (
@@ -1476,11 +1489,13 @@ function Town({
                             Identify ({IDENTIFY_COST[resolveItem(item).rarity]} gp)
                           </button>
                         )}
-                        {itemIsGear(item) && !Object.values(selected.equipment).includes(item.instanceId) && (
+                        {tag && slot ? (
+                          <button onClick={() => act({ type: 'UNEQUIP', characterId: selected.id, slot })}>Unequip</button>
+                        ) : itemIsGear(item) ? (
                           <button onClick={() => act({ type: 'EQUIP', characterId: selected.id, instanceId: item.instanceId })}>
                             Equip
                           </button>
-                        )}
+                        ) : null}
                         <button
                           onClick={() =>
                             act({ type: 'STORE_SELL', instanceId: item.instanceId, characterId: selected.id })
@@ -1491,8 +1506,10 @@ function Town({
                       </span>
                     </div>
                     <EquipNotice state={state} act={act} instanceId={item.instanceId} />
+                    <EquipSwapNote state={state} instanceId={item.instanceId} />
                   </div>
-                ))}
+                  );
+                })}
               </>
             )}
             {state.townBuilding === 'training' && <HallTraining state={state} act={act} />}
@@ -3003,30 +3020,34 @@ function CombatResultPanel({
   const result = state.combat?.result;
   if (!result) return null;
   const victory = result.kind === 'victory';
-  const loot = state.loot;
-  const coffer = !!(result.coffer || state.chest);
-  const art = chestArtUrl('coffer');
-  const finds = loot?.items ?? [];
+  const spoils = victory ? victorySpoilsView(state) : null;
+  const art = spoils?.coffer ? chestArtUrl('coffer') : chestArtUrl('chest');
   return (
     <div className={`combat-result-panel${victory ? '' : ' defeat'}`} role="dialog" aria-label={victory ? 'Victory' : 'Defeat'}>
       <h2>{victory ? 'Victory' : 'Defeat'}</h2>
-      {victory ? (
+      {victory && spoils ? (
         <>
           <p className="result-foes">{result.fallenEnemies.join(', ') || 'The foe'} defeated.</p>
           <p className="result-xp">{result.xpEach} XP each</p>
           <div className="result-spoils">
             {art && <img src={art} alt="" />}
             <div>
-              <b>{coffer ? 'A coffer remains' : 'A purse can be counted'}</b>
-              <span>{result.gold} gold</span>
-              {finds.length > 0 ? (
-                <ul>
-                  {finds.map((item) => (
-                    <li key={item.instanceId}>{itemLabel(item)}</li>
-                  ))}
-                </ul>
+              {spoils.coffer ? (
+                <b>A coffer was left behind</b>
               ) : (
-                <span>No extra goods in the purse.</span>
+                <>
+                  <b>A purse can be counted</b>
+                  <span>{spoils.gold} gold</span>
+                  {spoils.items.length > 0 ? (
+                    <ul>
+                      {spoils.items.map((item) => (
+                        <li key={item.instanceId}>{itemLabel(item)}</li>
+                      ))}
+                    </ul>
+                  ) : (
+                    <span>Nothing else is lying out.</span>
+                  )}
+                </>
               )}
             </div>
           </div>
@@ -3042,7 +3063,7 @@ function CombatResultPanel({
         </p>
       )}
       <button className="primary result-continue" onClick={() => act({ type: 'ACK_COMBAT' })}>
-        Continue
+        {victory && spoils ? spoils.action : 'Continue'}
       </button>
     </div>
   );
@@ -3438,7 +3459,6 @@ function CharacterSheet({
                 <p key={key} className="sheet-note">{ATTRIBUTE_HELP[key]}</p>
               ))}
             </div>
-            <PathPreview character={selected} />
             <h3>Equipped</h3>
             {(['mainHand', 'offHand', 'armor'] as const).map((slotName) => {
               const item = equipped(slotName);
@@ -3492,20 +3512,26 @@ function CharacterSheet({
                   : `Field trained. Finish the lesson at the Sixfold Hall for {hallFinishFee(selected)} gp.`}
               </p>
             )}
-            {selected.inventory.map((item) => (
-              <div className="equip-row" key={item.instanceId}>
+            {inventoryWithEquippedFirst(selected).map((item) => {
+              const tag = equippedTag(selected, item.instanceId);
+              const slot = wornSlotOf(selected, item.instanceId);
+              return (
+              <div className={`equip-row${tag ? ' equipped' : ''}`} key={item.instanceId}>
               <div className="menu-item">
-                <span className={`${rarityClass(item)} store-ware`}>
+                <span className={`${rarityClass(item)} store-ware${tag ? ' equipped-name' : ''}`}>
                   {itemIconUrl(item.templateId, item.quantity) && (
                     <img className="item-icon" src={itemIconUrl(item.templateId, item.quantity)} alt="" />
                   )}
                   <span className="sheet-ink">{itemLabel(item)}</span> ×{item.quantity}
+                  {tag && <span className="equip-slot-tag">{tag}</span>}
                 </span>
                 {canManage && (
                   <span className="row">
-                    {itemIsGear(item) && !Object.values(selected.equipment).includes(item.instanceId) && (
+                    {tag && slot ? (
+                      <button onClick={() => act({ type: 'UNEQUIP', characterId: selected.id, slot })}>Unequip</button>
+                    ) : itemIsGear(item) ? (
                       <button onClick={() => act({ type: 'EQUIP', characterId: selected.id, instanceId: item.instanceId })}>Equip</button>
-                    )}
+                    ) : null}
                     {resolveItem(item).usableInExploration && (
                       <button
                         onClick={() =>
@@ -3550,8 +3576,10 @@ function CharacterSheet({
                 )}
               </div>
               <EquipNotice state={state} act={act} instanceId={item.instanceId} />
+              <EquipSwapNote state={state} instanceId={item.instanceId} />
               </div>
-            ))}
+              );
+            })}
             <h3>Spells</h3>
             <p className="sheet-ink">{selected.knownSpellIds.map((id) => SPELLS[id]?.name ?? id).join(', ') || 'None'}</p>
           </div>
@@ -3770,25 +3798,6 @@ function HallTraining({ state, act }: { state: GameState; act: (a: GameAction) =
   );
 }
 
-function PathPreview({ character }: { character: Character }) {
-  const paths = pathPreviewFor(character);
-  if (!paths.length) return null;
-  return (
-    <div className="path-preview">
-      <h3>Coming later</h3>
-      <p className="muted">Promotion paths and auras are shown here only. They are not open yet. Auras will touch the 2×3 neighbors: beside you, and the slot in front or behind.</p>
-      {paths.map((path) => (
-        <div key={path.id} className="path-card">
-          <strong>{path.name}</strong>
-          <p className="muted">{path.focus}</p>
-          {path.auras.map((aura) => (
-            <p key={aura.name} className="muted">{aura.name}: {aura.effect}</p>
-          ))}
-        </div>
-      ))}
-    </div>
-  );
-}
 
 function RespecPanel({ character, act }: { character: Character; act: (a: GameAction) => void }) {
   const [attrs, setAttrs] = useState(() => suggestedBuild(character.race, character.baseClass, character.disciplines[0]));
@@ -4023,19 +4032,24 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
           <strong>{goldShown}</strong>
         </div>
         <div className="loot-reveal-list">
-          {shownItems.map((item, i) => (
+          {shownItems.map((item, i) => {
+            const holder = partyMembers(state.party).find((member) => member.inventory.some((piece) => piece.instanceId === item.instanceId));
+            const tag = holder ? equippedTag(holder, item.instanceId) : null;
+            return (
             <button
               key={item.instanceId}
-              className={`loot-card ${rarityClass(item)} ${current?.instanceId === item.instanceId ? 'active' : ''}`}
+              className={`loot-card ${rarityClass(item)} ${current?.instanceId === item.instanceId ? 'active' : ''}${tag ? ' equipped' : ''}`}
               onClick={() => setSelectedItem(item.instanceId)}
               style={{ animationDelay: `${i * 40}ms` }}
             >
               <strong>{itemLabel(item)}</strong>
               <span>
                 {item.isIdentified ? RARITY_LABEL[resolveItem(item).rarity] : 'Unidentified'}
+                {tag ? ` · ${tag}` : ''}
               </span>
             </button>
-          ))}
+            );
+          })}
           {loot.phase === 'items' && loot.revealedCount < loot.items.length && (
             <div className="loot-card pending">Something else waits in the dark…</div>
           )}
@@ -4086,12 +4100,21 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
             ))}
           </select>
         </label>
-        {current && (
-          <div className={`loot-card ${rarityClass(current)}`}>
+        {current && (() => {
+          const holder = comparer && comparer.inventory.some((piece) => piece.instanceId === current.instanceId) ? comparer : partyMembers(state.party).find((member) => member.inventory.some((piece) => piece.instanceId === current.instanceId));
+          const tag = holder ? equippedTag(holder, current.instanceId) : null;
+          const slot = holder ? wornSlotOf(holder, current.instanceId) : null;
+          return (
+          <div className={`loot-card ${rarityClass(current)}${tag ? ' equipped' : ''}`}>
             <strong>{itemLabel(current)}</strong>
             <span>{current.isIdentified ? RARITY_LABEL[resolveItem(current).rarity] : 'Unknown until identified'}</span>
+            {tag && <span className="equip-slot-tag">{tag}</span>}
+            {tag && slot && holder && (
+              <button onClick={() => act({ type: 'UNEQUIP', characterId: holder.id, slot })}>Unequip</button>
+            )}
           </div>
-        )}
+          );
+        })()}
         {comparison && (
           <ul className="delta-list">
             {comparison.lines.map((line) => {
@@ -4152,6 +4175,7 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
           </div>
         )}
         {current && <EquipNotice state={state} act={act} instanceId={current.instanceId} />}
+        {current && <EquipSwapNote state={state} instanceId={current.instanceId} />}
         <PartyStrip state={state} act={act} collapseEmpty />
       </aside>
     </div>

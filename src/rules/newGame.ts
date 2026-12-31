@@ -40,6 +40,7 @@ export function createTitleState(seed: number, now: number): GameState {
     torchOffer: null,
     reduceMotion: false,
     equipNotice: null,
+    equipSwapNote: null,
   };
 }
 

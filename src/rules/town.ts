@@ -26,7 +26,7 @@ import { scrapValue } from './carry';
 import { finishFieldTraining, grantFullLevel } from './training';
 import { heroFallen, partyWiped } from './derived';
 import { chooseTorchBearer, clearWeakened, ensureExpeditionLedger, isFallen, needsBothHands, snapshotExpedition } from './fallen';
-import { clearEquipNotice, equipBlockReason, equipSlot, noteEquipBlock } from './equip';
+import { clearEquipNotice, equipBlockReason, equipDisplacementNote, equipSlot, noteEquipBlock, noteEquipSwap } from './equip';
 import { REVIVE_ITEM_ID } from '../data/revival';
 
 export function enterBuilding(state: GameState, building: TownBuilding): ActionResult {
@@ -218,9 +218,11 @@ export function equipItem(state: GameState, characterId: string, instanceId: str
     noteEquipBlock(next, character.id, instanceId, block ?? { reason: 'That cannot be equipped.', torch: false }, false);
     return { state: next, events: [] };
   }
+  const swapNote = equipDisplacementNote(character, item);
   if (tmpl.twoHanded || needsBothHands(item)) delete character.equipment.offHand;
   character.equipment[slot] = instanceId;
   clearEquipNotice(next);
+  noteEquipSwap(next, character.id, instanceId, swapNote);
   const grown = refreshDerived(character);
   grown.hp = Math.min(grown.maxHp, Math.max(character.hp, character.hp + Math.max(0, grown.maxHp - character.maxHp)));
   grown.mp = Math.min(grown.maxMp, character.mp + Math.max(0, grown.maxMp - character.maxMp));
@@ -238,6 +240,7 @@ export function unequipItem(state: GameState, characterId: string, slot: 'mainHa
     if (worn?.isIdentified && resolveItem(worn).cursed) return c;
     const equipment = { ...c.equipment };
     delete equipment[slot];
+    next.equipSwapNote = null;
     const grown = refreshDerived({ ...c, equipment });
     grown.hp = Math.min(grown.maxHp, c.hp);
     grown.mp = Math.min(grown.maxMp, c.mp);

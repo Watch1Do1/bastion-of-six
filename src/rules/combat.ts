@@ -458,13 +458,13 @@ function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
   combatLog(
     state,
     spoils.coffer
-      ? `Victory. ${share} XP each. A coffer remains.`
+      ? `Victory. ${share} XP each.`
       : `Victory. ${share} XP each. A purse can be counted.`,
   );
   if (combat.isBoss) {
     state.bossDefeated = true;
     state.pendingBossVictory = true;
-    combatLog(state, 'The Warden falls. The ossuary still holds a coffer.');
+    combatLog(state, 'The Warden falls.');
     events.push(event('boss_defeated', 'The Warden of the Ossuary is slain.'));
   }
   state.screen = 'combat';

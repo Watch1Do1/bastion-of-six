@@ -8,7 +8,7 @@ import { createCharacter, knownSpellsFor } from '../rules/character';
 import { beginCombat } from '../rules/combat';
 import { createDungeonRun } from '../rules/explore';
 import { generateGear, itemIsGear, resolveItem } from '../rules/gear';
-import { prepareCombatSpoils, rollLootContents } from '../rules/loot';
+import { chestHeldItems, prepareCombatSpoils, rollLootContents } from '../rules/loot';
 import type { RngState } from '../rules/rng';
 
 function createRng(seed: number): RngState {
@@ -259,7 +259,7 @@ describe('generated gear and drop rates', () => {
           fallenAllies: [],
         };
         prepareCombatSpoils(state);
-        const items = state.chest?.items ?? state.loot?.items ?? [];
+        const items = (state.chest ? chestHeldItems(state.chest) : null) ?? state.loot?.items ?? [];
         const gear = items.filter(itemIsGear);
         fights += 1;
         if (gear.length) {
@@ -318,7 +318,7 @@ describe('generated gear and drop rates', () => {
         fallenAllies: [],
       };
       prepareCombatSpoils(state);
-      const items = state.chest?.items ?? [];
+      const items = state.chest ? chestHeldItems(state.chest) : [];
       const gear = items.filter(itemIsGear);
       expect(state.combat?.result?.coffer).toBe(true);
       expect(gear.length).toBeGreaterThan(0);
@@ -374,7 +374,7 @@ describe('progression sanity', () => {
           fallenAllies: [],
         };
         prepareCombatSpoils(state);
-        const items = state.chest?.items ?? state.loot?.items ?? [];
+        const items = (state.chest ? chestHeldItems(state.chest) : null) ?? state.loot?.items ?? [];
         if (items.some(itemIsGear)) gear += 1;
         state.chest = null;
         state.loot = null;

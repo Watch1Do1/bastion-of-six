@@ -235,6 +235,7 @@ export function deserializeState(raw: string): GameState {
   if (parsed.torchOffer === undefined) parsed.torchOffer = null;
   if (parsed.reduceMotion === undefined) parsed.reduceMotion = false;
   parsed.equipNotice = null;
+  if (parsed.equipSwapNote === undefined) parsed.equipSwapNote = null;
   if (parsed.chest) {
     parsed.chest.locked = !!parsed.chest.locked;
     parsed.chest.lockKnown = !!parsed.chest.lockKnown;

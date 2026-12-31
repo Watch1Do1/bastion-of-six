@@ -496,6 +496,51 @@
 }
 .town-notice p { margin: 0; }
 .equip-row { display: flex; flex-direction: column; gap: 0.2rem; }
+.equip-row.equipped,
+.loot-card.equipped {
+  border-left: 4px solid #8b1e2d;
+  background: rgba(139, 30, 45, 0.14);
+  padding-left: 0.4rem;
+}
+.equip-row.equipped .equipped-name,
+.equip-row.equipped .sheet-ink,
+.loot-card.equipped strong {
+  color: #8b1e2d;
+  font-weight: 700;
+}
+.equip-slot-tag {
+  display: inline-block;
+  margin-left: 0.35rem;
+  padding: 0.02rem 0.35rem;
+  border: 1px solid #8b1e2d;
+  color: #8b1e2d;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  vertical-align: middle;
+}
+.equip-swap-note {
+  margin: 0.1rem 0 0.3rem;
+  color: #8b1e2d;
+  font-size: 0.82rem;
+}
+.character-sheet.parchment .equip-row.equipped {
+  background: rgba(139, 30, 45, 0.12);
+}
+.character-sheet.parchment .equip-swap-note { color: #7a1826; }
+.character-sheet .equip-row .menu-item {
+  flex-direction: column;
+  align-items: stretch;
+  gap: 0.18rem;
+}
+.character-sheet .equip-row .store-ware {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.2rem 0.35rem;
+}
+.character-sheet .equip-row .sheet-ink { white-space: nowrap; }
+.character-sheet .equip-row .row { flex-wrap: wrap; }
 .equip-notice {
   margin: 0.15rem 0 0.35rem;
   padding: 0.35rem 0.5rem;

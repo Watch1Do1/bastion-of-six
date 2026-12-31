@@ -1,4 +1,4 @@
-import { CHESTS, dungeonFeatureLabel, isStairsTile, stairsFaceCamera, tileAt } from '../data/dungeon';
+import { CHESTS, dungeonFeatureLabel, isStairsTile, stairsArtId, stairsFaceCamera, tileAt } from '../data/dungeon';
 import { materialForFloor } from '../data/materials';
 import { activeLight, isSecretClosed, isWalkable } from '../rules/explore';
 import type { DungeonRun, Facing, GameState } from '../rules/types';
@@ -359,74 +359,103 @@ function drawSpriteOnFloor(
   ctx.restore();
 }
 
-function fillQuad(ctx: CanvasRenderingContext2D, quad: [Pt, Pt, Pt, Pt], fill: string) {
-  ctx.beginPath();
-  ctx.moveTo(quad[0].x, quad[0].y);
-  ctx.lineTo(quad[1].x, quad[1].y);
-  ctx.lineTo(quad[2].x, quad[2].y);
-  ctx.lineTo(quad[3].x, quad[3].y);
-  ctx.closePath();
-  ctx.fillStyle = fill;
-  ctx.fill();
+function quadBounds(quad: [Pt, Pt, Pt, Pt]): { x: number; y: number; w: number; h: number } {
+  const xs = quad.map((p) => p.x);
+  const ys = quad.map((p) => p.y);
+  const x = Math.min(...xs);
+  const y = Math.min(...ys);
+  return { x, y, w: Math.max(...xs) - x, h: Math.max(...ys) - y };
 }
 
-/** Down stairs are a floor opening. Up stairs rise against the wall the stairs face. */
-function drawStairsGeometry(
+function lightSprite(
   ctx: CanvasRenderingContext2D,
-  down: boolean,
+  image: HTMLImageElement,
+  dx: number,
+  dy: number,
+  dw: number,
+  dh: number,
+  bright: number,
+  kind: LightKind,
+) {
+  if (dw < 4 || dh < 4) return;
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(dx, dy, dw, dh);
+  ctx.clip();
+  ctx.globalAlpha = Math.max(0.28, Math.min(1, bright));
+  ctx.drawImage(image, dx, dy, dw, dh);
+  const channel = Math.min(1, Math.max(0.22, bright));
+  ctx.globalCompositeOperation = 'multiply';
+  ctx.globalAlpha = 1;
+  ctx.fillStyle = `rgb(${Math.round(channel * 255)}, ${Math.round(channel * 255)}, ${Math.round(channel * 255)})`;
+  ctx.fillRect(dx, dy, dw, dh);
+  if (bright > 1) {
+    ctx.globalCompositeOperation = 'screen';
+    ctx.globalAlpha = Math.min(0.24, (bright - 1) * 0.5);
+    ctx.fillStyle = kind === 'torch' ? '#ffb15a' : kind === 'light' ? '#fff4d8' : '#d5e4ee';
+    ctx.fillRect(dx, dy, dw, dh);
+  }
+  ctx.restore();
+}
+
+/**
+ * Up stairs and the Hearthwatch exit are an arch with steps against the facing wall.
+ * Down stairs are an opening in the floor. Both use the loaded art, lit by the current light.
+ */
+function drawStairsArt(
+  ctx: CanvasRenderingContext2D,
+  floorIndex: number,
+  tile: string,
   depth: number,
   lat: number,
   w: number,
   h: number,
-  alpha: number,
+  bright: number,
+  kind: LightKind,
 ) {
-  const floor = floorQuad(lat, depth, w, h);
-  ctx.save();
-  ctx.globalAlpha = alpha;
-  if (down) {
-    const hole: [Pt, Pt, Pt, Pt] = [
-      bilerp(floor, 0.28, 0.38),
-      bilerp(floor, 0.72, 0.38),
-      bilerp(floor, 0.78, 0.86),
-      bilerp(floor, 0.22, 0.86),
-    ];
-    fillQuad(ctx, hole, 'rgba(6, 7, 10, 0.92)');
-    ctx.strokeStyle = 'rgba(196, 168, 112, 0.7)';
-    ctx.lineWidth = 1.5;
-    ctx.stroke();
-    for (let step = 1; step <= 3; step++) {
-      const v = 0.42 + step * 0.12;
-      const left = bilerp(floor, 0.32, v);
-      const right = bilerp(floor, 0.68, v);
-      ctx.beginPath();
-      ctx.moveTo(left.x, left.y);
-      ctx.lineTo(right.x, right.y);
-      ctx.strokeStyle = `rgba(18, 16, 14, ${0.85 - step * 0.12})`;
-      ctx.stroke();
+  const id = stairsArtId(floorIndex, tile);
+  const image = id ? artImage(id) : null;
+  if (!image || !image.complete || image.naturalWidth <= 0) return;
+  const aspect = image.naturalWidth / Math.max(1, image.naturalHeight);
+  if (depth === 0 && tile !== '>') {
+    const wall = frontQuad(lat, 1, w, h);
+    const box = quadBounds(wall);
+    let dh = box.h * 0.9;
+    let dw = dh * aspect;
+    if (dw > box.w * 0.74) {
+      dw = box.w * 0.74;
+      dh = dw / aspect;
     }
-  } else {
-    for (let step = 0; step < 4; step++) {
-      const near = 0.42 + step * 0.12;
-      const far = near + 0.1;
-      const band: [Pt, Pt, Pt, Pt] = [
-        bilerp(floor, 0.22, far),
-        bilerp(floor, 0.78, far),
-        bilerp(floor, 0.78, near),
-        bilerp(floor, 0.22, near),
-      ];
-      const shade = 92 + step * 16;
-      fillQuad(ctx, band, `rgb(${shade}, ${shade - 18}, ${shade - 36})`);
-    }
-    const wall = frontQuad(lat, depth + 1, w, h);
-    const rise: [Pt, Pt, Pt, Pt] = [
-      bilerp(wall, 0.28, 0.42),
-      bilerp(wall, 0.72, 0.42),
-      bilerp(wall, 0.72, 0.78),
-      bilerp(wall, 0.28, 0.78),
-    ];
-    fillQuad(ctx, rise, 'rgba(48, 40, 32, 0.55)');
+    const dx = box.x + (box.w - dw) / 2;
+    const dy = box.y + box.h - dh;
+    lightSprite(ctx, image, dx, dy, dw, dh, bright, kind);
+    return;
   }
-  ctx.restore();
+  if (depth === 0 && tile === '>') {
+    const floor = floorQuad(lat, 0, w, h);
+    const opening: [Pt, Pt, Pt, Pt] = [
+      bilerp(floor, 0.18, 0.34),
+      bilerp(floor, 0.82, 0.34),
+      bilerp(floor, 0.86, 0.94),
+      bilerp(floor, 0.14, 0.94),
+    ];
+    ctx.save();
+    clipQuad(ctx, opening);
+    drawImagePatch(ctx, image, image.naturalWidth, image.naturalHeight, opening, 0, 0, 1, 1);
+    const box = quadBounds(opening);
+    const channel = Math.min(1, Math.max(0.22, bright));
+    ctx.globalCompositeOperation = 'multiply';
+    ctx.fillStyle = `rgb(${Math.round(channel * 255)}, ${Math.round(channel * 255)}, ${Math.round(channel * 255)})`;
+    ctx.fillRect(box.x, box.y, box.w, box.h);
+    ctx.restore();
+    return;
+  }
+  const foot = project(lat, 1, depth + 0.72, w, h);
+  const head = project(lat, -1, depth + 0.72, w, h);
+  const span = Math.max(8, foot.y - head.y);
+  const dh = span * (tile === '>' ? 0.7 : 0.86);
+  const dw = dh * aspect;
+  lightSprite(ctx, image, foot.x - dw / 2, foot.y - dh, dw, dh, bright, kind);
 }
 
 function drawCellFeature(
@@ -448,7 +477,7 @@ function drawCellFeature(
   const span = Math.max(8, foot.y - head.y);
   const alpha = Math.max(0.22, Math.min(1, bright));
   if (isStairsTile(tile) && stairsFaceCamera(run.floorIndex, cell.x, cell.y, run.facing)) {
-    drawStairsGeometry(ctx, tile === '>', depth, lat, w, h, alpha);
+    drawStairsArt(ctx, run.floorIndex, tile, depth, lat, w, h, bright, kind);
   }
   if (tile === 'D') {
     drawSpriteOnFloor(ctx, artImage('door_wood'), foot.x, foot.y, span * 0.86, alpha);
