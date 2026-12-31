@@ -2,6 +2,9 @@ node_modules/
 dist/
 coverage/
 .DS_Store
+Thumbs.db
+Desktop.ini
+ehthumbs.db
 *.log
 .env*
 !.env.example
