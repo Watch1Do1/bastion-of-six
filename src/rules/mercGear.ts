@@ -5,6 +5,7 @@ import { needsBothHands } from './fallen';
 import { findMember, partyMembers, replaceMember } from './party';
 import { postChat } from './partyChat';
 import { pushLog } from './stateUtil';
+import { ARROW_TEMPLATE, arrowCount, carriesBow, isBowItem } from './ammo';
 import type { Character, GameState, ItemInstance } from './types';
 
 function avgDamage(item: ItemInstance): number {
@@ -14,6 +15,7 @@ function avgDamage(item: ItemInstance): number {
 
 function weaponScore(character: Character, item: ItemInstance): number {
   const view = resolveItem(item);
+  if (isBowItem(item) && arrowCount(character) < 1) return 0;
   let score = avgDamage(item);
   const role = character.mercRole;
   const name = `${view.name} ${item.templateId}`.toLowerCase();
@@ -81,7 +83,11 @@ export function mercWouldUpgrade(state: GameState, character: Character, item: I
 
 export function mercUpgradeHint(state: GameState, item: ItemInstance): string | null {
   const names = partyMembers(state.party)
-    .filter((member) => member.mercRole && !member.dead && mercWouldUpgrade(state, member, item))
+    .filter((member) => {
+      if (!member.mercRole || member.dead) return false;
+      if (item.templateId === ARROW_TEMPLATE) return carriesBow(member);
+      return mercWouldUpgrade(state, member, item);
+    })
     .map((member) => member.name);
   if (!names.length) return null;
   if (names.length === 1) return `${names[0]} could use this`;

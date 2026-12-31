@@ -1,5 +1,6 @@
 import { itemWeight } from './carry';
 import { affixFlavor } from './affixEffects';
+import { ARROW_TEMPLATE, arrowCount, isBowItem, isSlingItem } from './ammo';
 import { itemLabel, resolveItem } from './gear';
 import type { Character, ItemInstance } from './types';
 
@@ -101,14 +102,15 @@ function statLines(item: ItemInstance): string[] {
   if (view.hpBonus) lines.push(`Health ${signed(view.hpBonus)}`);
   if (view.mpBonus) lines.push(`Mana ${signed(view.mpBonus)}`);
   if (view.poisonResist) lines.push('Turns aside poison');
+  if (item.templateId === ARROW_TEMPLATE) lines.push(`Arrows ${item.quantity}`);
   lines.push(`Weight ${itemWeight(item)}`);
-  lines.push(`Value ${view.baseValueGold} gold`);
+  lines.push(`Value ${item.templateId === ARROW_TEMPLATE ? view.baseValueGold * Math.max(1, item.quantity) : view.baseValueGold} gold`);
   if (view.cursed) lines.push(view.curseNote ?? 'Cursed.');
   if (view.lore) lines.push(view.lore);
   return lines;
 }
 
-export function itemCardModel(item: ItemInstance, character: Character | null): ItemCardModel {
+export function itemCardModel(item: ItemInstance, character: Character | null, owner: Character | null = character): ItemCardModel {
   const overlays = itemAffixOverlays(item);
   const cursedHidden = itemIsCursed(item) && !item.isIdentified;
   if (!item.isIdentified) {
@@ -130,6 +132,9 @@ export function itemCardModel(item: ItemInstance, character: Character | null): 
   const view = resolveItem(item);
   const affixes = item.generated?.affixes ?? [];
   const affixCount = affixes.length;
+  const stats = statLines(item);
+  if (isBowItem(item) && owner) stats.unshift(`Arrows ${arrowCount(owner)}`);
+  if (isSlingItem(item)) stats.unshift('Stones: unlimited');
   return {
     name: view.name,
     identified: true,
@@ -138,7 +143,7 @@ export function itemCardModel(item: ItemInstance, character: Character | null): 
     affixCount,
     nameTone: affixCount >= 2 ? 'two' : affixCount === 1 ? 'one' : 'plain',
     overlays,
-    stats: statLines(item),
+    stats,
     affixLines: affixes.map((affix) => `${affix.label} (${affix.stat} ${signed(affix.value)})`),
     flavorLines: affixes.map((affix) => affixFlavor(affix.id)).filter((line): line is string => !!line),
     comparison: character ? itemComparison(character, item) : null,

@@ -7,6 +7,7 @@ import { emptyParty, normalizeParty } from './party';
 import { clampAttributes } from '../data/attributes';
 import { revealAround } from './explore';
 import { repairRecoveredMercenaries } from './mercenaries';
+import { grantMissingQuivers } from './ammo';
 import { settleMercenaryTraining } from './training';
 import { MAP_SIZE, SAVE_KEY, type Character, type GameState } from './types';
 
@@ -229,6 +230,7 @@ export function deserializeState(raw: string): GameState {
     parsed.combat.xpBaseIds = parsed.combat.xpBaseIds ?? undefined;
     parsed.combat.enemies = parsed.combat.enemies.map((enemy, index) => ({ ...enemy, rank: enemy.rank ?? index }));
     parsed.combat.halfTurnUsed = !!parsed.combat.halfTurnUsed;
+    parsed.combat.arrowsSpent = parsed.combat.arrowsSpent ?? {};
   }
   if (!Array.isArray(parsed.partyChat)) parsed.partyChat = [];
   if (parsed.identifyRequest === undefined) parsed.identifyRequest = null;
@@ -245,6 +247,10 @@ export function deserializeState(raw: string): GameState {
     parsed.chest.locked = !!parsed.chest.locked;
     parsed.chest.lockKnown = !!parsed.chest.lockKnown;
     parsed.chest.unlocked = parsed.chest.unlocked ?? !parsed.chest.locked;
+  }
+  if (!parsed.ammoKitGranted) {
+    grantMissingQuivers(parsed);
+    parsed.ammoKitGranted = true;
   }
   return parsed;
 }

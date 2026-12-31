@@ -42,6 +42,16 @@ import {
   spellManaCost,
 } from './affixEffects';
 import { isEncumbered } from './carry';
+import {
+  ARROW_LOW,
+  addArrows,
+  arrowCount,
+  bowNeedsArrows,
+  equippedBow,
+  recoveredArrowCount,
+  spendArrow,
+} from './ammo';
+import { postChat } from './partyChat';
 import { noteReadyToTrain } from './partyChat';
 import { autoFieldTrainMercenaries } from './training';
 import {
@@ -201,6 +211,7 @@ export function beginCombat(
     ambushReady: {},
     markedEnemyId: null,
     interceptBy: null,
+    arrowsSpent: {},
     xpBaseIds: options?.baseIds ? [...options.baseIds] : undefined,
     xpScaled: !!options?.scaled && source !== 'boss',
   };
@@ -473,6 +484,7 @@ function finishVictory(state: GameState, events: GameEvent[]): ActionResult {
       ? `Victory. ${share} XP each.`
       : `Victory. ${share} XP each. A purse can be counted.`,
   );
+  recoverArrows(state);
   if (combat.isBoss) {
     state.bossDefeated = true;
     state.pendingBossVictory = true;
@@ -674,8 +686,10 @@ export function combatTimeout(state: GameState, spellId?: string, targetId?: str
   } else {
     const target = defaultTurnTarget(settled.state);
     combatLog(settled.state, `Time ran out. ${actor.name} acts by default.`);
-    if (target) applyAttack(settled.state, actor, target.id);
-    else applyDefend(settled.state, actor);
+    const fresh = findMember(settled.state.party, actor.id) ?? actor;
+    if (bowNeedsArrows(fresh)) applyEmptyBowFallback(settled.state, fresh, target?.id);
+    else if (target) applyAttack(settled.state, fresh, target.id);
+    else applyDefend(settled.state, fresh);
   }
   if (settled.state.combat) settled.state.combat.waitingActorId = null;
   advanceTurn(settled.state);
@@ -988,8 +1002,14 @@ function resolveMercTurn(state: GameState, merc: Character): void {
   }
   const slot = slotOf(state.party, merc.id);
   const space = state.combat.space ?? 'room';
-  chooseMercWeapon(state, merc, slot, space);
+  const armed = findMember(state.party, merc.id) ?? merc;
+  if (bowNeedsArrows(armed)) switchFromEmptyBow(state, armed);
+  chooseMercWeapon(state, findMember(state.party, merc.id) ?? merc, slot, space);
   const ready = findMember(state.party, merc.id) ?? merc;
+  if (bowNeedsArrows(ready)) {
+    applyDefend(state, ready);
+    return;
+  }
   if (!canStrikeFromSlot(ready, slot, space) || (isTorchBearer(state, ready.id) && torchHandConflict(ready))) {
     applyDefend(state, ready);
     return;
@@ -1015,7 +1035,12 @@ function chooseMercWeapon(state: GameState, merc: Character, slot: number, space
     !canStrikeFromSlot(merc, slot, space);
   if (!wantsBackup && canStrikeFromSlot(merc, slot, space)) return;
   const spear = merc.inventory.find((item) => resolveItem(item).reach === 'frontOrPolearm' && !resolveItem(item).twoHanded);
-  const ranged = merc.inventory.find((item) => resolveItem(item).reach === 'ranged' && !(torchBound && resolveItem(item).twoHanded));
+  const ranged = merc.inventory.find(
+    (item) =>
+      resolveItem(item).reach === 'ranged' &&
+      !(torchBound && resolveItem(item).twoHanded) &&
+      (!equippedBow({ ...merc, equipment: { ...merc.equipment, mainHand: item.instanceId } }) || arrowCount(merc) > 0),
+  );
   const backup = oneHandedBackup(merc);
   const pick =
     space === 'hallway' && slot >= 3 && spear
@@ -1085,10 +1110,60 @@ function requirePlayerTurn(state: GameState): Character | null {
   return member;
 }
 
-function applyAttack(state: GameState, actor: Character, targetId: string): void {
+function noteArrowChat(state: GameState, actor: Character, left: number): void {
+  if (actor.controller !== 'ai') return;
+  if (left === ARROW_LOW) postChat(state, 'Down to 5 arrows.', { fromId: actor.id, kind: 'note' });
+  if (left === 0) postChat(state, "I'm out of arrows.", { fromId: actor.id, kind: 'note' });
+}
+
+function recoverArrows(state: GameState): void {
+  const combat = state.combat;
+  if (!combat) return;
+  let rng = rngOf(state);
+  for (const [characterId, spent] of Object.entries(combat.arrowsSpent ?? {})) {
+    if (spent < 1) continue;
+    const member = findMember(state.party, characterId);
+    if (!member) continue;
+    const recovered = recoveredArrowCount(rng, spent);
+    rng = recovered.rng;
+    if (recovered.count < 1) continue;
+    const added = addArrows(member, recovered.count, rng);
+    rng = added.rng;
+    state.party = state.party.map((slot) => (slot?.id === characterId ? added.character : slot)) as typeof state.party;
+    const line = `${member.name} recovers ${recovered.count} arrow${recovered.count === 1 ? '' : 's'}.`;
+    combatLog(state, line);
+  }
+  writeRng(state, rng);
+}
+
+function switchFromEmptyBow(state: GameState, merc: Character): void {
+  const backup = oneHandedBackup(merc);
+  if (!backup || merc.equipment.mainHand === backup.instanceId) return;
+  const equipment = { ...merc.equipment, mainHand: backup.instanceId };
+  const next = { ...merc, equipment };
+  state.party = state.party.map((member) => (member?.id === merc.id ? next : member)) as typeof state.party;
+  combatLog(state, `${merc.name} readies ${resolveItem(backup).name}.`);
+}
+
+function applyEmptyBowFallback(state: GameState, actor: Character, targetId: string | undefined): void {
+  const slot = slotOf(state.party, actor.id);
+  if (!FRONT_SLOTS.includes(slot) || !targetId) {
+    applyDefend(state, actor);
+    return;
+  }
+  applyAttack(state, actor, targetId, true);
+}
+
+function applyAttack(state: GameState, actor: Character, targetId: string, bowBash = false): void {
   if (!state.combat) return;
   const slot = slotOf(state.party, actor.id);
   const space = state.combat.space ?? 'room';
+  if (!bowBash && bowNeedsArrows(actor)) {
+    combatLog(state, 'No arrows');
+    noteActor(state, actor.id, null, null);
+    setBanner(state, 'No arrows');
+    return;
+  }
   if (isTorchBearer(state, actor.id)) {
     const conflict = torchHandConflict(actor);
     if (conflict) {
@@ -1099,7 +1174,11 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
       return;
     }
   }
-  if (!canStrikeFromSlot(actor, slot, space)) {
+  if (bowBash && !FRONT_SLOTS.includes(slot)) {
+    applyDefend(state, actor);
+    return;
+  }
+  if (!bowBash && !canStrikeFromSlot(actor, slot, space)) {
     const reason = strikeBlockReason(actor, slot, space) ?? `${actor.name} cannot strike from here.`;
     combatLog(state, reason);
     noteActor(state, actor.id, null, null);
@@ -1135,7 +1214,7 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
   if (result.damageMultiplier > 0) {
     const weapon = equippedTemplate(actor, 'mainHand');
     const torchClub = actor.inventory.find((item) => item.instanceId === actor.equipment.mainHand)?.templateId === 'con_torch';
-    const base = torchClub ? 2.5 : weapon ? (weapon.damageMin + weapon.damageMax) / 2 : 3;
+    const base = bowBash ? 2 : torchClub ? 2.5 : weapon ? (weapon.damageMin + weapon.damageMax) / 2 : 3;
     const scaled = scaledWeaponDamage(base, actor.level, statBonus(attackStatValue(actor))) + roomDamageBonus(actor, space);
     const variance = nextInt(rng, 85, 115);
     rng = variance.rng;
@@ -1148,6 +1227,12 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
   }
   state.combat.pendingBlowBonus = 0;
   writeRng(state, rng);
+  if (!bowBash && equippedBow(actor)) {
+    const spent = spendArrow(actor);
+    state.party = state.party.map((slot) => (slot?.id === actor.id ? spent : slot)) as typeof state.party;
+    state.combat.arrowsSpent = { ...(state.combat.arrowsSpent ?? {}), [actor.id]: (state.combat.arrowsSpent?.[actor.id] ?? 0) + 1 };
+    noteArrowChat(state, spent, arrowCount(spent));
+  }
   const before = enemy.hp;
   if (dmg > 0) {
     state.combat.enemies = state.combat.enemies.map((e) =>
@@ -1167,14 +1252,15 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
           : 'misses';
   combatDetail(state, rollPhrase(die.value, acc, enemy.defense, result.outcome));
   noteActor(state, actor.id, enemy.id, enemy.name);
+  const stroke = bowBash ? 'bashes with the bow' : 'makes a melee attack';
   if (dmg > 0) {
     const after = Math.max(0, before - dmg);
-    combatLog(state, `${actor.name} makes a melee attack and ${verb} ${enemy.name} for ${dmg}.`);
+    combatLog(state, `${actor.name} ${stroke} and ${verb} ${enemy.name} for ${dmg}.`);
     noteImpact(state, enemy.id, 'enemy', -dmg, hitFloat(result.outcome, dmg), actor.id, actor.name);
     setBanner(state, `${actor.name} ${verb} ${enemy.name} for ${dmg}.`);
     if (after <= 0) combatLog(state, `${enemy.name} falls.`);
   } else {
-    combatLog(state, `${actor.name} makes a melee attack and misses ${enemy.name}.`);
+    combatLog(state, `${actor.name} ${stroke} and misses ${enemy.name}.`);
     noteImpact(state, enemy.id, 'enemy', 0, 'MISS', actor.id, actor.name);
     setBanner(state, `${actor.name} misses ${enemy.name}.`);
   }
@@ -1582,6 +1668,7 @@ export function martialAbilityBlockReason(state: GameState, actor: Character, ab
   if (isTorchBearer(state, actor.id) && torchHandConflict(actor)) {
     return torchHandConflict(actor);
   }
+  if (bowNeedsArrows(actor)) return 'No arrows';
   if (!livingEnemies(state.combat).length) return 'No foe is left to strike.';
   return null;
 }
@@ -1650,6 +1737,11 @@ export function combatAttack(state: GameState, targetId: string): ActionResult {
   const events: GameEvent[] = [];
   const actor = requirePlayerTurn(next);
   if (!actor || !next.combat) return { state: next, events: [event('invalid', 'No actor')] };
+  if (bowNeedsArrows(actor)) {
+    combatLog(next, 'No arrows');
+    setBanner(next, 'No arrows');
+    return { state: next, events: [event('invalid', 'No arrows')] };
+  }
   applyAttack(next, actor, targetId);
   next.combat.waitingActorId = null;
   advanceTurn(next);

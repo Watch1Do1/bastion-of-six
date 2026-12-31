@@ -51,6 +51,7 @@ import { ItemArt } from './ItemArt';
 import { ItemCard } from './ItemCard';
 import { MONSTERS } from '../data/monsters';
 import { PACK_SLOTS, carryCapacity, isEncumbered, packSlotsUsed, packWeight, torchCount } from '../rules/carry';
+import { ammoLabel, bowNeedsArrows } from '../rules/ammo';
 import { hallFinishFee, hpRollLine, learnedLine, readyToTrain } from '../rules/training';
 import { drawAutomap, drawDungeonView, enemyHitsForState, type CombatView, type ViewFeedback } from '../render/dungeonView';
 import { PLAYBACK_BEATS } from '../data/playback';
@@ -1460,13 +1461,14 @@ function Town({
                 <p className="muted">Buying for {selected.name}. Select a portrait to change buyer. Unknown gear is named here.</p>
                 {STORE_STOCK.map((id) => {
                   const tmpl = ITEMS[id];
-                  const pack = id === 'con_torch' ? 10 : 1;
+                  const pack = id === 'con_torch' ? 10 : id === 'con_arrows' ? 20 : 1;
                   const icon = itemIconUrl(id, pack);
+                  const ware = id === 'con_arrows' ? 'Quiver of Arrows (20)' : pack > 1 ? `Bundle of ${pack} torches` : tmpl.name;
                   return (
                     <div className="menu-item" key={id}>
                       <span className="store-ware">
                         {icon && <img className="item-icon" src={icon} alt="" />}
-                        {pack > 1 ? `Bundle of ${pack} torches` : tmpl.name}{' '}
+                        {ware}{' '}
                         <span className="muted">{tmpl.baseValueGold * pack} gp</span>
                       </span>
                       <button onClick={() => act({ type: 'STORE_BUY', templateId: id, characterId: selected.id })}>
@@ -1899,6 +1901,7 @@ function DungeonHud({
       return;
     }
     if (enemySpellId || allyPick) return;
+    if (bowNeedsArrows(actingAlly)) return;
     act({ type: 'COMBAT_ATTACK', targetId: enemyId });
   };
 
@@ -2770,6 +2773,7 @@ function BattleHero({
               <span key={status.id} className="chip">{status.id}</span>
             ))}
             {isEncumbered(actor) && <span className="chip">Encumbered</span>}
+            {ammoLabel(actor) && <span className="chip">{ammoLabel(actor)}</span>}
           </div>
           <div className="loadout">
             {slots.map((slot, index) => {
@@ -2846,6 +2850,7 @@ function CombatOrders({
   const slot = actor ? slotOf(state.party, actor.id) : -1;
   const strikeReason = actor && slot >= 0 ? strikeBlockReason(actor, slot, combat.space ?? 'room') : null;
   const canStrike = !!actor && slot >= 0 && canStrikeFromSlot(actor, slot, combat.space ?? 'room');
+  const noArrows = !!actor && bowNeedsArrows(actor);
   return (
     <>
       <p className="action-message" onClick={onAdvance}>
@@ -2882,7 +2887,7 @@ function CombatOrders({
         <nav className="actions">
           <button
             className="action-tile primary"
-            disabled={!enemySpellId && (!selectedTarget || !canStrike)}
+            disabled={!enemySpellId && (!selectedTarget || !canStrike || noArrows)}
             onClick={() => {
               if (enemySpellId) {
                 if (spellTargetId) {
@@ -2898,7 +2903,7 @@ function CombatOrders({
           >
             <span className="key">1</span>
             <span className="act-name">Attack</span>
-            <span className="act-sub">{enemySpellId ? 'Spell selected' : equippedItem(actor, actor.equipment.mainHand) ? itemLabel(equippedItem(actor, actor.equipment.mainHand)!) : 'Unarmed'}</span>
+            <span className="act-sub">{enemySpellId ? 'Spell selected' : noArrows ? 'No arrows' : equippedItem(actor, actor.equipment.mainHand) ? itemLabel(equippedItem(actor, actor.equipment.mainHand)!) : 'Unarmed'}</span>
           </button>
           <button className={`action-tile${panel === 'arts' ? ' active' : ''}`} onClick={() => setPanel(panel === 'arts' ? 'none' : 'arts')}>
             <span className="key">2</span>
@@ -3071,6 +3076,9 @@ function CombatResultPanel({
         <>
           <p className="result-foes">{result.fallenEnemies.join(', ') || 'The foe'} defeated.</p>
           <p className="result-xp">{result.xpEach} XP each</p>
+          {(state.combat?.log ?? []).filter((line) => / recovers \d+ arrows?\./.test(line)).map((line) => (
+            <p key={line} className="result-recover">{line}</p>
+          ))}
           <div className="result-spoils">
             {art && <img src={art} alt="" />}
             <div>
@@ -3550,6 +3558,7 @@ function CharacterSheet({
               Pack {packSlotsUsed(selected)}/{PACK_SLOTS} · Weight {packWeight(selected)}/{carryCapacity(selected)}
               {isEncumbered(selected) ? ' · Encumbered' : ''}
               {torchCount(selected) ? ` · Torches ${torchCount(selected)}` : ''}
+              {ammoLabel(selected) ? ` · ${ammoLabel(selected)}` : ''}
               {` · Party torches ${partyMembers(state.party).reduce((sum, member) => sum + torchCount(member), 0)}`}
             </p>
             {readyToTrain(selected) && <p className="ready-flag">Ready to train</p>}

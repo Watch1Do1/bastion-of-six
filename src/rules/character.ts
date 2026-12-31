@@ -2,6 +2,7 @@ import { defaultPortraitId } from '../data/art';
 import { classDef, disciplineDef } from '../data/progression';
 import { itemTemplate } from '../data/items';
 import { resolveItem } from './gear';
+import { quiverItem } from './ammo';
 import { SPELLS } from '../data/spells';
 import { REVIVE_SPELL_ID } from '../data/revival';
 import { maxMpFor, isCaster, castStatValue, startingHp, storedMaxHp } from './resources';
@@ -98,6 +99,9 @@ export function createCharacter(opts: {
     isIdentified: true,
     quantity: 1,
   }));
+  if (inventory.some((item) => item.templateId === 'wpn_shortbow')) {
+    inventory.push(quiverItem(opts.id, opts.instanceIds[inventory.length] ?? `${opts.id}_quiver`));
+  }
   const equipment: Character['equipment'] = {};
   for (const item of inventory) {
     const tmpl = itemTemplate(item.templateId);

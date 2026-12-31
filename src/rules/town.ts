@@ -153,7 +153,7 @@ export function storeBuy(state: GameState, templateId: string, characterId: stri
     return { state: next, events: [] };
   }
   const tmpl = itemTemplate(templateId);
-  const pack = templateId === 'con_torch' ? 10 : 1;
+  const pack = templateId === 'con_torch' ? 10 : templateId === 'con_arrows' ? 20 : 1;
   const price = tmpl.baseValueGold * pack;
   if (next.gold < price) {
     pushLog(next, 'Not enough gold.');
@@ -177,7 +177,14 @@ export function storeBuy(state: GameState, templateId: string, characterId: stri
     buyer.inventory.push({ instanceId: idRoll.id, templateId, isIdentified: true, quantity: pack });
   }
   next.party = replaceMember(next.party, buyer);
-  pushLog(next, pack > 1 ? `${buyer.name} buys a bundle of ${pack} torches.` : `${buyer.name} buys ${tmpl.name}.`);
+  pushLog(
+    next,
+    templateId === 'con_arrows'
+      ? `${buyer.name} buys a Quiver of Arrows (${pack}).`
+      : pack > 1
+        ? `${buyer.name} buys a bundle of ${pack} torches.`
+        : `${buyer.name} buys ${tmpl.name}.`,
+  );
   return { state: next, events: [event('buy', tmpl.name)] };
 }
 
@@ -422,7 +429,14 @@ export function giveItem(state: GameState, fromId: string, toId: string, instanc
   const slot = equippedSlotOf(from, instanceId);
   if (slot) delete from.equipment[slot];
   from.inventory = from.inventory.filter((i) => i.instanceId !== instanceId);
-  to.inventory = [...to.inventory, item];
+  const stacked = item.templateId === 'con_arrows' ? to.inventory.find((entry) => entry.templateId === 'con_arrows') : undefined;
+  if (stacked) {
+    to.inventory = to.inventory.map((entry) =>
+      entry.instanceId === stacked.instanceId ? { ...entry, quantity: entry.quantity + item.quantity } : entry,
+    );
+  } else {
+    to.inventory = [...to.inventory, item];
+  }
   next.party = replaceMember(replaceMember(next.party, from), to);
   pushLog(next, `${from.name} gives ${itemLabel(item)} to ${to.name}.`);
   considerMercGear(next, to.id, item.instanceId);

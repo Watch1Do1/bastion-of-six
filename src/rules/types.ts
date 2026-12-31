@@ -385,6 +385,8 @@ export interface CombatState {
   xpScaled?: boolean;
   /** Affix flourishes already spent this fight, keyed by character id. */
   affixSpent?: Record<string, string[]>;
+  /** Arrows each companion loosed this fight, keyed by character id. */
+  arrowsSpent?: Record<string, number>;
 }
 
 export interface CombatPlaybackEvent {
@@ -646,6 +648,8 @@ export interface GameState {
     instanceId: string;
     text: string;
   } | null;
+  /** Old saves receive one quiver for each bow user, once. */
+  ammoKitGranted?: boolean;
 }
 
 export interface GameEvent {

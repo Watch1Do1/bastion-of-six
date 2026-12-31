@@ -44,6 +44,7 @@ export function createTitleState(seed: number, now: number): GameState {
     reduceMotion: false,
     equipNotice: null,
     equipSwapNote: null,
+    ammoKitGranted: true,
   };
 }
 

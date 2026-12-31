@@ -36,7 +36,7 @@ export function ItemCard({
   );
   if (!found) return null;
   const { item, owner } = found;
-  const model = itemCardModel(item, comparer);
+  const model = itemCardModel(item, comparer, owner);
   const worn = owner ? wornSlotOf(owner, item.instanceId) : null;
   const tag = owner ? equippedTag(owner, item.instanceId) : null;
   const canManage = state.screen === 'town' || state.screen === 'dungeon' || state.screen === 'camp' || state.screen === 'loot';

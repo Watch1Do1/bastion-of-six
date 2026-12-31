@@ -5,6 +5,7 @@ export const PACK_SLOTS = 12;
 
 export function itemWeight(item: ItemInstance): number {
   const view = resolveItem(item);
+  if (item.templateId === 'con_arrows') return Math.max(1, Math.ceil(Math.max(1, item.quantity) / 10));
   const each =
     view.category === 'armor' ? 6 : view.category === 'weapon' ? 3 : view.category === 'offhand' ? 3 : view.category === 'camp' ? 2 : 1;
   return each * Math.max(1, item.quantity);
