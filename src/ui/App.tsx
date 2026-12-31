@@ -38,6 +38,7 @@ import { canCampHere, fightAccuracyNotes, isFallen, oneHandedBackup, partyLit, w
 import { equippedTag, inventoryWithEquippedFirst, lightCastChoices, torchPassChoices, wornSlotOf } from '../rules/equip';
 import { DRAUGHT_PRICE } from '../data/revival';
 import { gearCompare, victorySpoilsView } from '../rules/loot';
+import { mercUpgradeHint } from '../rules/mercGear';
 import type { Character, CombatImpact, DisciplineId, GameAction, GameState, HumanClassId, ItemInstance, RaceId } from '../rules/types';
 import { tileAt } from '../data/dungeon';
 import { activeLight, lightStepCount, lightStepsLeft, lightStepsPhrase } from '../rules/explore';
@@ -1474,6 +1475,7 @@ function Town({
                         {item.isIdentified ? ` · ${RARITY_LABEL[resolveItem(item).rarity]}` : ' · Unknown'}
                         {tag && <span className="equip-slot-tag">{tag}</span>}
                       </span>
+                      {mercUpgradeHint(state, item) && <div className="merc-hint">{mercUpgradeHint(state, item)}</div>}
                       <span className="row">
                         {!item.isIdentified && (
                           <button
@@ -2455,6 +2457,33 @@ function PartyChatPanel({
             {message.offer === 'light' && !message.offerOpen && message.resolved && (
               <div className="offer-resolved">{message.resolved}</div>
             )}
+            {(message.offer === 'heal' || message.offer === 'cure') && message.offerOpen && (
+              <span className="row">
+                <button className="primary" onClick={() => act({ type: 'ANSWER_CARE_OFFER', accept: true, offerId: message.offerId ?? message.id })}>Yes</button>
+                <button onClick={() => act({ type: 'ANSWER_CARE_OFFER', accept: false, offerId: message.offerId ?? message.id })}>No</button>
+              </span>
+            )}
+            {(message.offer === 'heal' || message.offer === 'cure') && !message.offerOpen && message.resolved && (
+              <div className="offer-resolved">{message.resolved}</div>
+            )}
+            {message.offer === 'read' && message.offerOpen && (
+              <span className="row">
+                <button className="primary" onClick={() => act({ type: 'ANSWER_READ_OFFER', accept: true, offerId: message.offerId ?? message.id })}>Yes</button>
+                <button onClick={() => act({ type: 'ANSWER_READ_OFFER', accept: false, offerId: message.offerId ?? message.id })}>No</button>
+              </span>
+            )}
+            {message.offer === 'read' && !message.offerOpen && message.resolved && (
+              <div className="offer-resolved">{message.resolved}</div>
+            )}
+            {message.offer === 'drink' && message.offerOpen && (
+              <span className="row">
+                <button className="primary" onClick={() => act({ type: 'ANSWER_DRINK_OFFER', accept: true, offerId: message.offerId ?? message.id })}>Yes</button>
+                <button onClick={() => act({ type: 'ANSWER_DRINK_OFFER', accept: false, offerId: message.offerId ?? message.id })}>No</button>
+              </span>
+            )}
+            {message.offer === 'drink' && !message.offerOpen && message.resolved && (
+              <div className="offer-resolved">{message.resolved}</div>
+            )}
             {message.offer === 'torch' && message.offerOpen && (
               <span className="row">
                 <button className="primary" onClick={() => act({ type: 'ANSWER_TORCH_OFFER', accept: true })}>Light the next torch</button>
@@ -3032,23 +3061,7 @@ function CombatResultPanel({
           <div className="result-spoils">
             {art && <img src={art} alt="" />}
             <div>
-              {spoils.coffer ? (
-                <b>A coffer was left behind</b>
-              ) : (
-                <>
-                  <b>A purse can be counted</b>
-                  <span>{spoils.gold} gold</span>
-                  {spoils.items.length > 0 ? (
-                    <ul>
-                      {spoils.items.map((item) => (
-                        <li key={item.instanceId}>{itemLabel(item)}</li>
-                      ))}
-                    </ul>
-                  ) : (
-                    <span>Nothing else is lying out.</span>
-                  )}
-                </>
-              )}
+              <b>{spoils.coffer ? 'A coffer was left behind' : 'A purse can be counted'}</b>
             </div>
           </div>
         </>
@@ -3494,6 +3507,18 @@ function CharacterSheet({
                   </button>
                 ))}
               </div>
+            )}
+            {selected.mercRole === 'mender' && (
+              <label className="guard-leader">
+                <input
+                  type="checkbox"
+                  checked={!!selected.guardLeader}
+                  onChange={(event) =>
+                    act({ type: 'SET_MERC_GUARD_LEADER', mercenaryId: selected.id, enabled: event.target.checked })
+                  }
+                />
+                Guard the leader
+              </label>
             )}
           </div>
           <div>
@@ -3962,6 +3987,7 @@ function ChestScreen({ state, act }: { state: GameState; act: (a: GameAction) =>
       <aside className="panel">
         <h3>Hero and Companions</h3>
         <PartyStrip state={state} act={act} collapseEmpty />
+        <PartyChatPanel state={state} act={act} chatText="" setChatText={() => undefined} />
       </aside>
       {state.pendingChestOpen && (
         <div className="confirm-modal" role="dialog" aria-modal="true">
@@ -4067,6 +4093,7 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
                 <button className={rarityClass(item)} onClick={() => setSelectedItem(item.instanceId)}>
                   {itemLabel(item)}
                 </button>
+                {mercUpgradeHint(state, item) && <div className="merc-hint">{mercUpgradeHint(state, item)}</div>}
                 <select
                   value={loot.assignments[item.instanceId] ?? ''}
                   onChange={(e) => act({ type: 'LOOT_ASSIGN', instanceId: item.instanceId, characterId: e.target.value })}
@@ -4109,6 +4136,7 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
             <strong>{itemLabel(current)}</strong>
             <span>{current.isIdentified ? RARITY_LABEL[resolveItem(current).rarity] : 'Unknown until identified'}</span>
             {tag && <span className="equip-slot-tag">{tag}</span>}
+            {mercUpgradeHint(state, current) && <div className="merc-hint">{mercUpgradeHint(state, current)}</div>}
             {tag && slot && holder && (
               <button onClick={() => act({ type: 'UNEQUIP', characterId: holder.id, slot })}>Unequip</button>
             )}
@@ -4177,6 +4205,7 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
         {current && <EquipNotice state={state} act={act} instanceId={current.instanceId} />}
         {current && <EquipSwapNote state={state} instanceId={current.instanceId} />}
         <PartyStrip state={state} act={act} collapseEmpty />
+        <PartyChatPanel state={state} act={act} chatText="" setChatText={() => undefined} />
       </aside>
     </div>
   );

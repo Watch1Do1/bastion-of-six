@@ -135,8 +135,10 @@ describe('v12.8 coffer victory', () => {
     const state = found!;
     expect(state.combat?.log.some((line) => line.includes('A purse can be counted'))).toBe(true);
     expect(victorySpoilsView(state).coffer).toBe(false);
-    expect(victorySpoilsView(state).gold).toBe(state.loot?.gold);
+    expect(victorySpoilsView(state).gold).toBeNull();
+    expect(victorySpoilsView(state).lines).toEqual(['A purse can be counted']);
     expect(spoken(state)).not.toMatch(/nothing else was found/i);
+    expect(spoken(state)).not.toContain(`${state.loot?.gold} gold`);
   });
 });
 

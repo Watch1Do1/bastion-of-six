@@ -58,6 +58,7 @@ function normalizeCharacter(member: Character): Character {
     member.portraitId = defaultPortraitId(member);
   }
   if (member.autoCastLight == null) member.autoCastLight = false;
+  if (member.guardLeader == null) member.guardLeader = false;
   if (member.fieldTrained == null) member.fieldTrained = false;
   if (member.fieldHpOwed == null) member.fieldHpOwed = 0;
   if (!Array.isArray(member.lockedSpellIds)) member.lockedSpellIds = [];
@@ -232,6 +233,10 @@ export function deserializeState(raw: string): GameState {
   if (!Array.isArray(parsed.partyChat)) parsed.partyChat = [];
   if (parsed.identifyRequest === undefined) parsed.identifyRequest = null;
   if (parsed.lightOffer === undefined) parsed.lightOffer = null;
+  if (parsed.careOffer === undefined) parsed.careOffer = null;
+  if (parsed.readOffer === undefined) parsed.readOffer = null;
+  if (parsed.drinkOffer === undefined) parsed.drinkOffer = null;
+  if (parsed.dungeon && !Array.isArray(parsed.dungeon.declinedOffers)) parsed.dungeon.declinedOffers = [];
   if (parsed.torchOffer === undefined) parsed.torchOffer = null;
   if (parsed.reduceMotion === undefined) parsed.reduceMotion = false;
   parsed.equipNotice = null;

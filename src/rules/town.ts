@@ -15,6 +15,8 @@ import { findMember, mapParty, occupiedCount, partyMembers, replaceMember } from
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
 import type { ActionResult, Character, GameState, TownBuilding } from './types';
 import { createDungeonRun, maybeOfferLight } from './explore';
+import { considerMercGear } from './mercGear';
+import { maybeFieldOffers } from './mercOffers';
 import { refreshHirePool } from './mercenaries';
 import { persistActiveHero } from './heroes';
 import { partyLeader } from './leader';
@@ -423,6 +425,8 @@ export function giveItem(state: GameState, fromId: string, toId: string, instanc
   to.inventory = [...to.inventory, item];
   next.party = replaceMember(replaceMember(next.party, from), to);
   pushLog(next, `${from.name} gives ${itemLabel(item)} to ${to.name}.`);
+  considerMercGear(next, to.id, item.instanceId);
+  maybeFieldOffers(next);
   return { state: next, events: [event('give_item', item.templateId)] };
 }
 

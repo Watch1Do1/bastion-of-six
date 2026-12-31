@@ -89,6 +89,7 @@ export function makeMercenary(
     mercRole: role,
     portraitId: mercPortraitId(role),
     stance: 'balanced',
+    guardLeader: false,
     level: targetLevel,
     levelHpGains: gains,
   };
@@ -299,6 +300,19 @@ export function setMercStance(state: GameState, mercenaryId: string, stance: Mer
   if (live) next.party = replaceMember(next.party, { ...live, stance });
   pushLog(next, `${merc.character.name} takes a ${stance} stance.`);
   return { state: next, events: [event('stance', stance)] };
+}
+
+export function setMercGuardLeader(state: GameState, mercenaryId: string, enabled: boolean): ActionResult {
+  const next = cloneState(state);
+  persistActiveHero(next);
+  const hero = activeHero(next);
+  const merc = hero ? findMerc(hero, mercenaryId) : undefined;
+  if (!hero || !merc || merc.character.mercRole !== 'mender') return { state: next, events: [] };
+  merc.character = { ...merc.character, guardLeader: enabled };
+  const live = findMember(next.party, mercenaryId);
+  if (live) next.party = replaceMember(next.party, { ...live, guardLeader: enabled });
+  pushLog(next, enabled ? `${merc.character.name} will guard the leader.` : `${merc.character.name} returns to ordinary triage.`);
+  return { state: next, events: [event('guard_leader', enabled ? 'on' : 'off')] };
 }
 
 export function dismissMercenary(state: GameState, mercenaryId: string): ActionResult {

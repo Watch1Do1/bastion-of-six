@@ -15,6 +15,8 @@ import { findMember, mapParty, partyMembers, replaceMember } from './party';
 import { chance, nextInt, pickOne, rollDie, type RngState } from './rng';
 import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
 import { closeOffers, postChat } from './partyChat';
+import { considerMercGear } from './mercGear';
+import { maybeFieldOffers } from './mercOffers';
 import type {
   ActionResult,
   Character,
@@ -185,7 +187,7 @@ export function chestHeldGold(chest: ChestEncounter): number {
   return chest.sealedGold ?? chest.gold;
 }
 
-/** What the victory panel may say before a coffer is opened. */
+/** What the victory panel may say before the spoils are searched. */
 export function victorySpoilsView(state: GameState): {
   coffer: boolean;
   gold: number | null;
@@ -204,11 +206,22 @@ export function victorySpoilsView(state: GameState): {
       action: 'Open the coffer',
     };
   }
-  const gold = state.loot?.gold ?? result?.gold ?? 0;
-  const items = state.loot?.items ?? [];
-  const lines = [`${gold} gold`, ...items.map((item) => itemLabel(item))];
-  if (!items.length) lines.push('Nothing else is lying out.');
-  return { coffer: false, gold, items, lines, action: 'Search the spoils' };
+  return { coffer: false, gold: null, items: [], lines: ['A purse can be counted'], action: 'Search the spoils' };
+}
+
+/** Text the victory panel shows before Search the spoils or Open the coffer. */
+export function victoryPanelText(state: GameState): string {
+  const result = state.combat?.result;
+  if (!result || result.kind !== 'victory') return '';
+  const view = victorySpoilsView(state);
+  return [
+    'Victory',
+    `${result.fallenEnemies.join(', ') || 'The foe'} defeated.`,
+    `${result.xpEach} XP each`,
+    ...view.lines,
+    view.action,
+    ...(result.fallenAllies.length ? [`Fallen: ${result.fallenAllies.join(', ')}.`] : []),
+  ].join('\n');
 }
 
 export function prepareCombatSpoils(state: GameState): void {
@@ -594,10 +607,12 @@ export function finishLoot(state: GameState): ActionResult {
     const holderId = loot.assignments[item.instanceId] ?? fallback?.id;
     const holder = findMember(next.party, holderId);
     if (!holder) continue;
-    if (!holder.inventory.some((i) => i.instanceId === item.instanceId)) {
+    const alreadyHeld = holder.inventory.some((i) => i.instanceId === item.instanceId);
+    if (!alreadyHeld) {
       holder.inventory.push(item);
       next.party = replaceMember(next.party, holder);
     }
+    if (holder.mercRole && !alreadyHeld) considerMercGear(next, holder.id, item.instanceId);
   }
   next.gold += loot.gold;
   noteFoundGold(next, loot.gold);
@@ -606,6 +621,7 @@ export function finishLoot(state: GameState): ActionResult {
   const afterBoss = loot.afterBoss;
   next.loot = null;
   next.screen = afterBoss ? 'victory' : next.dungeon ? 'dungeon' : 'town';
+  maybeFieldOffers(next);
   return { state: next, events: [event('loot_finish')] };
 }
 
@@ -664,6 +680,8 @@ export function identifyItem(
   if (next.identifyRequest?.instanceId === instanceId) {
     next.identifyRequest = { ...next.identifyRequest, open: false };
   }
+  if (holder?.mercRole) considerMercGear(next, holder.id, instanceId);
+  maybeFieldOffers(next);
   return { state: next, events: [event('identify', tmpl.name)] };
 }
 

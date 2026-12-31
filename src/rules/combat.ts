@@ -45,6 +45,8 @@ import {
   sunderingBonus,
 } from '../data/abilities';
 import { partyLeader, partyLeaderName } from './leader';
+import { maybeFieldOffers } from './mercOffers';
+import { SPELLS } from '../data/spells';
 import { attrMod } from '../data/attributes';
 import { makeId } from './ids';
 import { chance, nextInt, pickOne, rollDie, type RngState } from './rng';
@@ -683,13 +685,16 @@ export function acknowledgeCombat(state: GameState): ActionResult {
   next.combat = null;
   if (next.chest) {
     next.screen = 'chest';
+    maybeFieldOffers(next);
     return { state: next, events: [event('combat_ack')] };
   }
   if (next.loot) {
     next.screen = 'loot';
+    maybeFieldOffers(next);
     return { state: next, events: [event('combat_ack')] };
   }
   next.screen = next.pendingBossVictory ? 'victory' : next.dungeon ? 'dungeon' : 'town';
+  maybeFieldOffers(next);
   return { state: next, events: [event('combat_ack')] };
 }
 
@@ -873,6 +878,56 @@ function resolveEnemyStrike(
   return dmg;
 }
 
+function hpRatio(member: Character): number {
+  return member.hp / Math.max(1, member.maxHp);
+}
+
+function expectedBasicDamage(merc: Character): number {
+  const weapon = equippedTemplate(merc, 'mainHand');
+  const base = weapon ? (weapon.damageMin + weapon.damageMax) / 2 : 3;
+  return scaledWeaponDamage(base, merc.level, statBonus(attackStatValue(merc)));
+}
+
+function triageScore(state: GameState, member: Character): number {
+  const front = FRONT_SLOTS.includes(slotOf(state.party, member.id));
+  return hpRatio(member) - (front ? 0.12 : 0);
+}
+
+function pickHealTarget(state: GameState, merc: Character, living: Character[], threshold: number): Character | undefined {
+  const leader = partyLeader(state.party);
+  const candidates = living.filter((member) => hpRatio(member) < threshold);
+  if (!candidates.length) return undefined;
+  if (merc.guardLeader && leader && candidates.some((member) => member.id === leader.id)) return leader;
+  return [...candidates].sort((a, b) => {
+    const delta = triageScore(state, a) - triageScore(state, b);
+    if (Math.abs(hpRatio(a) - hpRatio(b)) <= 0.05 && leader) {
+      if (a.id === leader.id) return -1;
+      if (b.id === leader.id) return 1;
+    }
+    if (Math.abs(delta) > 0.001) return delta;
+    if (leader && a.id === leader.id) return -1;
+    if (leader && b.id === leader.id) return 1;
+    return hpRatio(a) - hpRatio(b);
+  })[0];
+}
+
+function pickFoe(merc: Character, foes: EnemyInstance[]): EnemyInstance {
+  const reach = expectedBasicDamage(merc);
+  const finishable = foes.filter((enemy) => enemy.hp <= reach).sort((a, b) => a.hp - b.hp);
+  if (finishable.length) return finishable[0];
+  const wounded = foes.filter((enemy) => enemy.hp / Math.max(1, enemy.maxHp) < 0.5).sort((a, b) => a.hp - b.hp);
+  if (wounded.length) return wounded[0];
+  return [...foes].sort((a, b) => a.hp - b.hp)[0];
+}
+
+function damageSpellFor(merc: Character): string | null {
+  const known = merc.knownSpellIds
+    .map((id) => SPELLS[id])
+    .filter((spell) => spell && spell.allowInCombat && spell.effectKinds.includes('damage') && spell.targetType === 'singleEnemy')
+    .sort((a, b) => a.manaCost - b.manaCost);
+  return known[0]?.id ?? null;
+}
+
 function resolveMercTurn(state: GameState, merc: Character): void {
   if (!state.combat) return;
   const stance = merc.stance ?? 'balanced';
@@ -880,23 +935,25 @@ function resolveMercTurn(state: GameState, merc: Character): void {
   const foes = livingEnemies(state.combat);
   if (!foes.length) return;
   if (state.combat) state.combat.lastActorId = merc.id;
-  const hurt = [...living].sort((a, b) => a.hp / Math.max(1, a.maxHp) - b.hp / Math.max(1, b.maxHp))[0];
   const poisoned = living.find((c) => c.statuses.some((s) => s.id === 'poison'));
   const low = merc.hp / Math.max(1, merc.maxHp);
-  if (stance === 'cautious' && low < 0.35) {
-    applyDefend(state, merc);
-    return;
-  }
   if (merc.mercRole === 'mender') {
     if (poisoned && merc.knownSpellIds.includes('clr_cure_poison') && merc.mp >= 3) {
       applyCast(state, merc, 'clr_cure_poison', poisoned.id);
       return;
     }
     const threshold = stance === 'aggressive' ? 0.45 : stance === 'cautious' ? 0.85 : 0.7;
-    if (hurt && hurt.hp / Math.max(1, hurt.maxHp) < threshold && merc.knownSpellIds.includes('clr_minor_heal') && merc.mp >= 2) {
+    const hurt = pickHealTarget(state, merc, living, threshold);
+    if (hurt && merc.knownSpellIds.includes('clr_minor_heal') && merc.mp >= 2) {
       applyCast(state, merc, 'clr_minor_heal', hurt.id);
       return;
     }
+  }
+  const drinker = findMember(state.party, merc.id) ?? merc;
+  if (maybeDrinkPotion(state, drinker)) return;
+  if (stance === 'cautious' && low < 0.35) {
+    applyDefend(state, merc);
+    return;
   }
   if (merc.mercRole === 'guardian' && stance !== 'aggressive') {
     const hero = partyLeader(state.party);
@@ -913,7 +970,14 @@ function resolveMercTurn(state: GameState, merc: Character): void {
     applyDefend(state, ready);
     return;
   }
-  const target = [...foes].sort((a, b) => a.hp - b.hp)[0];
+  const target = pickFoe(ready, foes);
+  const spellId = damageSpellFor(ready);
+  const spell = spellId ? SPELLS[spellId] : null;
+  const canFinish = target.hp <= expectedBasicDamage(ready);
+  if (spell && ready.mp >= spell.manaCost && !canFinish) {
+    applyCast(state, ready, spell.id, target.id);
+    return;
+  }
   applyAttack(state, ready, target.id);
 }
 
@@ -1323,19 +1387,79 @@ function applyItem(state: GameState, actor: Character, instanceId: string, targe
   });
   const healed = findMember(state.party, tid);
   const hpAfter = healed?.hp ?? hpBefore;
+  const drank = actor.id === tid && !!(tmpl.healAmount || tmpl.curePoison);
   combatLog(
     state,
-    `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name}${tmpl.healAmount ? ` and restores ${hpAfter - hpBefore}` : ''}.`,
+    drank
+      ? `${actor.name} drinks ${tmpl.name}${tmpl.healAmount ? ` and restores ${hpAfter - hpBefore}` : ''}.`
+      : `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name}${tmpl.healAmount ? ` and restores ${hpAfter - hpBefore}` : ''}.`,
   );
   if (tmpl.healAmount && healed) noteImpact(state, healed.id, 'party', hpAfter - hpBefore, `+${hpAfter - hpBefore}`);
   else if (tmpl.curePoison && healed) noteImpact(state, healed.id, 'party', 0, 'CURED');
   noteActor(state, actor.id, tid, healed?.name ?? actor.name);
   setBanner(
     state,
-    tmpl.healAmount
-      ? `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name} and restores ${hpAfter - hpBefore}.`
-      : `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name}.`,
+    drank
+      ? `${actor.name} drinks ${tmpl.name}${tmpl.healAmount ? ` and restores ${hpAfter - hpBefore}` : ''}.`
+      : tmpl.healAmount
+        ? `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name} and restores ${hpAfter - hpBefore}.`
+        : `${actor.name} uses ${tmpl.name} on ${healed?.name ?? actor.name}.`,
   );
+}
+
+function healThreshold(merc: Character): number {
+  const stance = merc.stance ?? 'balanced';
+  return stance === 'aggressive' ? 0.45 : stance === 'cautious' ? 0.85 : 0.7;
+}
+
+function healerWouldTreat(state: GameState, patient: Character): boolean {
+  const living = livingParty(state.party);
+  return living.some((healer) => {
+    if (isFallen(healer) || !healer.knownSpellIds.includes('clr_minor_heal') || healer.mp < 2) return false;
+    return pickHealTarget(state, healer, living, healThreshold(healer))?.id === patient.id;
+  });
+}
+
+function someoneCanCure(state: GameState): boolean {
+  return livingParty(state.party).some(
+    (member) => !isFallen(member) && member.knownSpellIds.includes('clr_cure_poison') && member.mp >= 3,
+  );
+}
+
+function fightAlmostWon(state: GameState): boolean {
+  if (!state.combat) return false;
+  const foes = livingEnemies(state.combat);
+  if (!foes.length) return true;
+  return foes.every((enemy) => enemy.hp <= 2) || foes.reduce((sum, enemy) => sum + enemy.hp, 0) <= 3;
+}
+
+function packPotion(merc: Character, kind: 'heal' | 'cure') {
+  return merc.inventory.find((item) => {
+    if (!item.isIdentified || item.quantity < 1) return false;
+    const tmpl = itemTemplate(item.templateId);
+    return kind === 'heal' ? !!tmpl.healAmount : !!tmpl.curePoison;
+  });
+}
+
+/** Drink from this mercenary's own pack when a healer will not cover them. */
+function maybeDrinkPotion(state: GameState, merc: Character): boolean {
+  if (!state.combat || fightAlmostWon(state)) return false;
+  const poisoned = merc.statuses.some((status) => status.id === 'poison');
+  if (poisoned && !someoneCanCure(state)) {
+    const antidote = packPotion(merc, 'cure');
+    if (antidote) {
+      applyItem(state, merc, antidote.instanceId, merc.id);
+      return true;
+    }
+  }
+  const ratio = merc.hp / Math.max(1, merc.maxHp);
+  if (ratio >= 0.3 || ratio >= 0.85) return false;
+  if (merc.maxHp - merc.hp < 4) return false;
+  if (healerWouldTreat(state, merc)) return false;
+  const potion = packPotion(merc, 'heal');
+  if (!potion) return false;
+  applyItem(state, merc, potion.instanceId, merc.id);
+  return true;
 }
 
 function clearGuard(state: GameState, characterId: string): void {

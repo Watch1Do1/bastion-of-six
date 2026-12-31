@@ -10,7 +10,7 @@ import {
 import { FLOOR_WANDER, AMBUSH_TABLES, encounterChance, scaleEncounter } from '../data/monsters';
 import { itemTemplate } from '../data/items';
 import { AMBIENT_SIGHT, lightProfile, type LightProfile } from '../data/light';
-import { revealNearbyCaches } from './loot';
+import { identifyItem, revealNearbyCaches } from './loot';
 import { spellDef } from '../data/spells';
 import { beginCombat, carryHeroHome } from './combat';
 import { applyWalkMp, campAmbushChance, campHpRegen, campMpRegen } from './resources';
@@ -44,6 +44,7 @@ import { closeOffers, postChat } from './partyChat';
 import { SPELLS } from '../data/spells';
 import { heroFallen, livingParty } from './derived';
 import { partyLeader, partyLeaderName } from './leader';
+import { closeCareOffer, closeDrinkOffer, closeReadOffer, maybeFieldOffers, maybeOfferCare, maybeOfferRead, rememberDecline } from './mercOffers';
 
 function returnToTownSafe(state: GameState, now: number): void {
   const leaderId = partyLeader(state.party)?.id;
@@ -74,7 +75,7 @@ function returnToTownSafe(state: GameState, now: number): void {
     pushLog(state, 'You climb back into Hearthwatch.');
   }
 }
-import { findMember, mapParty, partyMembers, swapSlots } from './party';
+import { findMember, mapParty, partyMembers, replaceMember, swapSlots } from './party';
 import { itemLabel } from './gear';
 
 function itemLabelSafe(item: { templateId: string; isIdentified: boolean; instanceId: string; quantity: number }): string {
@@ -122,6 +123,7 @@ export function createDungeonRun(): DungeonRun {
     expeditionItemIds: [],
     expeditionGoldFound: 0,
     expeditionFinds: [],
+    declinedOffers: [],
   };
   revealAround(run);
   return run;
@@ -517,6 +519,7 @@ export function moveParty(state: GameState, dir: MoveDir, now: number): ActionRe
   tickLight(next);
   maybeOfferTorch(next);
   maybeOfferLight(next);
+  maybeFieldOffers(next);
   revealAround(run);
   applyWalkRegen(next, rapid || run.rapidStepChain > 0);
   poisonTick(next);
@@ -749,6 +752,7 @@ export function castExplore(
   } else {
     pushLog(next, `${caster.name} casts ${spell.name}.`);
   }
+  maybeFieldOffers(next);
   return { state: next, events: [event('cast_explore', spell.name)] };
 }
 
@@ -997,6 +1001,7 @@ export function tickLight(state: GameState): void {
   restoreTorchHand(state, bearer);
   closeTorchOffer(state);
   maybeOfferLight(state);
+  maybeFieldOffers(state);
 }
 
 export function viewDepth(run: DungeonRun): number {
@@ -1184,6 +1189,67 @@ export function answerLightOffer(state: GameState, accept: boolean, offerId?: st
   }
   maybeOfferLight(cast.state);
   return cast;
+}
+
+export function answerCareOffer(state: GameState, accept: boolean, offerId?: string): ActionResult {
+  const next = cloneState(state);
+  const offer = next.careOffer;
+  if (!offer?.open || (offerId && offer.id !== offerId)) return { state: next, events: [] };
+  if (!accept) {
+    rememberDecline(next, offer.kind);
+    closeCareOffer(next, 'Declined');
+    maybeOfferCare(next);
+    maybeOfferRead(next);
+    return { state: next, events: [event('care_declined')] };
+  }
+  closeCareOffer(next, offer.kind === 'cure' ? 'Poison cured' : 'Healed');
+  const cast = castExplore(next, offer.mercId, offer.spellId, offer.targetId);
+  maybeOfferCare(cast.state);
+  maybeOfferRead(cast.state);
+  return cast;
+}
+
+export function answerReadOffer(state: GameState, accept: boolean, offerId?: string): ActionResult {
+  const next = cloneState(state);
+  const offer = next.readOffer;
+  if (!offer?.open || (offerId && offer.id !== offerId)) return { state: next, events: [] };
+  if (!accept) {
+    rememberDecline(next, 'read');
+    closeReadOffer(next, 'Declined');
+    return { state: next, events: [event('read_declined')] };
+  }
+  closeReadOffer(next, 'Identified');
+  const named = identifyItem(next, offer.ownerId, offer.instanceId, 'spell', offer.casterId);
+  maybeOfferRead(named.state);
+  return named;
+}
+
+export function answerDrinkOffer(state: GameState, accept: boolean, offerId?: string): ActionResult {
+  const next = cloneState(state);
+  const offer = next.drinkOffer;
+  if (!offer?.open || (offerId && offer.id !== offerId)) return { state: next, events: [] };
+  if (!accept) {
+    rememberDecline(next, 'drink');
+    closeDrinkOffer(next, 'Declined');
+    return { state: next, events: [event('drink_declined')] };
+  }
+  const merc = findMember(next.party, offer.mercId);
+  const potion = merc?.inventory.find((item) => item.instanceId === offer.instanceId);
+  if (!merc || merc.controller !== 'ai' || !potion || isFallen(merc)) {
+    closeDrinkOffer(next, 'No potion in that pack');
+    return { state: next, events: [] };
+  }
+  const tmpl = itemTemplate(potion.templateId);
+  merc.inventory = merc.inventory
+    .map((item) => (item.instanceId === potion.instanceId ? { ...item, quantity: item.quantity - 1 } : item))
+    .filter((item) => item.quantity > 0);
+  if (tmpl.healAmount) merc.hp = Math.min(merc.maxHp, merc.hp + tmpl.healAmount);
+  if (tmpl.curePoison) merc.statuses = merc.statuses.filter((status) => status.id !== 'poison');
+  next.party = replaceMember(next.party, merc);
+  closeDrinkOffer(next, 'Drank');
+  pushLog(next, `${merc.name} drinks ${tmpl.name}.`);
+  maybeFieldOffers(next);
+  return { state: next, events: [event('drink', tmpl.name)] };
 }
 
 export function orderMercSpell(state: GameState, casterId: string, spellId: string): ActionResult {

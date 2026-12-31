@@ -217,6 +217,8 @@ export interface Character {
   controller: ControllerKind;
   mercRole?: MercRole;
   stance?: MercStance;
+  /** Healer stance: treat the party leader as the first patient. */
+  guardLeader?: boolean;
   /** Handwriting used for filled values on this character's sheet. */
   sheetHand?: string;
   /** Placeholder portrait id. Fuller customization can replace this later. */
@@ -467,6 +469,8 @@ export interface DungeonRun {
   expeditionGoldFound: number;
   /** Named finds from this expedition. */
   expeditionFinds: ExpeditionFind[];
+  /** Offers the player declined in a room, keyed as kind@floor:x:y. */
+  declinedOffers?: string[];
 }
 
 export interface GameLogEntry {
@@ -514,7 +518,7 @@ export interface PartyChatMessage {
   text: string;
   kind: 'note' | 'chat' | 'offer' | 'system';
   /** Open offer the party can answer. */
-  offer?: 'light' | 'identify' | 'torch';
+  offer?: 'light' | 'identify' | 'torch' | 'heal' | 'cure' | 'read' | 'drink';
   offerOpen?: boolean;
   /** Ties the Yes/No buttons to one posted offer. */
   offerId?: string;
@@ -540,6 +544,31 @@ export interface LightOffer {
 export interface TorchOffer {
   holderId: string;
   instanceId: string;
+  open: boolean;
+}
+
+export interface CareOffer {
+  id: string;
+  mercId: string;
+  spellId: string;
+  targetId: string;
+  kind: 'heal' | 'cure';
+  open: boolean;
+}
+
+export interface ReadOffer {
+  id: string;
+  casterId: string;
+  ownerId: string;
+  instanceId: string;
+  open: boolean;
+}
+
+export interface DrinkOffer {
+  id: string;
+  mercId: string;
+  instanceId: string;
+  kind: 'heal' | 'cure';
   open: boolean;
 }
 
@@ -589,6 +618,12 @@ export interface GameState {
   partyChat: PartyChatMessage[];
   identifyRequest: IdentifyRequest | null;
   lightOffer: LightOffer | null;
+  /** Post-fight heal or cure offer. Mana is spent only after Yes. */
+  careOffer?: CareOffer | null;
+  /** Identify offer posted when unknown gear is picked up. */
+  readOffer?: ReadOffer | null;
+  /** Out-of-combat potion offer. A mercenary drinks only after Yes. */
+  drinkOffer?: DrinkOffer | null;
   /** Spare-torch offer posted when the lit torch is about to run out. */
   torchOffer?: TorchOffer | null;
   /** Player asked to cut camera motion. System prefers-reduced-motion still applies on its own. */
@@ -640,6 +675,7 @@ export type GameAction =
   | { type: 'CLAIM_FREE_MERCENARY' }
   | { type: 'SET_MERC_FIELD'; mercenaryId: string; fielded: boolean }
   | { type: 'SET_MERC_STANCE'; mercenaryId: string; stance: MercStance }
+  | { type: 'SET_MERC_GUARD_LEADER'; mercenaryId: string; enabled: boolean }
   | { type: 'DISMISS_MERCENARY'; mercenaryId: string }
   | { type: 'TEMPLE_RECOVER_MERC'; mercenaryId: string }
   | { type: 'SET_PLAYBACK_SPEED'; speed: PlaybackSpeed }
@@ -714,6 +750,9 @@ export type GameAction =
   | { type: 'DECLINE_IDENTIFY' }
   | { type: 'SEND_CHAT'; text: string; fromId?: string }
   | { type: 'ANSWER_LIGHT_OFFER'; accept: boolean; offerId?: string }
+  | { type: 'ANSWER_CARE_OFFER'; accept: boolean; offerId?: string }
+  | { type: 'ANSWER_READ_OFFER'; accept: boolean; offerId?: string }
+  | { type: 'ANSWER_DRINK_OFFER'; accept: boolean; offerId?: string }
   | { type: 'ANSWER_TORCH_OFFER'; accept: boolean }
   | { type: 'SET_REDUCE_MOTION'; enabled: boolean }
   | { type: 'SET_AUTO_LIGHT'; characterId: string; enabled: boolean }

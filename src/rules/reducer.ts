@@ -14,6 +14,9 @@ import {
   turnParty,
   useExploreItem,
   answerLightOffer,
+  answerCareOffer,
+  answerReadOffer,
+  answerDrinkOffer,
   answerTorchOffer,
   orderMercSpell,
 } from './explore';
@@ -93,6 +96,7 @@ import {
   repairRecoveredMercenaries,
   setMercField,
   setMercStance,
+  setMercGuardLeader,
 } from './mercenaries';
 import type { ActionResult, Character, GameAction, GameState } from './types';
 
@@ -167,6 +171,8 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
       return setMercField(state, action.mercenaryId, action.fielded);
     case 'SET_MERC_STANCE':
       return setMercStance(state, action.mercenaryId, action.stance);
+    case 'SET_MERC_GUARD_LEADER':
+      return setMercGuardLeader(state, action.mercenaryId, action.enabled);
     case 'DISMISS_MERCENARY':
       return dismissMercenary(state, action.mercenaryId);
     case 'TEMPLE_RECOVER_MERC':
@@ -403,6 +409,12 @@ function applyActionInner(state: GameState, action: GameAction): ActionResult {
     }
     case 'ANSWER_LIGHT_OFFER':
       return answerLightOffer(state, action.accept, action.offerId);
+    case 'ANSWER_CARE_OFFER':
+      return answerCareOffer(state, action.accept, action.offerId);
+    case 'ANSWER_READ_OFFER':
+      return answerReadOffer(state, action.accept, action.offerId);
+    case 'ANSWER_DRINK_OFFER':
+      return answerDrinkOffer(state, action.accept, action.offerId);
     case 'ANSWER_TORCH_OFFER':
       return answerTorchOffer(state, action.accept);
     case 'SET_REDUCE_MOTION': {
