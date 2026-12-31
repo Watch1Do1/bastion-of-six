@@ -122,9 +122,65 @@ export function monsterArt(templateId: string): HTMLImageElement | null {
   return artImage(templateId);
 }
 
+const ITEM_ART: Record<string, string> = {
+  wpn_dagger: 'item_dagger',
+  wpn_short_sword: 'item_short_sword',
+  wpn_fine_sword: 'item_short_sword',
+  wpn_mace: 'item_mace',
+  wpn_spear: 'item_spear',
+  wpn_fine_spear: 'item_spear',
+  wpn_greatsword: 'item_greatsword',
+  wpn_battleaxe: 'item_battleaxe',
+  wpn_shortbow: 'item_shortbow',
+  wpn_wand: 'item_wand',
+  wpn_staff: 'item_staff',
+  wpn_sling: 'item_sling',
+  wpn_ossuary_saber: 'item_saber',
+  wpn_warden_blade: 'item_warden_blade',
+  wpn_grave_kissed: 'item_grave_blade',
+  arm_robes: 'item_robes',
+  arm_leather: 'item_leather',
+  arm_fine_leather: 'item_leather',
+  arm_chain: 'item_chain',
+  arm_banded: 'item_banded',
+  arm_warden_mail: 'item_warden_mail',
+  arm_hollow_mail: 'item_chain',
+  off_buckler: 'item_buckler',
+  off_fine_buckler: 'item_buckler',
+  off_kite: 'item_kite',
+  off_hearth_aegis: 'item_aegis',
+  off_tower: 'item_tower',
+  con_potion: 'item_potion',
+  con_antidote: 'item_antidote',
+  con_ether: 'item_ether',
+  con_stillwater_draught: 'item_draught',
+  con_torch: 'item_torch',
+  camp_kit: 'item_camp',
+  base_dagger: 'item_dagger',
+  base_sword: 'item_short_sword',
+  base_mace: 'item_mace',
+  base_spear: 'item_spear',
+  base_greatsword: 'item_greatsword',
+  base_battleaxe: 'item_battleaxe',
+  base_bow: 'item_shortbow',
+  base_wand: 'item_wand',
+  base_leather: 'item_leather',
+  base_chain: 'item_chain',
+  base_buckler: 'item_buckler',
+  base_shield: 'item_kite',
+};
+
 export function itemIconUrl(templateId: string, quantity = 1): string | undefined {
   if (templateId === 'con_torch' && quantity >= 10) return artUrl('item_torch_bundle');
-  return undefined;
+  const id = ITEM_ART[templateId];
+  return id ? artUrl(id) : undefined;
+}
+
+export function itemArtUrl(item: { templateId: string; quantity: number; generated?: { baseId: string } }): string | undefined {
+  if (item.templateId === 'con_torch' && item.quantity >= 10) return artUrl('item_torch_bundle');
+  const base = item.generated?.baseId ? ITEM_ART[item.generated.baseId] : undefined;
+  if (base) return artUrl(base);
+  return itemIconUrl(item.templateId, item.quantity);
 }
 
 export function chestArtUrl(kind: string | undefined): string | undefined {

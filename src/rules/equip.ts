@@ -102,9 +102,6 @@ export function equipBlockReason(
   const tmpl = resolveItem(item);
   const slot = equipSlot(item);
   if (!slot) return { reason: 'That cannot be equipped.', torch: false };
-  if (!item.isIdentified) {
-    return { reason: `${itemLabelSafe(item)} is unidentified. Identify it before equipping.`, torch: false };
-  }
   const worn = wornItem(character, character.equipment[slot]);
   if (options?.replacing !== false && cursedWorn(worn) && worn?.instanceId !== item.instanceId) {
     return {
@@ -137,11 +134,6 @@ export function equipBlockReason(
     }
   }
   return null;
-}
-
-function itemLabelSafe(item: ItemInstance): string {
-  const tmpl = resolveItem(item);
-  return item.isIdentified ? tmpl.name : tmpl.unidentifiedName;
 }
 
 export function torchPassChoices(state: GameState, characterId: string): Character[] {

@@ -13,6 +13,7 @@ import {
   WEAKENED_DEFENSE,
 } from '../data/revival';
 import { resolveItem } from './gear';
+import { STEADY_FIRST_ACCURACY, affixSpent, hasWornAffix } from './affixEffects';
 import { characterAccuracy, characterDefense, livingParty, slotOf } from './derived';
 import { partyLeader } from './leader';
 import { findMember, mapParty, partyMembers } from './party';
@@ -394,6 +395,13 @@ export function accuracyInFight(state: GameState, character: Character): number 
   const weapon = weaponOf(character);
   const hallwayPenalty = weapon ? resolveItem(weapon).hallwayAccuracy : undefined;
   if (space === 'hallway' && hallwayPenalty) accuracy += hallwayPenalty;
+  if (
+    state.combat &&
+    hasWornAffix(character, 'suf_steady') &&
+    !affixSpent(state.combat.affixSpent, character.id, 'suf_steady')
+  ) {
+    accuracy += STEADY_FIRST_ACCURACY;
+  }
   return accuracy;
 }
 

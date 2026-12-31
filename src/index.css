@@ -867,7 +867,7 @@ input, select {
 .bar.mp { background: #1a2430; }
 .bar.mp span { background: #6aa4d8; display: block; height: 100%; }
 .ready-flag { color: #f0d080; font-weight: 700; }
-.item-icon { width: 36px; height: 36px; object-fit: contain; vertical-align: middle; margin-right: 0.35rem; }
+.item-icon { width: 48px; height: 48px; object-fit: contain; vertical-align: middle; margin-right: 0.35rem; }
 .store-ware { display: inline-flex; align-items: center; gap: 0.25rem; }
 .chest-art { width: auto; height: 250px; display: block; margin: 0.4rem auto; }
 .utility-grid {

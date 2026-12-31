@@ -7,14 +7,14 @@
   "counts": {
     "dungeon-surfaces": 9,
     "dungeon-objects": 7,
-    "item-icons": 1,
+    "item-icons": 29,
     "monsters": 15,
     "portraits": 23,
     "town": 5,
     "interface": 6
   },
-  "totalAssets": 66,
-  "totalAssetBytes": 2801030,
+  "totalAssets": 94,
+  "totalAssetBytes": 3083352,
   "legacyPortraitIds": [
     "lantern",
     "tower",
@@ -603,6 +603,678 @@
       "edits": [
         "Removed background",
         "Cropped to subject and centered as an item icon"
+      ]
+    },
+    {
+      "id": "item_dagger",
+      "name": "Dagger",
+      "category": "item-icons",
+      "file": "item-icons/item_dagger.webp",
+      "game": {
+        "itemTemplateId": "wpn_dagger"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 7786,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_short_sword",
+      "name": "Short Sword",
+      "category": "item-icons",
+      "file": "item-icons/item_short_sword.webp",
+      "game": {
+        "itemTemplateId": "wpn_short_sword"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 7222,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_mace",
+      "name": "Mace",
+      "category": "item-icons",
+      "file": "item-icons/item_mace.webp",
+      "game": {
+        "itemTemplateId": "wpn_mace"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 10174,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_spear",
+      "name": "Spear",
+      "category": "item-icons",
+      "file": "item-icons/item_spear.webp",
+      "game": {
+        "itemTemplateId": "wpn_spear"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 6000,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_greatsword",
+      "name": "Greatsword",
+      "category": "item-icons",
+      "file": "item-icons/item_greatsword.webp",
+      "game": {
+        "itemTemplateId": "wpn_greatsword"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 8222,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_battleaxe",
+      "name": "Battleaxe",
+      "category": "item-icons",
+      "file": "item-icons/item_battleaxe.webp",
+      "game": {
+        "itemTemplateId": "wpn_battleaxe"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 12018,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_shortbow",
+      "name": "Shortbow",
+      "category": "item-icons",
+      "file": "item-icons/item_shortbow.webp",
+      "game": {
+        "itemTemplateId": "wpn_shortbow"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 5428,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_wand",
+      "name": "Aether Wand",
+      "category": "item-icons",
+      "file": "item-icons/item_wand.webp",
+      "game": {
+        "itemTemplateId": "wpn_wand"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 4762,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_staff",
+      "name": "Oak Staff",
+      "category": "item-icons",
+      "file": "item-icons/item_staff.webp",
+      "game": {
+        "itemTemplateId": "wpn_staff"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 5514,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_sling",
+      "name": "Sling",
+      "category": "item-icons",
+      "file": "item-icons/item_sling.webp",
+      "game": {
+        "itemTemplateId": "wpn_sling"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 12990,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_leather",
+      "name": "Leather Armor",
+      "category": "item-icons",
+      "file": "item-icons/item_leather.webp",
+      "game": {
+        "itemTemplateId": "arm_leather"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 10896,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_chain",
+      "name": "Chain Shirt",
+      "category": "item-icons",
+      "file": "item-icons/item_chain.webp",
+      "game": {
+        "itemTemplateId": "arm_chain"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 20538,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_buckler",
+      "name": "Buckler",
+      "category": "item-icons",
+      "file": "item-icons/item_buckler.webp",
+      "game": {
+        "itemTemplateId": "off_buckler"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 7300,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_kite",
+      "name": "Kite Shield",
+      "category": "item-icons",
+      "file": "item-icons/item_kite.webp",
+      "game": {
+        "itemTemplateId": "off_kite"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 13086,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_robes",
+      "name": "Traveling Robes",
+      "category": "item-icons",
+      "file": "item-icons/item_robes.webp",
+      "game": {
+        "itemTemplateId": "arm_robes"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 14052,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_tower",
+      "name": "Ossuary Shield",
+      "category": "item-icons",
+      "file": "item-icons/item_tower.webp",
+      "game": {
+        "itemTemplateId": "off_tower"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 15182,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_saber",
+      "name": "Ossuary Saber",
+      "category": "item-icons",
+      "file": "item-icons/item_saber.webp",
+      "game": {
+        "itemTemplateId": "wpn_ossuary_saber"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 7704,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_warden_blade",
+      "name": "Warden Blade",
+      "category": "item-icons",
+      "file": "item-icons/item_warden_blade.webp",
+      "game": {
+        "itemTemplateId": "wpn_warden_blade"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 6990,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_warden_mail",
+      "name": "Warden Mail",
+      "category": "item-icons",
+      "file": "item-icons/item_warden_mail.webp",
+      "game": {
+        "itemTemplateId": "arm_warden_mail"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 18526,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_aegis",
+      "name": "Hearthwatch Aegis",
+      "category": "item-icons",
+      "file": "item-icons/item_aegis.webp",
+      "game": {
+        "itemTemplateId": "off_hearth_aegis"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 11166,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_potion",
+      "name": "Healing Potion",
+      "category": "item-icons",
+      "file": "item-icons/item_potion.webp",
+      "game": {
+        "itemTemplateId": "con_potion"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 9660,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_antidote",
+      "name": "Antidote",
+      "category": "item-icons",
+      "file": "item-icons/item_antidote.webp",
+      "game": {
+        "itemTemplateId": "con_antidote"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 8818,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_ether",
+      "name": "Mana Drop",
+      "category": "item-icons",
+      "file": "item-icons/item_ether.webp",
+      "game": {
+        "itemTemplateId": "con_ether"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 9048,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_torch",
+      "name": "Pitch Torch",
+      "category": "item-icons",
+      "file": "item-icons/item_torch.webp",
+      "game": {
+        "itemTemplateId": "con_torch"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 6564,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_draught",
+      "name": "Stillwater Draught",
+      "category": "item-icons",
+      "file": "item-icons/item_draught.webp",
+      "game": {
+        "itemTemplateId": "con_stillwater_draught"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 8256,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_camp",
+      "name": "Camp Kit",
+      "category": "item-icons",
+      "file": "item-icons/item_camp.webp",
+      "game": {
+        "itemTemplateId": "camp_kit"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 11308,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_banded",
+      "name": "Banded Mail",
+      "category": "item-icons",
+      "file": "item-icons/item_banded.webp",
+      "game": {
+        "itemTemplateId": "arm_banded"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 14110,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
+      ]
+    },
+    {
+      "id": "item_grave_blade",
+      "name": "Grave-Kissed Blade",
+      "category": "item-icons",
+      "file": "item-icons/item_grave_blade.webp",
+      "game": {
+        "itemTemplateId": "wpn_grave_kissed"
+      },
+      "width": 256,
+      "height": 256,
+      "size": [
+        256,
+        256
+      ],
+      "format": "webp",
+      "transparent": true,
+      "preload": "common",
+      "bytes": 9002,
+      "reusedApprovedSample": false,
+      "edits": [
+        "Painted for the item card",
+        "Background removed"
       ]
     },
     {
@@ -1805,7 +2477,7 @@
     },
     {
       "id": "button_brass_hover",
-      "name": "Brass button — hover",
+      "name": "Brass button \u2014 hover",
       "category": "interface",
       "file": "interface/button_brass_hover.webp",
       "game": {
@@ -1829,7 +2501,7 @@
     },
     {
       "id": "button_brass_pressed",
-      "name": "Brass button — pressed",
+      "name": "Brass button \u2014 pressed",
       "category": "interface",
       "file": "interface/button_brass_pressed.webp",
       "game": {

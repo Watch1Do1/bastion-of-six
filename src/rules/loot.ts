@@ -17,6 +17,7 @@ import { cloneState, event, pushLog, rngOf, writeRng } from './stateUtil';
 import { closeOffers, postChat } from './partyChat';
 import { considerMercGear } from './mercGear';
 import { maybeFieldOffers } from './mercOffers';
+import { poisonDurationFor } from './affixEffects';
 import type {
   ActionResult,
   Character,
@@ -845,7 +846,7 @@ function springChestTrap(state: GameState, chest: ChestEncounter, openerId?: str
         hp,
         dead: hp <= 0,
         statuses: poisonedIds.has(c.id)
-          ? [...c.statuses.filter((s) => s.id !== 'poison'), { id: 'poison' as const, remaining: 10, potency: 1 }]
+          ? [...c.statuses.filter((s) => s.id !== 'poison'), { id: 'poison' as const, remaining: poisonDurationFor(c, 10), potency: 1 }]
           : c.statuses,
       };
     });
@@ -869,7 +870,7 @@ function springChestTrap(state: GameState, chest: ChestEncounter, openerId?: str
         hp,
         dead: hp <= 0,
         statuses: poison
-          ? [...c.statuses.filter((s) => s.id !== 'poison'), { id: 'poison' as const, remaining: 12, potency: 1 }]
+          ? [...c.statuses.filter((s) => s.id !== 'poison'), { id: 'poison' as const, remaining: poisonDurationFor(c, 12), potency: 1 }]
           : c.statuses,
       };
     });

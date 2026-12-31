@@ -11,6 +11,7 @@ import { FLOOR_WANDER, AMBUSH_TABLES, encounterChance, scaleEncounter } from '..
 import { itemTemplate } from '../data/items';
 import { AMBIENT_SIGHT, lightProfile, type LightProfile } from '../data/light';
 import { identifyItem, revealNearbyCaches } from './loot';
+import { poisonDurationFor } from './affixEffects';
 import { spellDef } from '../data/spells';
 import { beginCombat, carryHeroHome } from './combat';
 import { applyWalkMp, campAmbushChance, campHpRegen, campMpRegen } from './resources';
@@ -338,7 +339,7 @@ function triggerTrap(state: GameState, events: GameEvent[]): void {
         ...c,
         hp,
         dead: hp <= 0,
-        statuses: [...c.statuses.filter((s) => s.id !== 'poison'), { id: 'poison', remaining: TRAP_POISON_STEPS, potency: 1 }],
+        statuses: [...c.statuses.filter((s) => s.id !== 'poison'), { id: 'poison', remaining: poisonDurationFor(c, TRAP_POISON_STEPS), potency: 1 }],
       };
     });
     pushLog(state, trap.kind === 'poisonNeedle' ? `A poison needle hits ${hit.value.name} for ${dmgRoll.value}.` : `A poison dart hits ${hit.value.name} for ${dmgRoll.value}.`);

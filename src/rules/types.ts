@@ -383,6 +383,8 @@ export interface CombatState {
   xpBaseIds?: string[];
   /** True when monster count or encounter rate was scaled for the expedition party size. */
   xpScaled?: boolean;
+  /** Affix flourishes already spent this fight, keyed by character id. */
+  affixSpent?: Record<string, string[]>;
 }
 
 export interface CombatPlaybackEvent {

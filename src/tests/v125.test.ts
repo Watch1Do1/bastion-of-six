@@ -116,12 +116,13 @@ describe('v12.5 equip reasons', () => {
     expect(field.equipNotice).toBeNull();
   });
 
-  it('names an unidentified piece, a cursed worn piece, and a two-handed weapon', () => {
+  it('lets an unidentified piece be worn, and still names a cursed worn piece and a two-handed weapon', () => {
     let state = company();
     const hero = member(state, 'Aldric');
     hero.inventory.push(buckler(false));
     state = applyAction(state, { type: 'EQUIP', characterId: hero.id, instanceId: 'warded_buckler' }).state;
-    expect(state.equipNotice?.reason).toMatch(/unidentified/);
+    expect(member(state, 'Aldric').equipment.offHand).toBe('warded_buckler');
+    expect(state.equipNotice).toBeNull();
 
     state = company();
     const wearer = member(state, 'Aldric');

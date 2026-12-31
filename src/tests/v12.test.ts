@@ -10,6 +10,7 @@ import { MONSTERS } from '../data/monsters';
 import { DISCIPLINES, HUMAN_CLASSES } from '../data/progression';
 import { isPortraitId } from '../data/sheet';
 import { HEARTHWATCH_BUILDINGS } from '../data/town';
+import { ITEMS } from '../data/items';
 import { createCharacter } from '../rules/character';
 import { makeMercenary } from '../rules/mercenaries';
 
@@ -34,7 +35,7 @@ const CHEST_KINDS = new Set(CHESTS.map((chest) => chest.kind));
 describe('v12 art manifest', () => {
   it('lists every painted asset and resolves each game id', () => {
     expect(manifest.assets).toHaveLength(manifest.totalAssets);
-    expect(manifest.assets).toHaveLength(66);
+    expect(manifest.assets).toHaveLength(94);
 
     for (const asset of manifest.assets) {
       const game = asset.game as Record<string, unknown>;
@@ -52,8 +53,8 @@ describe('v12 art manifest', () => {
         }
       }
       if (typeof game.itemTemplateId === 'string') {
-        expect(game.itemTemplateId).toBe('con_torch');
-        expect(game.quantity).toBe(10);
+        expect(ITEMS[game.itemTemplateId], game.itemTemplateId).toBeTruthy();
+        if (asset.id === 'item_torch_bundle') expect(game.quantity).toBe(10);
       }
       if (Array.isArray(game.lightIds)) {
         for (const lightId of game.lightIds) expect(LIGHT_PROFILES[String(lightId)], String(lightId)).toBeTruthy();
@@ -82,7 +83,7 @@ describe('v12 art manifest', () => {
 
   it('ships every manifest image and leaves contact sheets out of the repo', () => {
     const shipped = Object.keys(artFiles).map((path) => path.replace('../assets/art/', ''));
-    expect(shipped).toHaveLength(66);
+    expect(shipped).toHaveLength(94);
     expect(shipped).toContain('portraits/npc_innkeeper.webp');
     expect(shipped).toContain('dungeon-objects/obj_coffer.webp');
     expect(shipped).toContain('item-icons/item_torch_bundle.webp');

@@ -47,6 +47,8 @@ import { cardTone, hpBarTone, statusIcon, statusTooltip, woundTooltip } from './
 import { ORDER_LOCKED_DURING_FIGHT, partyOrderLocked } from '../rules/partyOrder';
 import { heroPortraitChoices, portraitChoicesFor } from '../data/art';
 import { chestArtUrl, itemIconUrl, preloadArt, townArtUrl } from '../render/artAssets';
+import { ItemArt } from './ItemArt';
+import { ItemCard } from './ItemCard';
 import { MONSTERS } from '../data/monsters';
 import { PACK_SLOTS, carryCapacity, isEncumbered, packSlotsUsed, packWeight, torchCount } from '../rules/carry';
 import { hallFinishFee, hpRollLine, learnedLine, readyToTrain } from '../rules/training';
@@ -300,6 +302,7 @@ export function App() {
   const [saveExists, setSaveExists] = useState(() => hasSave());
   const [feedback, setFeedback] = useState<ViewFeedback>(null);
   const [sheetOpen, setSheetOpen] = useState(false);
+  const [itemCardId, setItemCardId] = useState<string | null>(null);
   const [bookOpen, setBookOpen] = useState(false);
   const [optionsOpen, setOptionsOpen] = useState(false);
   const [allyPick, setAllyPick] = useState<AllyPick | null>(null);
@@ -653,7 +656,7 @@ export function App() {
       )}
       {state.screen === 'create' && <CreateParty state={state} act={act} />}
       {state.screen === 'select' && <CharacterSelect state={state} act={act} />}
-      {state.screen === 'town' && <Town state={state} act={act} onOpenSheet={() => setSheetOpen(true)} />}
+      {state.screen === 'town' && <Town state={state} act={act} onOpenSheet={() => setSheetOpen(true)} onOpenItem={setItemCardId} />}
       {(state.screen === 'dungeon' || state.screen === 'combat' || state.screen === 'camp') && (
         <DungeonHud
           state={state}
@@ -690,6 +693,7 @@ export function App() {
         <CharacterSheet
           state={state}
           act={act}
+          onOpenItem={setItemCardId}
           onClose={() => setSheetOpen(false)}
           onOpenBook={() => {
             setSheetOpen(false);
@@ -753,7 +757,16 @@ export function App() {
       )}
       {optionsOpen && <OptionsPanel state={state} act={act} onClose={() => setOptionsOpen(false)} />}
       {state.screen === 'chest' && state.chest && <ChestScreen state={state} act={act} />}
-      {state.screen === 'loot' && state.loot && <LootScreen state={state} act={act} />}
+      {state.screen === 'loot' && state.loot && <LootScreen state={state} act={act} onOpenItem={setItemCardId} />}
+      {itemCardId && (
+        <ItemCard
+          state={state}
+          act={act}
+          instanceId={itemCardId}
+          comparerId={state.selectedCharacterId}
+          onClose={() => setItemCardId(null)}
+        />
+      )}
       {(state.screen === 'defeat' || state.screen === 'victory') && (
         <EndScreen state={state} act={act} />
       )}
@@ -1338,10 +1351,12 @@ function Town({
   state,
   act,
   onOpenSheet,
+  onOpenItem,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
   onOpenSheet: () => void;
+  onOpenItem: (instanceId: string) => void;
 }) {
   const selected = findMember(state.party, state.selectedCharacterId) ?? partyMembers(state.party)[0];
   return (
@@ -1467,14 +1482,12 @@ function Town({
                   return (
                   <div className={`equip-row${tag ? ' equipped' : ''}`} key={item.instanceId}>
                     <div className="menu-item">
-                      <span className={`${rarityClass(item)} store-ware${tag ? ' equipped-name' : ''}`}>
-                        {itemIconUrl(item.templateId, item.quantity) && (
-                          <img className="item-icon" src={itemIconUrl(item.templateId, item.quantity)} alt="" />
-                        )}
+                      <button type="button" className={`${rarityClass(item)} store-ware item-open${tag ? ' equipped-name' : ''}`} onClick={() => onOpenItem(item.instanceId)}>
+                        <ItemArt item={item} />
                         {itemLabel(item)} ×{item.quantity}
                         {item.isIdentified ? ` · ${RARITY_LABEL[resolveItem(item).rarity]}` : ' · Unknown'}
                         {tag && <span className="equip-slot-tag">{tag}</span>}
-                      </span>
+                      </button>
                       {mercUpgradeHint(state, item) && <div className="merc-hint">{mercUpgradeHint(state, item)}</div>}
                       <span className="row">
                         {!item.isIdentified && (
@@ -3332,11 +3345,13 @@ function CharacterSheet({
   act,
   onClose,
   onOpenBook,
+  onOpenItem,
 }: {
   state: GameState;
   act: (a: GameAction) => void;
   onClose: () => void;
   onOpenBook: () => void;
+  onOpenItem: (instanceId: string) => void;
 }) {
   const members = partyMembers(state.party);
   const selected = findMember(state.party, state.selectedCharacterId) ?? members[0];
@@ -3478,7 +3493,15 @@ function CharacterSheet({
               return (
                 <div className="menu-item" key={slotName}>
                   <span>
-                    {slotName === 'mainHand' ? 'Main hand' : slotName === 'offHand' ? 'Off hand' : 'Armor'}: <span className="sheet-ink">{item ? itemLabel(item) : '—'}</span>
+                    {slotName === 'mainHand' ? 'Main hand' : slotName === 'offHand' ? 'Off hand' : 'Armor'}:{' '}
+                    {item ? (
+                      <button type="button" className="item-open sheet-ink" onClick={() => onOpenItem(item.instanceId)}>
+                        <ItemArt item={item} />
+                        {itemLabel(item)}
+                      </button>
+                    ) : (
+                      <span className="sheet-ink">—</span>
+                    )}
                   </span>
                   {item && canManage && (
                     <button onClick={() => act({ type: 'UNEQUIP', characterId: selected.id, slot: slotName })}>Unequip</button>
@@ -3543,13 +3566,11 @@ function CharacterSheet({
               return (
               <div className={`equip-row${tag ? ' equipped' : ''}`} key={item.instanceId}>
               <div className="menu-item">
-                <span className={`${rarityClass(item)} store-ware${tag ? ' equipped-name' : ''}`}>
-                  {itemIconUrl(item.templateId, item.quantity) && (
-                    <img className="item-icon" src={itemIconUrl(item.templateId, item.quantity)} alt="" />
-                  )}
+                <button type="button" className={`${rarityClass(item)} store-ware item-open${tag ? ' equipped-name' : ''}`} onClick={() => onOpenItem(item.instanceId)}>
+                  <ItemArt item={item} />
                   <span className="sheet-ink">{itemLabel(item)}</span> ×{item.quantity}
                   {tag && <span className="equip-slot-tag">{tag}</span>}
-                </span>
+                </button>
                 {canManage && (
                   <span className="row">
                     {tag && slot ? (
@@ -3774,6 +3795,9 @@ function EndScreen({ state, act }: { state: GameState; act: (a: GameAction) => v
 
 function rarityClass(item: ItemInstance): string {
   if (!item.isIdentified) return 'rarity-unknown';
+  const affixes = item.generated?.affixes.length ?? 0;
+  if (affixes >= 2) return 'affix-name-two';
+  if (affixes === 1) return 'affix-name-one';
   return `rarity-${resolveItem(item).rarity}`;
 }
 
@@ -4014,7 +4038,7 @@ function ChestScreen({ state, act }: { state: GameState; act: (a: GameAction) =>
   );
 }
 
-function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => void }) {
+function LootScreen({ state, act, onOpenItem }: { state: GameState; act: (a: GameAction) => void; onOpenItem: (instanceId: string) => void }) {
   const loot = state.loot!;
   const [goldShown, setGoldShown] = useState(0);
   const [selectedItem, setSelectedItem] = useState<string | null>(loot.items[0]?.instanceId ?? null);
@@ -4065,9 +4089,13 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
             <button
               key={item.instanceId}
               className={`loot-card ${rarityClass(item)} ${current?.instanceId === item.instanceId ? 'active' : ''}${tag ? ' equipped' : ''}`}
-              onClick={() => setSelectedItem(item.instanceId)}
+              onClick={() => {
+                setSelectedItem(item.instanceId);
+                onOpenItem(item.instanceId);
+              }}
               style={{ animationDelay: `${i * 40}ms` }}
             >
+              <ItemArt item={item} />
               <strong>{itemLabel(item)}</strong>
               <span>
                 {item.isIdentified ? RARITY_LABEL[resolveItem(item).rarity] : 'Unidentified'}
@@ -4090,7 +4118,11 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
             <h3>Hand out the finds</h3>
             {loot.items.map((item) => (
               <div className="menu-item" key={item.instanceId}>
-                <button className={rarityClass(item)} onClick={() => setSelectedItem(item.instanceId)}>
+                <button className={rarityClass(item)} onClick={() => {
+                  setSelectedItem(item.instanceId);
+                  onOpenItem(item.instanceId);
+                }}>
+                  <ItemArt item={item} />
                   {itemLabel(item)}
                 </button>
                 {mercUpgradeHint(state, item) && <div className="merc-hint">{mercUpgradeHint(state, item)}</div>}
@@ -4133,7 +4165,10 @@ function LootScreen({ state, act }: { state: GameState; act: (a: GameAction) => 
           const slot = holder ? wornSlotOf(holder, current.instanceId) : null;
           return (
           <div className={`loot-card ${rarityClass(current)}${tag ? ' equipped' : ''}`}>
-            <strong>{itemLabel(current)}</strong>
+            <button type="button" className="item-open" onClick={() => onOpenItem(current.instanceId)}>
+              <ItemArt item={current} />
+              <strong>{itemLabel(current)}</strong>
+            </button>
             <span>{current.isIdentified ? RARITY_LABEL[resolveItem(current).rarity] : 'Unknown until identified'}</span>
             {tag && <span className="equip-slot-tag">{tag}</span>}
             {mercUpgradeHint(state, current) && <div className="merc-hint">{mercUpgradeHint(state, current)}</div>}

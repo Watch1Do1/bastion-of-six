@@ -31,6 +31,16 @@ import {
   applyExpeditionLoss,
 } from './fallen';
 import { resolveItem } from './gear';
+import {
+  WARDING_FIRST_BLOW,
+  VIGOR_RECOVER,
+  affixSpent,
+  hasWornAffix,
+  markAffix,
+  ossuaryBonus,
+  poisonDurationFor,
+  spellManaCost,
+} from './affixEffects';
 import { isEncumbered } from './carry';
 import { noteReadyToTrain } from './partyChat';
 import { autoFieldTrainMercenaries } from './training';
@@ -819,6 +829,10 @@ function resolveEnemyStrike(
     const bolt = casting.hit ? 2 : 0;
     dmg = Math.max(1, Math.round((raw.value + pack + shock + bolt) * (casting.hit ? 1 : result.damageMultiplier) * damageScale));
   }
+  if (dmg > 0 && hasWornAffix(target, 'suf_warding') && !affixSpent(state.combat?.affixSpent, target.id, 'suf_warding')) {
+    dmg = Math.max(1, dmg - WARDING_FIRST_BLOW);
+    if (state.combat) state.combat.affixSpent = markAffix(state.combat.affixSpent, target.id, 'suf_warding');
+  }
   writeRng(state, rng);
   const before = target.hp;
   if (dmg > 0) {
@@ -831,14 +845,24 @@ function resolveEnemyStrike(
       if (enemy.special === 'poison' && !warded) {
         const shrug = chance(rng, luckShrug);
         rng = shrug.rng;
-        if (!shrug.hit) statuses = [...statuses.filter((s) => s.id !== 'poison'), { id: 'poison', remaining: 6, potency: 1 }];
+        if (!shrug.hit) statuses = [...statuses.filter((s) => s.id !== 'poison'), { id: 'poison', remaining: poisonDurationFor(c, 6), potency: 1 }];
       }
       if (enemy.special === 'chill') {
         const shrug = chance(rng, luckShrug);
         rng = shrug.rng;
         if (!shrug.hit) statuses = [...statuses.filter((s) => s.id !== 'slow'), { id: 'slow', remaining: 2, potency: 2 }];
       }
-      return { ...c, hp, dead: hp <= 0, statuses };
+      const wounded = { ...c, hp, dead: hp <= 0, statuses };
+      if (
+        hp > 0 &&
+        hp * 2 < c.maxHp &&
+        hasWornAffix(c, 'suf_vigor') &&
+        !affixSpent(state.combat?.affixSpent, c.id, 'suf_vigor')
+      ) {
+        wounded.hp = Math.min(c.maxHp, hp + VIGOR_RECOVER);
+        if (state.combat) state.combat.affixSpent = markAffix(state.combat.affixSpent, c.id, 'suf_vigor');
+      }
+      return wounded;
     });
     settleFallen(state);
     if (drainOnHit && enemy.special === 'drain' && state.combat) {
@@ -1092,6 +1116,9 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
   const die = rollDie(rng, 20);
   rng = die.rng;
   const acc = accuracyInFight(state, actor);
+  if (hasWornAffix(actor, 'suf_steady') && !affixSpent(state.combat.affixSpent, actor.id, 'suf_steady')) {
+    state.combat.affixSpent = markAffix(state.combat.affixSpent, actor.id, 'suf_steady');
+  }
   const forcedCrit =
     !!state.combat.ambushReady?.[actor.id] || state.combat.markedEnemyId === enemy.id;
   const guardPenalty = state.combat.markedEnemyId === enemy.id ? openGuardPenalty() : 0;
@@ -1117,6 +1144,7 @@ function applyAttack(state: GameState, actor: Character, targetId: string): void
       dmg += 2;
     }
     if (state.combat.pendingBlowBonus) dmg += state.combat.pendingBlowBonus;
+    dmg += ossuaryBonus(actor, enemy.undead);
   }
   state.combat.pendingBlowBonus = 0;
   writeRng(state, rng);
@@ -1172,7 +1200,8 @@ function applyCast(
     applyDefend(state, actor);
     return;
   }
-  if (!actor.knownSpellIds.includes(spellId) || actor.mp < spell.manaCost) {
+  const manaCost = spellManaCost(actor, spell.manaCost, affixSpent(state.combat.affixSpent, actor.id, 'suf_focus'));
+  if (!actor.knownSpellIds.includes(spellId) || actor.mp < manaCost) {
     combatLog(state, `${actor.name} cannot cast ${spell.name}.`);
     applyDefend(state, actor);
     return;
@@ -1192,9 +1221,10 @@ function applyCast(
     }
     targetId = enemy.id;
   }
-  state.party = mapParty(state.party, (c) => (c.id === actor.id ? { ...c, mp: c.mp - spell.manaCost } : c));
+  state.party = mapParty(state.party, (c) => (c.id === actor.id ? { ...c, mp: c.mp - manaCost } : c));
+  if (manaCost < spell.manaCost) state.combat.affixSpent = markAffix(state.combat.affixSpent, actor.id, 'suf_focus');
   const caster = findMember(state.party, actor.id)!;
-  combatLog(state, `${caster.name} casts ${spell.name}. ${spell.manaCost} mana spent.`);
+  combatLog(state, `${caster.name} casts ${spell.name}. ${manaCost} mana spent.`);
   noteActor(state, caster.id, targetId ?? null, targetId ? actorNameOf(state, targetId) : null);
   const castStat = spell.castingStat === 'faith' ? caster.attributes.faith : caster.attributes.int;
   const powerFor = (base: number) => Math.round(base + castStat * spell.scalingRatio + caster.level * 0.6);
